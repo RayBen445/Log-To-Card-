@@ -510,14 +510,18 @@ function MainApp() {
                 onNavigateSignIn={() => navigate('signin')}
                 onSaveCard={handleSaveCardAndPng}
               />
-              <WorkflowSection />
-              <StylesAndFeaturesSection
-                activeTheme={card.theme}
-                onSelectTheme={handleSelectStyleFromGallery}
-              />
-              <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
-              <PricingSection onSelectPlan={(p) => void handleSelectPlanFromPricing(p)} />
-              <FaqSection />
+              {!isSignedIn && (
+                <>
+                  <WorkflowSection />
+                  <StylesAndFeaturesSection
+                    activeTheme={card.theme}
+                    onSelectTheme={handleSelectStyleFromPricing ? handleSelectStyleFromGallery : handleSelectStyleFromGallery}
+                  />
+                  <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
+                  <PricingSection onSelectPlan={(p) => void handleSelectPlanFromPricing(p)} />
+                  <FaqSection />
+                </>
+              )}
             </>
           )}
 
