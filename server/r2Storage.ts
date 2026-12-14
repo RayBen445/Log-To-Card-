@@ -425,7 +425,10 @@ export async function readR2Json<T>(relativeKey: string): Promise<T | null> {
   if (!client) return null;
   const key = `${folderPrefix}/${relativeKey.replace(/^\/+/, '')}`;
   try {
-    const out = await client.send(new GetObjectCommand({ Bucket: bucketName, Key: key }));
+    const out = await client.send(
+      new GetObjectCommand({ Bucket: bucketName, Key: key }),
+      { abortSignal: AbortSignal.timeout(3500) }
+    );
     if (!out.Body) return null;
     const text = await out.Body.transformToString();
     return JSON.parse(text) as T;
@@ -445,7 +448,8 @@ export async function writeR2Json(relativeKey: string, data: unknown): Promise<b
         Key: key,
         Body: JSON.stringify(data),
         ContentType: 'application/json',
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(3500) }
     );
     return true;
   } catch (err) {
