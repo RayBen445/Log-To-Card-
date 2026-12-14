@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  browserLocalPersistence,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -29,6 +31,7 @@ import {
   apiDeleteMedia,
   apiGetCards,
   apiGetKontyraStatus,
+  apiGetServerSession,
   apiGetStorageStatus,
   apiKontyraLogout,
   apiPatchCard,
@@ -92,9 +95,10 @@ function MainApp() {
   }>({ plan: 'starter', customWatermark: '' });
   const [authReady, setAuthReady] = useState(false);
 
-  // Server Bearer Auth state (kept strictly in React memory)
+  // Server bearer auth state is restored from a validated browser-stored token.
   const [serverToken, setServerToken] = useState<string | null>(null);
   const [serverUser, setServerUser] = useState<ServerUser | null>(null);
+  const [serverAuthReady, setServerAuthReady] = useState(false);
 
   const [savedCards, setSavedCards] = useState<SavedCardRecord[]>([]);
   const [storageStatus, setStorageStatus] = useState<StorageStatus>({
@@ -153,42 +157,90 @@ function MainApp() {
     []
   );
 
-  // Check Kontyra OAuth session cookie and R2 storage status on boot
+  // Restore server sessions before deciding whether the studio is available.
   useEffect(() => {
-    void apiGetKontyraStatus()
-      .then((res) => {
-        if (res.connected && res.token && res.user) {
-          setServerToken(res.token);
-          setServerUser(res.user);
+    let active = true;
+    const savedToken = window.localStorage.getItem('logtocard_server_token');
+
+    const restoreKontyraSession = apiGetKontyraStatus()
+      .then((res) =>
+        res.connected && res.token && res.user
+          ? { token: res.token, user: res.user }
+          : null
+      )
+      .catch(() => null);
+
+    const restoreBearerSession = savedToken
+      ? apiGetServerSession(savedToken)
+          .then((user) => ({ token: savedToken, user }))
+          .catch(() => {
+            try {
+              window.localStorage.removeItem('logtocard_server_token');
+            } catch {
+              // Ignore unavailable browser storage.
+            }
+            return null;
+          })
+      : Promise.resolve(null);
+
+    void Promise.all([restoreKontyraSession, restoreBearerSession]).then(
+      ([kontyraSession, bearerSession]) => {
+        if (!active) return;
+        const session = kontyraSession || bearerSession;
+        if (session) {
+          setServerToken(session.token);
+          setServerUser(session.user);
+          try {
+            window.localStorage.setItem('logtocard_server_token', session.token);
+          } catch {
+            // Ignore unavailable browser storage.
+          }
         }
-      })
-      .catch(() => {
-        // Ignore transient startup checks
-      });
+        setServerAuthReady(true);
+      }
+    );
 
     void apiGetStorageStatus()
       .then((status) => setStorageStatus(status))
       .catch(() => {
         // Ignore
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Firebase Auth readiness gate
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      setFbUser(firebaseUser);
-      setAuthReady(true);
-      if (firebaseUser && firebaseUser.emailVerified) {
-        void ensureUserWorkspace(firebaseUser)
-          .then((ws) => {
-            setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
-          })
-          .catch((err) => {
-            console.error('Failed to initialize workspace:', err);
-          });
-      }
-    });
-    return unsubscribe;
+    let unsubscribe: (() => void) | undefined;
+    let active = true;
+    const subscribeToAuthState = () => {
+      if (!active) return;
+      unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+        setFbUser(firebaseUser);
+        setAuthReady(true);
+        if (firebaseUser && firebaseUser.emailVerified) {
+          void ensureUserWorkspace(firebaseUser)
+            .then((ws) => {
+              setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
+            })
+            .catch((err) => {
+              console.error('Failed to initialize workspace:', err);
+            });
+        }
+      });
+    };
+    void setPersistence(auth, browserLocalPersistence)
+      .then(subscribeToAuthState)
+      .catch((err) => {
+        console.error('Failed to initialize Firebase Auth persistence:', err);
+        subscribeToAuthState();
+      });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   // Load saved cards from either Server Bearer session or Firestore
@@ -222,6 +274,7 @@ function MainApp() {
   }, [authReady, fbUid, serverToken, serverUser]);
 
   const isSignedIn = Boolean((serverToken && serverUser) || fbUser);
+  const accessReady = authReady && serverAuthReady;
   const userLabel = serverUser
     ? `@${serverUser.username}`
     : fbUser?.displayName || fbUser?.email || null;
@@ -265,6 +318,7 @@ function MainApp() {
   };
 
   const handleGoogleSignIn = async () => {
+    window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
     const cred = await signInWithPopup(auth, googleProvider);
@@ -307,6 +361,7 @@ function MainApp() {
     email: string,
     password: string
   ) => {
+    window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
     await signInWithEmailAndPassword(auth, email, password);
@@ -316,6 +371,7 @@ function MainApp() {
     if (fbUser) {
       void signOut(auth);
     }
+    window.localStorage.setItem('logtocard_server_token', token);
     setServerToken(token);
     setServerUser(user);
   };
@@ -328,9 +384,19 @@ function MainApp() {
         // Best-effort cookie clear
       }
     }
+    window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
     setSavedCards([]);
+    setCard({
+      quote: 'Running a milestone beats jogging a few steps',
+      author: '@alexrivera',
+      theme: 'midnight-dark',
+      font: 'sans',
+      aspectRatio: '1:1',
+      showWatermark: true,
+      visibility: 'private',
+    });
     if (fbUser) {
       await signOut(auth);
     }
@@ -527,6 +593,7 @@ function MainApp() {
           {route.page === 'home' && (
             <>
               <HeroPlayground
+                accessReady={accessReady}
                 card={card}
                 onChange={handleCardChange}
                 inputRef={quoteInputRef}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CardState, CARD_THEMES } from '../types/card';
+import { CardState, CARD_FONTS, CARD_THEMES } from '../types/card';
 
 interface CardSnapshotImageProps {
   imageUrl: string;
@@ -89,11 +89,12 @@ export const CardSnapshotImage: React.FC<CardSnapshotImageProps> = ({
 
   // Crisp fallback live preview when PNG hasn't been uploaded to R2 yet
   const fontClass =
-    card.font === 'serif'
+    card.font === 'serif' || card.font === 'book'
       ? 'font-serif'
       : card.font === 'mono'
         ? 'font-mono'
         : 'font-sans';
+  const fontFamily = CARD_FONTS.find((font) => font.id === card.font)?.cssFamily;
 
   return (
     <div
@@ -109,6 +110,7 @@ export const CardSnapshotImage: React.FC<CardSnapshotImageProps> = ({
       </div>
       <p
         className={`my-auto text-sm sm:text-base font-semibold leading-snug line-clamp-4 ${fontClass} ${theme.quoteTextClass}`}
+        style={card.font === 'condensed' || card.font === 'book' ? { fontFamily } : undefined}
       >
         {card.quote}
       </p>

@@ -2,9 +2,13 @@ export type CardThemeId =
   | 'midnight-dark'
   | 'warm-paper'
   | 'glass-gradient'
-  | 'bold-monochrome';
+  | 'bold-monochrome'
+  | 'ocean-dusk'
+  | 'citrus-pop'
+  | 'blueprint'
+  | 'rose-clay';
 
-export type CardFontId = 'sans' | 'serif' | 'mono';
+export type CardFontId = 'sans' | 'serif' | 'mono' | 'book' | 'condensed';
 
 export type CardAspectRatio = '1:1' | '16:9';
 
@@ -87,6 +91,58 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     dividerClass: 'border-zinc-950/20',
     accentBarColor: '#09090B',
   },
+  'ocean-dusk': {
+    id: 'ocean-dusk',
+    name: 'Ocean Dusk',
+    shortName: 'Ocean',
+    description: 'Deep teal and blue gradient with a cool, cinematic contrast.',
+    swatchClass: 'bg-gradient-to-br from-[#164E63] to-[#082F49] ring-1 ring-cyan-200/30',
+    previewBgClass: 'bg-gradient-to-br from-[#164E63] via-[#0F3B4B] to-[#082F49]',
+    previewBorderClass: 'border-cyan-100/25',
+    quoteTextClass: 'text-white',
+    metaTextClass: 'text-cyan-100/75',
+    dividerClass: 'border-cyan-100/20',
+    accentBarColor: '#67E8F9',
+  },
+  'citrus-pop': {
+    id: 'citrus-pop',
+    name: 'Citrus Pop',
+    shortName: 'Citrus',
+    description: 'A bright sunlit yellow-green wash with crisp ink contrast.',
+    swatchClass: 'bg-gradient-to-br from-[#FDE68A] to-[#A3C76A] ring-1 ring-lime-900/20',
+    previewBgClass: 'bg-gradient-to-br from-[#FDE68A] via-[#E8D987] to-[#A3C76A]',
+    previewBorderClass: 'border-lime-950/20',
+    quoteTextClass: 'text-[#1E2712]',
+    metaTextClass: 'text-[#465337]',
+    dividerClass: 'border-[#26351C]/20',
+    accentBarColor: '#506B2A',
+  },
+  blueprint: {
+    id: 'blueprint',
+    name: 'Blue Print',
+    shortName: 'Blueprint',
+    description: 'Technical midnight blue with bright drafting-line accents.',
+    swatchClass: 'bg-[#183B68] ring-1 ring-sky-200/35',
+    previewBgClass: 'bg-[#183B68]',
+    previewBorderClass: 'border-sky-100/30',
+    quoteTextClass: 'text-white',
+    metaTextClass: 'text-sky-100/75',
+    dividerClass: 'border-sky-100/25',
+    accentBarColor: '#7DD3FC',
+  },
+  'rose-clay': {
+    id: 'rose-clay',
+    name: 'Rose Clay',
+    shortName: 'Rose',
+    description: 'Soft clay and blush gradient for warm editorial notes.',
+    swatchClass: 'bg-gradient-to-br from-[#F6D8CE] to-[#D99A89] ring-1 ring-rose-950/20',
+    previewBgClass: 'bg-gradient-to-br from-[#F6D8CE] via-[#EAC2B0] to-[#D99A89]',
+    previewBorderClass: 'border-rose-950/20',
+    quoteTextClass: 'text-[#34201E]',
+    metaTextClass: 'text-[#65443D]',
+    dividerClass: 'border-[#51332D]/20',
+    accentBarColor: '#8D5145',
+  },
 };
 
 export const CARD_THEME_LIST: CardThemeConfig[] = [
@@ -94,10 +150,16 @@ export const CARD_THEME_LIST: CardThemeConfig[] = [
   CARD_THEMES['warm-paper'],
   CARD_THEMES['glass-gradient'],
   CARD_THEMES['bold-monochrome'],
+  CARD_THEMES['ocean-dusk'],
+  CARD_THEMES['citrus-pop'],
+  CARD_THEMES.blueprint,
+  CARD_THEMES['rose-clay'],
 ];
 
 export const CARD_FONTS: { id: CardFontId; label: string; cssFamily: string }[] = [
   { id: 'sans', label: 'Geometric', cssFamily: '"Plus Jakarta Sans", sans-serif' },
   { id: 'serif', label: 'Editorial', cssFamily: '"Playfair Display", Georgia, serif' },
   { id: 'mono', label: 'Monospace', cssFamily: '"JetBrains Mono", monospace' },
+  { id: 'book', label: 'Book Serif', cssFamily: 'Georgia, "Times New Roman", serif' },
+  { id: 'condensed', label: 'Condensed', cssFamily: '"Arial Narrow", Arial, sans-serif' },
 ];

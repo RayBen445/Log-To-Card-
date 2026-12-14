@@ -67,8 +67,12 @@ function sanitizeCardState(card: CardState): CardState {
     'warm-paper',
     'glass-gradient',
     'bold-monochrome',
+    'ocean-dusk',
+    'citrus-pop',
+    'blueprint',
+    'rose-clay',
   ];
-  const validFonts: CardFontId[] = ['sans', 'serif', 'mono'];
+  const validFonts: CardFontId[] = ['sans', 'serif', 'mono', 'book', 'condensed'];
   const validRatios: CardAspectRatio[] = ['1:1', '16:9'];
 
   const trimmedQuote = card.quote.trim().slice(0, 260);
@@ -361,6 +365,14 @@ export async function apiGetKontyraStatus(): Promise<{
 }> {
   const res = await fetch('/api/auth/kontyra/status', { credentials: 'include' });
   return parseApiResponse<{ connected: boolean; token?: string; user?: ServerUser }>(res);
+}
+
+export async function apiGetServerSession(token: string): Promise<ServerUser> {
+  const res = await fetch('/api/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ user: ServerUser }>(res);
+  return data.user;
 }
 
 export async function apiKontyraLogout(): Promise<void> {

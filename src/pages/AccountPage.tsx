@@ -392,7 +392,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   id: 'starter' as PlanTier,
                   title: 'Free Starter',
                   price: '$0 / mo',
-                  desc: '4 themes, 1:1 & 16:9 PNG exports, standard LogToCard mark.',
+                  desc: '8 themes, 5 type styles, 1:1 & 16:9 PNG exports, standard LogToCard mark.',
                 },
                 {
                   id: 'pro' as PlanTier,

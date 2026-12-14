@@ -33,7 +33,7 @@ export const StylesAndFeaturesSection: React.FC<
               className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
               style={{ textWrap: 'balance' }}
             >
-              Four intentional themes, calibrated for legibility.
+              Eight surfaces, five type styles, and a palette for every note.
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-sm">
@@ -45,7 +45,10 @@ export const StylesAndFeaturesSection: React.FC<
           {CARD_THEME_LIST.map((theme) => {
             const isSelected = activeTheme === theme.id;
             const isLight =
-              theme.id === 'warm-paper' || theme.id === 'bold-monochrome';
+              theme.id === 'warm-paper' ||
+              theme.id === 'bold-monochrome' ||
+              theme.id === 'citrus-pop' ||
+              theme.id === 'rose-clay';
             const isBoldMono = theme.id === 'bold-monochrome';
 
             return (

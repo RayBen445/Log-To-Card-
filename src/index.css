@@ -34,3 +34,24 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+.card-gradient-motion {
+  background-size: 180% 180%;
+  animation: card-gradient-drift 14s ease-in-out infinite alternate;
+}
+
+@keyframes card-gradient-drift {
+  from {
+    background-position: 0% 45%;
+  }
+  to {
+    background-position: 100% 55%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-gradient-motion {
+    animation: none;
+    background-position: 50% 50%;
+  }
+}
