@@ -330,7 +330,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
                 Terms of Service
               </h1>
-              <p className="text-xs text-zinc-500">Effective Date: December 2026 · Kontyra Inc.</p>
+              <p className="text-xs text-zinc-500">Effective Date: December 2026 · Kontyra</p>
               <p>
                 By accessing or using LogToCard, operated by Kontyra, you agree to be bound by these Terms of Service. You retain 100% ownership and intellectual property rights to every quote, note, and PNG image card you generate.
               </p>
@@ -407,8 +407,16 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 About Kontyra
               </h1>
               <p>
-                Kontyra builds focused, craft-driven publishing utilities for developers, technical writers, and independent founders. LogToCard was born out of our own engineering logs—turning fleeting insights into artifacts clear enough to share in seconds.
+                Kontyra is a Nigerian technology company building software products, digital platforms, developer tools, and technology infrastructure. Established on <strong>15 August 2025</strong> as Cool Shot Systems, the company adopted the Kontyra identity on <strong>1 January 2026</strong>.
               </p>
+              <p>
+                Founded by Heritage Oladoye, Kontyra builds focused, reliable utilities like LogToCard alongside its broader ecosystem spanning developer infrastructure, digital identity, events, and productivity.
+              </p>
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs space-y-1.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                <div><span className="text-zinc-500">Website:</span> <a href="https://www.kontyra.name.ng" target="_blank" rel="noreferrer" className="underline">https://www.kontyra.name.ng</a></div>
+                <div><span className="text-zinc-500">Support:</span> <a href="mailto:kontyrahq@gmail.com" className="underline">kontyrahq@gmail.com</a></div>
+                <div><span className="text-zinc-500">Press:</span> <a href="mailto:press@kontyra.name.ng" className="underline">press@kontyra.name.ng</a></div>
+              </div>
               <p className="font-mono text-xs text-zinc-500">
                 LogToCard — Log it. Ship it. Card it. | A Kontyra Product.
               </p>
