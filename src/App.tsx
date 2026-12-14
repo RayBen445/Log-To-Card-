@@ -515,7 +515,7 @@ function MainApp() {
                   <WorkflowSection />
                   <StylesAndFeaturesSection
                     activeTheme={card.theme}
-                    onSelectTheme={handleSelectStyleFromPricing ? handleSelectStyleFromGallery : handleSelectStyleFromGallery}
+                    onSelectTheme={handleSelectStyleFromGallery}
                   />
                   <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
                   <PricingSection onSelectPlan={(p) => void handleSelectPlanFromPricing(p)} />

@@ -328,7 +328,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     value={card.quote}
                     onChange={(e) => onChange({ quote: e.target.value })}
                     placeholder="Type a raw thought, quote, or highlight..."
-                    className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 sm:py-3 text-sm leading-relaxed text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white"
+                    className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 sm:py-3 text-sm leading-relaxed text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
                   />
                 </div>
 
@@ -346,7 +346,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     value={card.author}
                     onChange={(e) => onChange({ author: e.target.value })}
                     placeholder="@alexrivera"
-                    className="w-full min-h-[42px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white"
+                    className="w-full min-h-[42px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
                   />
                 </div>
               </div>
