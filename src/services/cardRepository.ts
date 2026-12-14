@@ -14,16 +14,22 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { CardAspectRatio, CardFontId, CardState, CardThemeId } from '../types/card';
+import { CardAspectRatio, CardFontId, CardState, CardThemeId, CardVisibility } from '../types/card';
 
 export interface SavedCardRecord extends CardState {
   id: string;
   ownerId: string;
   archived: boolean;
+  visibility: CardVisibility;
   imageKey: string;
   imageUrl: string;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export interface ServerCard extends CardState {
+  id: string;
+  visibility: CardVisibility;
 }
 
 export interface UserWorkspaceRecord {
@@ -73,6 +79,7 @@ function sanitizeCardState(card: CardState): CardState {
     font: validFonts.includes(card.font) ? card.font : 'sans',
     aspectRatio: validRatios.includes(card.aspectRatio) ? card.aspectRatio : '1:1',
     showWatermark: Boolean(card.showWatermark),
+    visibility: card.visibility === 'public' ? 'public' : 'private',
   };
 }
 
@@ -197,6 +204,7 @@ export async function saveCardToLibrary(
       aspectRatio: clean.aspectRatio,
       showWatermark: clean.showWatermark,
       archived: false,
+      visibility: clean.visibility,
       imageKey,
       imageUrl,
       createdAt: serverTimestamp(),
@@ -219,6 +227,24 @@ export async function setFirestoreCardArchived(
   try {
     await updateDoc(doc(db, 'users', uid, 'cards', cid), {
       archived: Boolean(archived),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setFirestoreCardVisibility(
+  userId: string,
+  cardId: string,
+  visibility: CardVisibility
+): Promise<void> {
+  const uid = sanitizeId(userId);
+  const cid = sanitizeId(cardId);
+  const path = `users/${uid}/cards/${cid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'cards', cid), {
+      visibility: visibility === 'public' ? 'public' : 'private',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -291,6 +317,7 @@ export function subscribeSavedCards(
           aspectRatio: data.aspectRatio as CardAspectRatio,
           showWatermark: Boolean(data.showWatermark),
           archived: Boolean(data.archived),
+          visibility: data.visibility === 'public' ? 'public' : 'private',
           imageKey: typeof data.imageKey === 'string' ? data.imageKey : '',
           imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
           createdAtMs: createdAt,
@@ -503,7 +530,12 @@ export async function apiSaveCard(
 export async function apiPatchCard(
   token: string,
   cardId: string,
-  patch: { archived?: boolean; imageKey?: string; imageUrl?: string }
+  patch: {
+    archived?: boolean;
+    visibility?: CardVisibility;
+    imageKey?: string;
+    imageUrl?: string;
+  }
 ): Promise<SavedCardRecord> {
   const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}`, {
     method: 'PATCH',
@@ -580,10 +612,4 @@ export async function apiDeleteMedia(
     body: JSON.stringify({ imageKey }),
   });
   await parseApiResponse<{ deleted: boolean }>(res);
-}
-
-export async function apiFetchExploreCards(): Promise<ServerCard[]> {
-  const res = await fetch('/api/explore');
-  const data = await parseApiResponse<{ cards: ServerCard[] }>(res);
-  return data.cards || [];
 }

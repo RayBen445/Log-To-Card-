@@ -8,6 +8,8 @@ export type CardFontId = 'sans' | 'serif' | 'mono';
 
 export type CardAspectRatio = '1:1' | '16:9';
 
+export type CardVisibility = 'private' | 'public';
+
 export interface CardThemeConfig {
   id: CardThemeId;
   name: string;
@@ -29,6 +31,7 @@ export interface CardState {
   font: CardFontId;
   aspectRatio: CardAspectRatio;
   showWatermark: boolean;
+  visibility?: CardVisibility;
 }
 
 export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
