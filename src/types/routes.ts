@@ -1,4 +1,4 @@
-export type AppPage = 'home' | 'signin' | 'signup' | 'dashboard' | 'account' | 'docs';
+export type AppPage = 'home' | 'explore' | 'signin' | 'signup' | 'dashboard' | 'account' | 'docs';
 
 export type DocPageId =
   | 'docs'
