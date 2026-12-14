@@ -452,7 +452,7 @@ function MainApp() {
   };
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden flex flex-col md:flex-row bg-white text-zinc-950 dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-200">
+    <div className="min-h-screen w-full overflow-x-clip flex flex-col md:flex-row bg-white text-zinc-950 dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-200">
       <Navbar
         isDark={isDark}
         currentPage={route.page}
