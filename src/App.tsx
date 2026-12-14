@@ -513,6 +513,7 @@ function MainApp() {
       }
     }
     await deleteSavedCard(fbUid, item.id);
+    setSavedCards((prev) => prev.filter((card) => card.id !== item.id));
   };
 
   const handleSaveProfileAndWorkspace = async (patch: {

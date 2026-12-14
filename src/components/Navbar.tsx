@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BookOpen,
   Layers,
@@ -7,11 +7,13 @@ import {
   LayoutTemplate,
   LogIn,
   LogOut,
+  Menu,
   Moon,
   Sparkles,
   Sun,
   Tag,
   User,
+  X,
   UserPlus,
 } from 'lucide-react';
 import { AppPage } from '../types/routes';
@@ -43,6 +45,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenDocs,
   onSignOut,
 }) => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navigateMobile = (page: AppPage) => {
+    setMobileMenuOpen(false);
+    onNavigatePage(page);
+  };
+
   const BrandLogo = (
     <button
       type="button"
@@ -287,8 +296,108 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Compact Top Brand Header (Scrolls naturally so only bottom bar stays pinned) */}
       <header className="md:hidden flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
         {BrandLogo}
-        {ThemeButton}
+        <div className="flex items-center gap-2">
+          {ThemeButton}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-navigation-drawer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+        </div>
       </header>
+
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/40"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside
+            id="mobile-navigation-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation"
+            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#09090B]"
+          >
+            <div className="mb-6 flex items-center justify-between gap-3">
+              {BrandLogo}
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 dark:border-[#27272A] dark:text-zinc-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <nav aria-label="Mobile sidebar navigation" className="flex-1 space-y-1">
+              {([
+                { page: 'home', label: 'Card Studio', icon: LayoutTemplate },
+                { page: 'explore', label: 'Explore', icon: Globe },
+                { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                { page: 'account', label: 'Account', icon: User },
+                { page: 'docs', label: 'Docs & Legal', icon: BookOpen },
+              ] as const).map(({ page, label, icon: Icon }) => (
+                <button
+                  key={page}
+                  type="button"
+                  onClick={() => navigateMobile(page)}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
+                    currentPage === page
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                  {page === 'dashboard' && isSignedIn && (
+                    <span className="ml-auto font-mono text-xs">{savedCount}</span>
+                  )}
+                </button>
+              ))}
+              {isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void onSignOut();
+                  }}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigateMobile('signin')}
+                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                  >
+                    <LogIn className="h-4 w-4" />
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateMobile('signup')}
+                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    Create account
+                  </button>
+                </>
+              )}
+            </nav>
+          </aside>
+        </div>
+      )}
 
       {/* Mobile Fixed Bottom Navigation Bar (Single compact pinned bar <= 10% viewport) */}
       <nav
@@ -330,18 +439,18 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             type="button"
-            onClick={onOpenDocs}
+            onClick={() => onNavigatePage('explore')}
             className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-              currentPage === 'docs'
+              currentPage === 'explore'
                 ? 'text-zinc-950 dark:text-white font-semibold'
                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            {currentPage === 'docs' && (
+            {currentPage === 'explore' && (
               <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
             )}
-            <BookOpen className="h-[18px] w-[18px] shrink-0" />
-            <span className="truncate">Docs</span>
+            <Globe className="h-[18px] w-[18px] shrink-0" />
+            <span className="truncate">Explore</span>
           </button>
 
           <button
