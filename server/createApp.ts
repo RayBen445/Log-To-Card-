@@ -903,7 +903,9 @@ export function createApiApp(): Express {
     res.json({ token, user: toPublicUser(user) });
     } catch (err) {
       console.error('Signin error:', err);
-      res.status(500).json({ error: 'Unable to sign in right now. Please try again.' });
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to sign in right now. Please try again.',
+      });
     }
   });
 
