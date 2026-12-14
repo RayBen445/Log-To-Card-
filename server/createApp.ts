@@ -901,8 +901,10 @@ export function createApiApp(): Express {
     }
 
     if (!user.passwordHash || !user.salt) {
-      res.status(401).json({
-        error: 'This account uses Google or Kontyra ID sign-in. Please sign in with that provider.',
+      res.status(200).json({
+        needsPasswordSetup: true,
+        username: user.username,
+        email: user.email,
       });
       return;
     }
@@ -919,6 +921,49 @@ export function createApiApp(): Express {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Unable to sign in right now. Please try again.',
       });
+    }
+  });
+
+  app.post('/api/auth/set-password', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawIdentifier =
+        typeof body['identifier'] === 'string'
+          ? body['identifier'].trim().toLowerCase()
+          : '';
+      const password = typeof body['password'] === 'string' ? body['password'] : '';
+
+      const passwordError = validatePasswordStrength(password);
+      if (passwordError) {
+        res.status(400).json({ error: passwordError });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      const cleanUsername = rawIdentifier.replace(/^@/, '');
+      const user = store.users.find(
+        (u) => u.username === cleanUsername || u.email === rawIdentifier
+      );
+
+      if (!user) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      if (user.passwordHash && user.salt) {
+        res.status(409).json({ error: 'Password is already set for this account.' });
+        return;
+      }
+
+      const { salt, hash } = hashPassword(password);
+      user.salt = salt;
+      user.passwordHash = hash;
+      await writeStoreAsync(store);
+
+      const token = signToken(user);
+      res.json({ token, user: toPublicUser(user) });
+    } catch (err) {
+      console.error('Set password error:', err);
+      res.status(500).json({ error: 'Unable to set password right now.' });
     }
   });
 
