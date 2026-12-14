@@ -4,6 +4,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  LockKeyhole,
   RefreshCw,
   RotateCcw,
   UploadCloud,
@@ -20,6 +21,7 @@ import { exportCardToPng } from '../utils/exportCardPng';
 import { CardPreview } from './CardPreview';
 
 interface HeroPlaygroundProps {
+  accessReady: boolean;
   card: CardState;
   onChange: (next: Partial<CardState>) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -36,6 +38,7 @@ const SAMPLE_THOUGHTS = [
 ];
 
 export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
+  accessReady,
   card,
   onChange,
   inputRef,
@@ -118,6 +121,56 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       : fontId === 'mono'
         ? 'font-mono'
         : 'font-sans';
+
+  if (!accessReady) {
+    return (
+      <section
+        id="top"
+        className="flex min-h-[55vh] items-center justify-center border-b border-zinc-200 px-4 py-16 dark:border-[#27272A]"
+      >
+        <p role="status" aria-live="polite" className="text-sm text-zinc-500 dark:text-zinc-400">
+          Checking your sign-in status…
+        </p>
+      </section>
+    );
+  }
+
+  if (!userLabel) {
+    return (
+      <section
+        id="top"
+        className="flex min-h-[55vh] items-center justify-center border-b border-zinc-200 px-4 py-12 dark:border-[#27272A] sm:py-16"
+      >
+        <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm dark:border-[#27272A] dark:bg-[#121215] sm:p-10">
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200"
+          >
+            <LockKeyhole className="h-5 w-5" />
+          </div>
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
+            Card Studio
+          </p>
+          <h1
+            id="card-studio-access-title"
+            className="mt-2 text-balance text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA] sm:text-3xl"
+          >
+            Sign in to create and export cards.
+          </h1>
+          <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+            The editor, PNG downloads, and saved cards are available to signed-in users. Explore and product guides remain public.
+          </p>
+          <button
+            type="button"
+            onClick={onNavigateSignIn}
+            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 focus-visible:ring-offset-2 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 dark:focus-visible:ring-offset-[#121215]"
+          >
+            Sign in to continue
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
