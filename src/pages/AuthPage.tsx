@@ -349,42 +349,42 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const isBusy = submitting || kontyraConnecting;
 
   return (
-    <section className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-16">
+    <section className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-16">
       <button
         type="button"
         onClick={onNavigateHome}
-        className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+        className="mb-4 sm:mb-6 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Back to Card Studio
       </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-12 items-start">
         {/* Left Context Panel */}
-        <div className="lg:col-span-5 space-y-5 min-w-0">
+        <div className="lg:col-span-5 space-y-4 min-w-0">
           <div>
             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
               LogToCard · by Kontyra
             </p>
-            <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+            <h1 className="mt-1.5 sm:mt-2 text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
               {mode === 'signin'
                 ? 'Sign in to your card workspace.'
                 : 'Create your LogToCard account.'}
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+            <p className="mt-2 sm:mt-3 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
               Save cards, archive older highlights, keep exported PNGs in the cloud, and manage your workspace across devices.
             </p>
           </div>
         </div>
 
         {/* Right Form Card */}
-        <div className="lg:col-span-7 min-w-0 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-8 shadow-xl shadow-black/5 dark:border-[#27272A] dark:bg-[#121215] dark:shadow-black/40">
+        <div className="lg:col-span-7 min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-8 shadow-xl shadow-black/5 dark:border-[#27272A] dark:bg-[#121215] dark:shadow-black/40">
           {/* Top Mode Switcher */}
-          <div className="mb-6 flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
+          <div className="mb-5 sm:mb-6 flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
             <button
               type="button"
               onClick={() => onSwitchMode('signin')}
-              className={`flex-1 rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex-1 min-h-[38px] rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
                 mode === 'signin'
                   ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
                   : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
@@ -395,7 +395,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             <button
               type="button"
               onClick={() => onSwitchMode('signup')}
-              className={`flex-1 rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex-1 min-h-[38px] rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
                 mode === 'signup'
                   ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
                   : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
@@ -411,7 +411,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleGoogleClick()}
-              className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-900 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="inline-flex w-full min-h-[44px] items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-900 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -426,7 +426,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleKontyraClick()}
-              className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-900 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="inline-flex w-full min-h-[44px] items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-900 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#09090B] text-[10px] font-bold text-white dark:bg-white dark:text-[#09090B] shrink-0">
                 K
@@ -435,7 +435,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             </button>
           </div>
 
-          <div className="my-5 flex items-center gap-3 text-[11px] text-zinc-400">
+          <div className="my-4 sm:my-5 flex items-center gap-3 text-[11px] text-zinc-400">
             <div className="h-px flex-1 bg-zinc-200 dark:bg-[#27272A]" />
             <span>
               {mode === 'signin' ? 'or sign in with credentials' : 'or sign up with details'}
@@ -598,7 +598,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
               <button
                 type="submit"
                 disabled={isBusy}
-                className="w-full rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-[44px] rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
               >
                 {submitting ? 'Creating account...' : 'Create Account'}
               </button>
@@ -613,7 +613,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     setSignInMethod('username');
                     setError(null);
                   }}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     signInMethod === 'username'
                       ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
@@ -628,7 +628,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     setSignInMethod('email');
                     setError(null);
                   }}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     signInMethod === 'email'
                       ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
@@ -653,7 +653,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder={signInMethod === 'username' ? 'alexrivera' : 'alex@domain.com'}
-                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                    className="w-full min-h-[44px] rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
                   />
                 </div>
 
@@ -672,13 +672,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                       value={signInPassword}
                       onChange={(e) => setSignInPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-10 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                      className="w-full min-h-[44px] rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-11 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -694,7 +694,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <button
                   type="submit"
                   disabled={isBusy}
-                  className="w-full rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+                  className="w-full min-h-[44px] rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
                 >
                   {submitting
                     ? 'Signing in...'

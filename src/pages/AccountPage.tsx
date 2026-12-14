@@ -144,8 +144,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   if (!isSignedIn) {
     return (
-      <section className="mx-auto w-full max-w-2xl px-4 py-16 sm:px-6">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-7 sm:p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
+      <section className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-6 sm:p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
           <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
             <User className="h-5 w-5" />
           </div>
@@ -158,7 +158,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           <button
             type="button"
             onClick={onNavigateSignIn}
-            className="mt-6 rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+            className="mt-6 w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
           >
             Sign in to continue
           </button>
@@ -249,38 +249,38 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   };
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
+    <section className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-12">
       <button
         type="button"
         onClick={onNavigateDashboard}
-        className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+        className="mb-4 sm:mb-6 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         Back to Dashboard
       </button>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-6 dark:border-[#27272A]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-5 sm:pb-6 dark:border-[#27272A]">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Account Settings
           </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400 truncate">
+          <p className="mt-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 truncate">
             Signed in as <span className="font-medium text-zinc-950 dark:text-white">{userLabel}</span> ({providerLabel})
           </p>
         </div>
         <button
           type="button"
           onClick={() => void onSignOut()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 cursor-pointer shrink-0 self-start sm:self-auto"
+          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 cursor-pointer shrink-0 self-start sm:self-auto"
         >
           <LogOut className="h-4 w-4" />
           Sign out
         </button>
       </div>
 
-      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-8 space-y-6">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-6 sm:mt-8 space-y-5 sm:space-y-6">
         {/* Profile Details */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
             <Shield className="h-4 w-4 text-zinc-500" />
             Identity & Profile
@@ -377,7 +377,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {/* Plan & Watermark Settings */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
           <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
             Workspace Plan & Branding
           </h2>
@@ -453,7 +453,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {/* Cloudflare R2 Object Storage Status */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
               <HardDrive className="h-4 w-4 text-zinc-500" />
@@ -490,7 +490,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           <button
             type="submit"
             disabled={saving}
-            className="w-full sm:w-auto rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
           >
             {saving ? 'Saving...' : 'Save Changes'}
           </button>
@@ -502,7 +502,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         <form
           onSubmit={(e) => void handlePasswordSubmit(e)}
           noValidate
-          className="mt-8 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215] space-y-5"
+          className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215] space-y-5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
@@ -605,7 +605,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             <button
               type="submit"
               disabled={savingPassword}
-              className="w-full sm:w-auto rounded-lg border border-zinc-300 bg-zinc-50 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 disabled:opacity-60 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] rounded-lg border border-zinc-300 bg-zinc-50 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 disabled:opacity-60 cursor-pointer"
             >
               {savingPassword
                 ? 'Updating...'

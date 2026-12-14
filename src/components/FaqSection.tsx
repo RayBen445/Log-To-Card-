@@ -35,15 +35,15 @@ export const FaqSection: React.FC = () => {
   return (
     <section
       id="faq"
-      className="border-b border-zinc-200 dark:border-[#27272A] py-20 lg:py-24"
+      className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
-      <div className="mx-auto max-w-4xl px-6">
-        <div className="mb-12">
-          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2.5">
+      <div className="mx-auto max-w-4xl px-4 sm:px-6">
+        <div className="mb-7 sm:mb-12">
+          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
             FAQ
           </p>
           <h2
-            className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
             Common questions
@@ -59,12 +59,12 @@ export const FaqSection: React.FC = () => {
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
-                  className="flex w-full items-center justify-between gap-6 py-5 text-left transition-colors hover:text-zinc-700 dark:hover:text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
+                  className="flex w-full items-center justify-between gap-4 sm:gap-6 py-4 sm:py-5 text-left transition-colors hover:text-zinc-700 dark:hover:text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
                 >
-                  <span className="text-base font-medium text-zinc-950 dark:text-[#FAFAFA]">
+                  <span className="text-sm sm:text-base font-medium text-zinc-950 dark:text-[#FAFAFA]">
                     {item.question}
                   </span>
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400">
+                  <span className="flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400">
                     {isOpen ? (
                       <Minus className="h-3.5 w-3.5" />
                     ) : (
@@ -73,7 +73,7 @@ export const FaqSection: React.FC = () => {
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="pb-6 pr-10 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  <div className="pb-5 pr-2 sm:pr-10 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                     {item.answer}
                   </div>
                 )}

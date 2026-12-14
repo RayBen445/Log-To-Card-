@@ -70,27 +70,27 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
   return (
     <section
       id="showcase"
-      className="border-b border-zinc-200 dark:border-[#27272A] py-20 lg:py-24"
+      className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
-      <div className="mx-auto max-w-6xl px-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-6 mb-7 sm:mb-12">
           <div className="max-w-xl">
-            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2.5">
+            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
               Wall of Cards
             </p>
             <h2
-              className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+              className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
               style={{ textWrap: 'balance' }}
             >
               Built for founder notes, book highlights, and release logs.
             </h2>
           </div>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-sm">
+          <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-sm">
             Real PNG outputs balanced automatically. Load any example into the studio to remix it.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           {WALL_OF_CARDS.map((item) => {
             const theme = CARD_THEMES[item.theme];
             const isLight =
@@ -107,18 +107,18 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
             return (
               <div
                 key={item.id}
-                className="min-w-0 flex flex-col justify-between rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
+                className="min-w-0 flex flex-col justify-between rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
               >
                 {/* Unboxed metadata header */}
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
-                    <span className="font-medium text-zinc-950 dark:text-[#FAFAFA]">
+                <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
+                    <span className="font-medium text-zinc-950 dark:text-[#FAFAFA] truncate">
                       {item.category}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{theme.name}</span>
+                    <span className="truncate">{theme.shortName}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{item.aspectRatio}</span>
+                    <span className="font-mono tabular-nums shrink-0">{item.aspectRatio}</span>
                   </div>
 
                   <button
@@ -132,7 +132,7 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
                         aspectRatio: item.aspectRatio,
                       })
                     }
-                    className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[36px] items-center gap-1 px-1 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Load in Studio
                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -141,25 +141,25 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
 
                 {/* Rendered Sample Card */}
                 <div
-                  className={`relative overflow-hidden p-6 sm:p-7 flex flex-col justify-between min-h-[220px] ${
+                  className={`relative overflow-hidden p-4 sm:p-7 flex flex-col justify-between min-h-[170px] sm:min-h-[220px] ${
                     isBoldMono
                       ? 'rounded-none border-2 border-zinc-950'
                       : 'rounded-xl border'
                   } ${theme.previewBgClass} ${theme.previewBorderClass}`}
                 >
                   {isGlass ? (
-                    <div className="flex h-full flex-col justify-between rounded-lg border border-white/20 bg-white/[0.045] p-5 backdrop-blur-md">
+                    <div className="flex h-full flex-col justify-between rounded-lg border border-white/20 bg-white/[0.045] p-4 sm:p-5 backdrop-blur-md">
                       <div
-                        className="h-0.5 w-7 rounded-full"
+                        className="h-0.5 w-6 sm:w-7 rounded-full"
                         style={{ backgroundColor: theme.accentBarColor }}
                       />
                       <p
-                        className={`my-5 ${fontClass} text-base sm:text-lg font-semibold leading-snug tracking-tight ${theme.quoteTextClass}`}
+                        className={`my-3.5 sm:my-5 ${fontClass} text-sm sm:text-lg font-semibold leading-snug tracking-tight ${theme.quoteTextClass}`}
                       >
                         {item.quote}
                       </p>
                       <div
-                        className={`flex items-center justify-between border-t pt-3 text-xs ${theme.dividerClass} ${theme.metaTextClass}`}
+                        className={`flex items-center justify-between gap-2 border-t pt-2.5 sm:pt-3 text-[11px] sm:text-xs ${theme.dividerClass} ${theme.metaTextClass}`}
                       >
                         <span className="truncate">{item.author}</span>
                         <span className="font-mono text-[10px] text-white/50 shrink-0">
@@ -170,16 +170,16 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
                   ) : (
                     <>
                       <div
-                        className={`h-0.5 w-7 ${isBoldMono ? '' : 'rounded-full'}`}
+                        className={`h-0.5 w-6 sm:w-7 ${isBoldMono ? '' : 'rounded-full'}`}
                         style={{ backgroundColor: theme.accentBarColor }}
                       />
                       <p
-                        className={`my-6 ${fontClass} text-base sm:text-lg font-semibold leading-snug tracking-tight ${theme.quoteTextClass}`}
+                        className={`my-4 sm:my-6 ${fontClass} text-sm sm:text-lg font-semibold leading-snug tracking-tight ${theme.quoteTextClass}`}
                       >
                         {item.quote}
                       </p>
                       <div
-                        className={`flex items-center justify-between border-t pt-3 text-xs ${theme.dividerClass} ${theme.metaTextClass}`}
+                        className={`flex items-center justify-between gap-2 border-t pt-2.5 sm:pt-3 text-[11px] sm:text-xs ${theme.dividerClass} ${theme.metaTextClass}`}
                       >
                         <span className="truncate">{item.author}</span>
                         <span

@@ -270,61 +270,70 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </aside>
 
-      {/* Mobile Compact Top Brand Header (Zero Nav Overflow) */}
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95">
+      {/* Mobile Compact Top Brand Header (Scrolls naturally so only bottom bar stays pinned) */}
+      <header className="md:hidden flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
         {BrandLogo}
         {ThemeButton}
       </header>
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
+      {/* Mobile Fixed Bottom Navigation Bar (Single compact pinned bar <= 10% viewport) */}
       <nav
         aria-label="Mobile bottom navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-4 h-16">
+        <div className="grid grid-cols-4 h-14">
           <button
             type="button"
             onClick={() => onNavigateHomeSection('top')}
-            className={`flex flex-col items-center justify-center gap-1 min-w-0 px-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
               currentPage === 'home'
                 ? 'text-zinc-950 dark:text-white font-semibold'
                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            <LayoutTemplate className="h-4 w-4 shrink-0" />
+            {currentPage === 'home' && (
+              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+            )}
+            <LayoutTemplate className="h-[18px] w-[18px] shrink-0" />
             <span className="truncate">Studio</span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigatePage('dashboard')}
-            className={`flex flex-col items-center justify-center gap-1 min-w-0 px-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
               currentPage === 'dashboard'
                 ? 'text-zinc-950 dark:text-white font-semibold'
                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            <LayoutDashboard className="h-4 w-4 shrink-0" />
+            {currentPage === 'dashboard' && (
+              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+            )}
+            <LayoutDashboard className="h-[18px] w-[18px] shrink-0" />
             <span className="truncate">Dashboard</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenDocs}
-            className={`flex flex-col items-center justify-center gap-1 min-w-0 px-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
               currentPage === 'docs'
                 ? 'text-zinc-950 dark:text-white font-semibold'
                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
-            <BookOpen className="h-4 w-4 shrink-0" />
+            {currentPage === 'docs' && (
+              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+            )}
+            <BookOpen className="h-[18px] w-[18px] shrink-0" />
             <span className="truncate">Docs</span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigatePage(isSignedIn ? 'account' : 'signin')}
-            className={`flex flex-col items-center justify-center gap-1 min-w-0 px-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
               currentPage === 'account' ||
               currentPage === 'signin' ||
               currentPage === 'signup'
@@ -332,10 +341,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
             }`}
           >
+            {(currentPage === 'account' ||
+              currentPage === 'signin' ||
+              currentPage === 'signup') && (
+              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+            )}
             {isSignedIn ? (
-              <User className="h-4 w-4 shrink-0" />
+              <User className="h-[18px] w-[18px] shrink-0" />
             ) : (
-              <LogIn className="h-4 w-4 shrink-0" />
+              <LogIn className="h-[18px] w-[18px] shrink-0" />
             )}
             <span className="truncate">{isSignedIn ? 'Account' : 'Sign in'}</span>
           </button>

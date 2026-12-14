@@ -93,8 +93,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   if (!isSignedIn) {
     return (
-      <section className="mx-auto w-full max-w-2xl px-4 py-16 sm:px-6">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-7 sm:p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
+      <section className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-6 sm:p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
           <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
             <Bookmark className="h-5 w-5" />
           </div>
@@ -108,14 +108,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={onNavigateSignIn}
-              className="w-full sm:w-auto rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
             >
               Sign in
             </button>
             <button
               type="button"
               onClick={onNavigateSignUp}
-              className="w-full sm:w-auto rounded-lg border border-zinc-300 bg-zinc-50 px-5 py-2.5 text-sm font-medium text-zinc-950 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] rounded-lg border border-zinc-300 bg-zinc-50 px-5 py-2.5 text-sm font-medium text-zinc-950 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer"
             >
               Create Account
             </button>
@@ -143,9 +143,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   return (
-    <section className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-200 pb-6 dark:border-[#27272A]">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-200 pb-5 sm:pb-6 dark:border-[#27272A]">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
             <span className="truncate font-medium text-zinc-800 dark:text-zinc-200">
@@ -160,16 +160,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <span aria-hidden="true">·</span>
             <span className="font-mono uppercase">{plan}</span>
           </div>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="mt-1 text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Card Dashboard
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onNavigateAccount}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+            className="inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
           >
             <Settings className="h-4 w-4" />
             Account
@@ -177,7 +177,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <button
             type="button"
             onClick={onNavigateStudio}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+            className="inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             New Card
@@ -185,36 +185,43 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
-      {/* Stats Strip */}
-      <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="text-xs text-zinc-500">Active Cards</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+      {/* Stats Strip (3 compact columns on mobile too) */}
+      <div className="mt-5 sm:mt-6 grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+          <div className="text-[11px] sm:text-xs text-zinc-500 truncate">
+            Active<span className="hidden sm:inline"> Cards</span>
+          </div>
+          <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.active}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="text-xs text-zinc-500">Archived Cards</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+        <div className="rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+          <div className="text-[11px] sm:text-xs text-zinc-500 truncate">
+            Archived<span className="hidden sm:inline"> Cards</span>
+          </div>
+          <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.archived}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-            <span>Saved PNG Snapshots</span>
-            <span className="font-mono text-[11px]">
+        <div className="rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+          <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-zinc-500">
+            <span className="truncate">
+              <span className="sm:hidden">PNGs</span>
+              <span className="hidden sm:inline">Saved PNG Snapshots</span>
+            </span>
+            <span className="hidden sm:inline font-mono text-[11px] shrink-0">
               {storageStatus.r2Configured ? 'Cloudflare R2' : 'Local R2 Cache'}
             </span>
           </div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+          <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.withPng}
           </div>
         </div>
       </div>
 
       {/* Filters Toolbar */}
-      <div className="mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] self-start max-w-full overflow-x-auto">
+      <div className="mt-5 sm:mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex w-full sm:w-auto rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] overflow-x-auto">
           {(
             [
               { id: 'active', label: `Active (${counts.active})` },
@@ -226,7 +233,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setFilterTab(tab.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
+              className={`flex-1 sm:flex-initial min-h-[34px] rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
                 filterTab === tab.id
                   ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
                   : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
@@ -246,7 +253,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter quotes or authors..."
               aria-label="Filter saved cards"
-              className="w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 py-2 text-xs text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white"
+              className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-white pl-9 pr-3 py-2 text-xs text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white"
             />
           </div>
 
@@ -254,7 +261,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             value={themeFilter}
             onChange={(e) => setThemeFilter(e.target.value as CardThemeId | 'all')}
             aria-label="Filter by theme"
-            className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
+            className="min-h-[40px] rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
           >
             <option value="all">All themes</option>
             <option value="midnight-dark">Midnight Dark</option>
@@ -352,7 +359,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       });
                       onNavigateStudio();
                     }}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#09090B] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    className="inline-flex flex-1 min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
                     Edit
                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -368,10 +375,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         plan === 'pro' ? customWatermark : undefined
                       )
                     }
-                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 p-1.5 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label="Download PNG"
                   >
-                    <Download className="h-3.5 w-3.5" />
+                    <Download className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                   </button>
 
                   <button
@@ -385,10 +392,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         () => onUploadCardImage(item)
                       )
                     }
-                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 p-1.5 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label="Save PNG snapshot to R2"
                   >
-                    <CloudUpload className="h-3.5 w-3.5" />
+                    <CloudUpload className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                   </button>
 
                   <button
@@ -402,13 +409,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         () => onToggleArchive(item.id, !item.archived)
                       )
                     }
-                    className="inline-flex items-center justify-center rounded-lg border border-zinc-200 p-1.5 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label={item.archived ? 'Unarchive card' : 'Archive card'}
                   >
                     {item.archived ? (
-                      <ArchiveRestore className="h-3.5 w-3.5" />
+                      <ArchiveRestore className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     ) : (
-                      <Archive className="h-3.5 w-3.5" />
+                      <Archive className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     )}
                   </button>
 
@@ -422,7 +429,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           onDeleteCard(item)
                         );
                       }}
-                      className="rounded-lg bg-zinc-950 px-2 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer whitespace-nowrap"
+                      className="min-h-[40px] sm:min-h-[32px] rounded-lg bg-zinc-950 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer whitespace-nowrap"
                     >
                       Confirm
                     </button>
@@ -431,11 +438,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       type="button"
                       disabled={isBusy}
                       onClick={() => setConfirmDeleteId(item.id)}
-                      className="inline-flex items-center justify-center rounded-lg border border-zinc-200 p-1.5 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                      className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                       aria-label="Delete card"
                       title="Delete card"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </button>
                   )}
                 </div>

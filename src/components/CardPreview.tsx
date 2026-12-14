@@ -21,26 +21,26 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   if (isWide) {
     if (charCount <= 60) {
       fontSizeClass =
-        card.font === 'mono' ? 'text-lg sm:text-[1.45rem]' : 'text-xl sm:text-[1.7rem]';
+        card.font === 'mono' ? 'text-[15px] sm:text-[1.45rem]' : 'text-[17px] sm:text-[1.7rem]';
     } else if (charCount <= 120) {
       fontSizeClass =
-        card.font === 'mono' ? 'text-base sm:text-xl' : 'text-lg sm:text-[1.4rem]';
+        card.font === 'mono' ? 'text-sm sm:text-xl' : 'text-[15px] sm:text-[1.4rem]';
     } else if (charCount <= 200) {
       fontSizeClass =
-        card.font === 'mono' ? 'text-sm sm:text-lg' : 'text-base sm:text-xl';
+        card.font === 'mono' ? 'text-xs sm:text-lg' : 'text-sm sm:text-xl';
     } else {
       fontSizeClass = 'text-xs sm:text-base';
     }
   } else {
     if (charCount <= 60) {
       fontSizeClass =
-        card.font === 'mono' ? 'text-lg sm:text-[1.6rem]' : 'text-xl sm:text-[1.95rem]';
+        card.font === 'mono' ? 'text-base sm:text-[1.6rem]' : 'text-lg sm:text-[1.95rem]';
     } else if (charCount <= 120) {
       fontSizeClass =
-        card.font === 'mono' ? 'text-base sm:text-xl' : 'text-lg sm:text-[1.55rem]';
+        card.font === 'mono' ? 'text-sm sm:text-xl' : 'text-base sm:text-[1.55rem]';
     } else if (charCount <= 200) {
       fontSizeClass =
-        card.font === 'mono' ? 'text-sm sm:text-lg' : 'text-base sm:text-xl';
+        card.font === 'mono' ? 'text-xs sm:text-lg' : 'text-sm sm:text-xl';
     } else {
       fontSizeClass = 'text-xs sm:text-base';
     }
@@ -65,8 +65,8 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
         className={`relative w-full min-w-0 overflow-hidden transition-transform duration-200 ${
           isWide ? 'aspect-[16/9] max-w-[580px]' : 'aspect-square max-w-[440px]'
         } ${
-          isBoldMono ? 'rounded-none border-2 border-zinc-950' : 'rounded-2xl border'
-        } ${theme.previewBgClass} ${theme.previewBorderClass} shadow-[0_24px_60px_-15px_rgba(0,0,0,0.22)] dark:shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)]`}
+          isBoldMono ? 'rounded-none border-2 border-zinc-950' : 'rounded-xl sm:rounded-2xl border'
+        } ${theme.previewBgClass} ${theme.previewBorderClass} shadow-[0_18px_45px_-12px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.75)]`}
       >
         {card.theme === 'midnight-dark' && (
           <div
@@ -108,14 +108,14 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
         <div
           className={`relative flex h-full w-full min-w-0 flex-col justify-between ${
             isGlass
-              ? 'p-5 sm:p-8'
+              ? 'p-3.5 sm:p-8'
               : isWide
-                ? 'p-6 sm:p-9'
-                : 'p-7 sm:p-10'
+                ? 'p-4 sm:p-9'
+                : 'p-5 sm:p-10'
           }`}
         >
           {isGlass ? (
-            <div className="flex h-full w-full min-w-0 flex-col justify-between rounded-xl border border-white/20 bg-white/[0.045] p-5 sm:p-7 backdrop-blur-md">
+            <div className="flex h-full w-full min-w-0 flex-col justify-between rounded-xl border border-white/20 bg-white/[0.045] p-4 sm:p-7 backdrop-blur-md">
               <div className="flex items-center justify-between">
                 <div
                   className="h-1 w-8 rounded-full"

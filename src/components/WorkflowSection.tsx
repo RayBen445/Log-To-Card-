@@ -32,20 +32,20 @@ export const WorkflowSection: React.FC = () => {
   return (
     <section
       id="how-it-works"
-      className="border-b border-zinc-200 dark:border-[#27272A] py-20 lg:py-24"
+      className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
-      <div className="mx-auto max-w-6xl px-6">
-        <div className="max-w-2xl mb-12 lg:mb-14">
-          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2.5">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="max-w-2xl mb-8 sm:mb-12 lg:mb-14">
+          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
             How It Works
           </p>
           <h2
-            className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
             From raw text to publish-ready card in three steps.
           </h2>
-          <p className="mt-3 text-base text-zinc-600 dark:text-zinc-400 leading-relaxed">
+          <p className="mt-2.5 text-sm sm:text-base text-zinc-600 dark:text-zinc-400 leading-relaxed">
             Built to eliminate design detours. Keep writing while LogToCard handles framing, spacing, and crisp export.
           </p>
         </div>
@@ -56,22 +56,22 @@ export const WorkflowSection: React.FC = () => {
             return (
               <div
                 key={step.number}
-                className="flex flex-col justify-between p-7 sm:p-8"
+                className="flex flex-col justify-between p-5 sm:p-7 lg:p-8"
               >
                 <div>
-                  <div className="mb-5 flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
-                    <Icon className="h-5 w-5" />
+                  <div className="mb-4 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+                    <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </div>
 
-                  <h3 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                  <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
                     {step.number}
                   </h3>
-                  <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                     {step.description}
                   </p>
                 </div>
 
-                <div className="mt-7 pt-5 border-t border-zinc-200 dark:border-[#27272A]">
+                <div className="mt-5 pt-4 sm:mt-7 sm:pt-5 border-t border-zinc-200 dark:border-[#27272A]">
                   <div className="text-[11px] font-medium text-zinc-500">
                     {step.sampleLabel}
                   </div>

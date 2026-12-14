@@ -18,25 +18,25 @@ export const CookieBanner: React.FC<CookieBannerProps> = ({
     <div
       role="region"
       aria-label="Cookie notice"
-      className="fixed bottom-20 md:bottom-4 left-4 right-4 md:left-72 z-30 mx-auto max-w-3xl rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur-md dark:border-[#27272A] dark:bg-[#121215]/95"
+      className="fixed bottom-[68px] md:bottom-4 left-3 right-3 md:left-72 z-30 mx-auto max-w-2xl rounded-xl border border-zinc-200 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md dark:border-[#27272A] dark:bg-[#121215]/95"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-          LogToCard stores only your theme and notice preferences locally. Cards never leave your browser.{' '}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[11px] sm:text-xs leading-snug text-zinc-600 dark:text-zinc-400 min-w-0">
+          Theme and preferences stay local.{' '}
           <button
             type="button"
             onClick={onOpenCookiePolicy}
-            className="font-medium text-zinc-950 underline underline-offset-2 hover:opacity-75 dark:text-white cursor-pointer"
+            className="font-medium text-zinc-950 underline underline-offset-2 hover:opacity-75 dark:text-white cursor-pointer whitespace-nowrap"
           >
             Cookie Policy
           </button>
         </p>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onDismiss}
-            className="rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+            className="rounded-lg bg-[#09090B] px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
           >
             Got it
           </button>
