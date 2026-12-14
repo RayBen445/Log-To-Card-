@@ -428,7 +428,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                   {(card.visibility || 'private') === 'public'
                     ? 'Public cards appear in Explore for anyone to view.'
-                    : 'Private cards stay out of Explore and remain in your dashboard.'}
+                    : 'Private cards stay out of Explore and remain in your dashboard.'}{' '}
+                  Save the card to keep this setting; unsaved changes reset on refresh.
                 </p>
               </fieldset>
 

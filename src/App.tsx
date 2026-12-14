@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  browserLocalPersistence,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -29,6 +31,7 @@ import {
   apiDeleteMedia,
   apiGetCards,
   apiGetKontyraStatus,
+  apiGetServerSession,
   apiGetStorageStatus,
   apiKontyraLogout,
   apiPatchCard,
@@ -92,7 +95,7 @@ function MainApp() {
   }>({ plan: 'starter', customWatermark: '' });
   const [authReady, setAuthReady] = useState(false);
 
-  // Server Bearer Auth state (kept strictly in React memory)
+  // Server bearer auth state is restored from a validated browser-stored token.
   const [serverToken, setServerToken] = useState<string | null>(null);
   const [serverUser, setServerUser] = useState<ServerUser | null>(null);
 
@@ -175,20 +178,59 @@ function MainApp() {
 
   // Firebase Auth readiness gate
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      setFbUser(firebaseUser);
-      setAuthReady(true);
-      if (firebaseUser && firebaseUser.emailVerified) {
-        void ensureUserWorkspace(firebaseUser)
-          .then((ws) => {
-            setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
-          })
-          .catch((err) => {
-            console.error('Failed to initialize workspace:', err);
-          });
-      }
-    });
-    return unsubscribe;
+    let unsubscribe: (() => void) | undefined;
+    let active = true;
+    const subscribeToAuthState = () => {
+      if (!active) return;
+      unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+        setFbUser(firebaseUser);
+        setAuthReady(true);
+        if (firebaseUser && firebaseUser.emailVerified) {
+          void ensureUserWorkspace(firebaseUser)
+            .then((ws) => {
+              setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
+            })
+            .catch((err) => {
+              console.error('Failed to initialize workspace:', err);
+            });
+        }
+      });
+    };
+    void setPersistence(auth, browserLocalPersistence)
+      .then(subscribeToAuthState)
+      .catch((err) => {
+        console.error('Failed to initialize Firebase Auth persistence:', err);
+        subscribeToAuthState();
+      });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
+  // Restore server-auth sessions after a page refresh, validating the token first.
+  useEffect(() => {
+    let active = true;
+    const savedToken = window.localStorage.getItem('logtocard_server_token');
+    if (!savedToken) return;
+
+    void apiGetServerSession(savedToken)
+      .then((user) => {
+        if (!active) return;
+        setServerToken(savedToken);
+        setServerUser(user);
+      })
+      .catch(() => {
+        try {
+          window.localStorage.removeItem('logtocard_server_token');
+        } catch {
+          // Ignore unavailable browser storage.
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Load saved cards from either Server Bearer session or Firestore
@@ -265,6 +307,7 @@ function MainApp() {
   };
 
   const handleGoogleSignIn = async () => {
+    window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
     const cred = await signInWithPopup(auth, googleProvider);
@@ -307,6 +350,7 @@ function MainApp() {
     email: string,
     password: string
   ) => {
+    window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
     await signInWithEmailAndPassword(auth, email, password);
@@ -316,6 +360,7 @@ function MainApp() {
     if (fbUser) {
       void signOut(auth);
     }
+    window.localStorage.setItem('logtocard_server_token', token);
     setServerToken(token);
     setServerUser(user);
   };
@@ -328,6 +373,7 @@ function MainApp() {
         // Best-effort cookie clear
       }
     }
+    window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
     setSavedCards([]);

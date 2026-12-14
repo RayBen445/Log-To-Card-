@@ -363,6 +363,14 @@ export async function apiGetKontyraStatus(): Promise<{
   return parseApiResponse<{ connected: boolean; token?: string; user?: ServerUser }>(res);
 }
 
+export async function apiGetServerSession(token: string): Promise<ServerUser> {
+  const res = await fetch('/api/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ user: ServerUser }>(res);
+  return data.user;
+}
+
 export async function apiKontyraLogout(): Promise<void> {
   await fetch('/api/auth/kontyra/logout', {
     method: 'POST',
