@@ -874,7 +874,7 @@ export function createApiApp(): Express {
   // --- Sign In: username + password OR email + password ---
   app.post('/api/auth/signin', async (req: Request, res: Response) => {
     try {
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body || {}) as Record<string, unknown>;
     const mode = body['mode'] === 'email' ? 'email' : 'username';
     const rawIdentifier =
       typeof body['identifier'] === 'string'
