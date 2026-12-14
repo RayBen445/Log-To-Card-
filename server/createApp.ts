@@ -23,6 +23,7 @@ import {
   readCardPng,
   sanitizeSegment,
   uploadCardPng,
+  isR2Configured,
   readR2Json,
   writeR2Json,
 } from './r2Storage.ts';
