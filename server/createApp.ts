@@ -1286,9 +1286,9 @@ export function createApiApp(): Express {
       updatedAtMs: now,
     };
 
-    const store = readStore();
+    const store = await readStoreAsync();
     store.cards.unshift(newCard);
-    writeStore(store);
+    await writeStoreAsync(store);
     res.status(201).json({ card: newCard });
   });
 
