@@ -525,6 +525,12 @@ export async function apiDeleteCard(token: string, cardId: string): Promise<void
   await parseApiResponse<{ deleted: boolean }>(res);
 }
 
+export async function apiFetchExploreCards(): Promise<ServerCard[]> {
+  const res = await fetch('/api/explore');
+  const data = await parseApiResponse<{ cards: ServerCard[] }>(res);
+  return data.cards || [];
+}
+
 export async function apiUpdateWorkspace(
   token: string,
   patch: { plan: 'starter' | 'pro'; customWatermark: string }
@@ -574,4 +580,10 @@ export async function apiDeleteMedia(
     body: JSON.stringify({ imageKey }),
   });
   await parseApiResponse<{ deleted: boolean }>(res);
+}
+
+export async function apiFetchExploreCards(): Promise<ServerCard[]> {
+  const res = await fetch('/api/explore');
+  const data = await parseApiResponse<{ cards: ServerCard[] }>(res);
+  return data.cards || [];
 }
