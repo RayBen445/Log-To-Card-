@@ -419,3 +419,37 @@ export async function deleteCardPng(imageKey: string): Promise<void> {
     // Ignore cleanup errors
   }
 }
+
+export async function readR2Json<T>(relativeKey: string): Promise<T | null> {
+  const { client, bucketName, folderPrefix } = getR2Client();
+  if (!client) return null;
+  const key = `${folderPrefix}/${relativeKey.replace(/^\/+/, '')}`;
+  try {
+    const out = await client.send(new GetObjectCommand({ Bucket: bucketName, Key: key }));
+    if (!out.Body) return null;
+    const text = await out.Body.transformToString();
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeR2Json(relativeKey: string, data: unknown): Promise<boolean> {
+  const { client, bucketName, folderPrefix } = getR2Client();
+  if (!client) return false;
+  const key = `${folderPrefix}/${relativeKey.replace(/^\/+/, '')}`;
+  try {
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucketName,
+        Key: key,
+        Body: JSON.stringify(data),
+        ContentType: 'application/json',
+      })
+    );
+    return true;
+  } catch (err) {
+    console.error('Failed to write JSON to R2:', err);
+    return false;
+  }
+}
