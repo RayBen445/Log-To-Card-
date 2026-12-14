@@ -3,6 +3,7 @@ import {
   BookOpen,
   Layers,
   LayoutDashboard,
+  Globe,
   LayoutTemplate,
   LogIn,
   LogOut,
@@ -122,6 +123,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <LayoutTemplate className="h-4 w-4 shrink-0" />
                 <span className="truncate">Card Studio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigatePage('explore')}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                  currentPage === 'explore'
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
+                }`}
+              >
+                <Globe className="h-4 w-4 shrink-0" />
+                <span className="truncate">Explore</span>
               </button>
 
               <button

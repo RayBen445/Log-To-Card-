@@ -21,6 +21,7 @@ import { auth, googleProvider } from './lib/firebase';
 import { AccountPage } from './pages/AccountPage';
 import { AuthPage } from './pages/AuthPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { ExplorePage } from './pages/ExplorePage';
 import { DocsPage } from './pages/DocsPage';
 import {
   apiChangePassword,
@@ -120,6 +121,7 @@ function MainApp() {
       let targetPath = '/';
       if (page === 'signin') targetPath = '/signin';
       else if (page === 'signup') targetPath = '/signup';
+      else if (page === 'explore') targetPath = '/explore';
       else if (page === 'dashboard') targetPath = '/dashboard';
       else if (page === 'account') targetPath = '/account';
       else if (page === 'docs') {
@@ -538,6 +540,8 @@ function MainApp() {
               onSignInWithServer={apiSignIn}
             />
           )}
+
+          {route.page === 'explore' && <ExplorePage />}
 
           {route.page === 'dashboard' && (
             <DashboardPage
