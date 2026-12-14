@@ -8,19 +8,19 @@ interface PricingSectionProps {
 }
 
 const STARTER_FEATURES = [
-  'Unlimited real-time card previews',
-  '4 curated themes (Midnight, Paper, Glass, Mono)',
-  '1:1 Square & 16:9 Wide PNG exports',
-  'Geometric, Editorial & Monospace font options',
-  'Standard LogToCard attribution footer',
+  '12 Core & Festive Season themes + 4 templates',
+  '5 built-in fonts with Left & Center alignment',
+  '1:1 Square & 16:9 Wide PNG exports (1×)',
+  '25 cloud-saved cards & Explore public gallery',
+  'Permanent LogToCard · Kontyra attribution mark',
 ];
 
 const PRO_FEATURES = [
   'Everything in Free Starter',
-  'Custom watermark & personal domain branding',
-  'Ultra-HD 2× retina PNG & SVG exports',
-  'Unlimited custom card themes & color presets',
-  'Web-to-Card browser extension sync',
+  '4 Pro Studio themes, luxury fonts & custom font uploads (.woff2/.ttf)',
+  'Custom Brand Kit, accent colors & header watermark',
+  '2× Retina & 3× Print high-resolution PNG exports',
+  'Advanced positioning, layering & 500 saved cards + Analytics',
 ];
 
 export const PricingSection: React.FC<PricingSectionProps> = ({

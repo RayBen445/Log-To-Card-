@@ -38,6 +38,7 @@ import {
   apiSaveCard,
   apiSignIn,
   apiSignUp,
+  apiTrackCardEvent,
   apiUpdateAccount,
   apiUploadCardPng,
   attachFirestoreCardImage,
@@ -54,8 +55,15 @@ import {
   updateFirebasePrivateProfile,
   updateWorkspacePreferences,
 } from './services/cardRepository';
-import { CardState, CardThemeId, CardVisibility } from './types/card';
+import {
+  BrandKitConfig,
+  CardState,
+  CardThemeId,
+  CardVisibility,
+  DEFAULT_BRAND_KIT,
+} from './types/card';
 import { AppPage, DocPageId, parsePathname } from './types/routes';
+import { registerAllStoredCustomFonts } from './utils/customFonts';
 import { renderCardToDataUrl } from './utils/exportCardPng';
 
 function MainApp() {
@@ -79,7 +87,7 @@ function MainApp() {
 
   const [card, setCard] = useState<CardState>({
     quote: 'Running a milestone beats jogging a few steps',
-    author: '@alexrivera',
+    author: '',
     theme: 'midnight-dark',
     font: 'sans',
     aspectRatio: '1:1',
@@ -92,7 +100,8 @@ function MainApp() {
   const [fbWorkspace, setFbWorkspace] = useState<{
     plan: PlanTier;
     customWatermark: string;
-  }>({ plan: 'starter', customWatermark: '' });
+    brandKit?: BrandKitConfig;
+  }>({ plan: 'starter', customWatermark: '', brandKit: DEFAULT_BRAND_KIT });
   const [authReady, setAuthReady] = useState(false);
 
   // Server bearer auth state is restored from a validated browser-stored token.
@@ -112,6 +121,10 @@ function MainApp() {
     document.documentElement.classList.toggle('dark', isDark);
     window.localStorage.setItem('logtocard_theme', isDark ? 'dark' : 'light');
   }, [isDark]);
+
+  useEffect(() => {
+    void registerAllStoredCustomFonts();
+  }, []);
 
   // Listen for browser back/forward navigation
   useEffect(() => {
@@ -293,6 +306,29 @@ function MainApp() {
   const activeWatermark = serverUser
     ? serverUser.customWatermark
     : fbWorkspace.customWatermark;
+  const activeBrandKit: BrandKitConfig =
+    serverUser?.brandKit || fbWorkspace.brandKit || DEFAULT_BRAND_KIT;
+  const activeStorageLimit =
+    serverUser?.storageLimit || (activePlan === 'pro' ? 500 : 25);
+
+  const defaultAuthorHandle = serverUser?.username
+    ? `@${serverUser.username}`
+    : fbUser?.email
+      ? `@${fbUser.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')}`
+      : fbUser?.displayName
+        ? `@${fbUser.displayName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`
+        : '';
+
+  useEffect(() => {
+    if (!defaultAuthorHandle) return;
+    setCard((prev) => {
+      const current = prev.author.trim();
+      if (!current || current === '@alexrivera') {
+        return { ...prev, author: defaultAuthorHandle };
+      }
+      return prev;
+    });
+  }, [defaultAuthorHandle]);
 
   const getMediaToken = useCallback(async (): Promise<string | null> => {
     if (serverToken) return serverToken;
@@ -383,7 +419,7 @@ function MainApp() {
     setSavedCards([]);
     setCard({
       quote: 'Running a milestone beats jogging a few steps',
-      author: '@alexrivera',
+      author: '',
       theme: 'midnight-dark',
       font: 'sans',
       aspectRatio: '1:1',
@@ -404,10 +440,14 @@ function MainApp() {
     }
 
     // 1. Render PNG and upload to Cloudflare R2 (or local fallback)
-    const pngBase64 = await renderCardToDataUrl(
-      card,
-      activePlan === 'pro' ? activeWatermark : undefined
-    );
+    const pngBase64 = await renderCardToDataUrl(card, {
+      customWatermark:
+        activePlan === 'pro'
+          ? activeBrandKit.watermarkText || activeWatermark
+          : undefined,
+      brandName: activePlan === 'pro' ? activeBrandKit.brandName : undefined,
+      brandAccentColor: activePlan === 'pro' ? activeBrandKit.accentColor : undefined,
+    });
     const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
 
     // 2. Persist card metadata + R2 imageUrl to server store or Firestore
@@ -435,10 +475,14 @@ function MainApp() {
     const mediaToken = await getMediaToken();
     if (!mediaToken) return;
 
-    const pngBase64 = await renderCardToDataUrl(
-      item,
-      activePlan === 'pro' ? activeWatermark : undefined
-    );
+    const pngBase64 = await renderCardToDataUrl(item, {
+      customWatermark:
+        activePlan === 'pro'
+          ? activeBrandKit.watermarkText || activeWatermark
+          : undefined,
+      brandName: activePlan === 'pro' ? activeBrandKit.brandName : undefined,
+      brandAccentColor: activePlan === 'pro' ? activeBrandKit.accentColor : undefined,
+    });
     const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
 
     if (serverToken && serverUser) {
@@ -509,15 +553,40 @@ function MainApp() {
     setSavedCards((prev) => prev.filter((card) => card.id !== item.id));
   };
 
+  const handleTrackExport = (cardId: string) => {
+    setSavedCards((prev) =>
+      prev.map((c) =>
+        c.id === cardId
+          ? {
+              ...c,
+              exportCount: (c.exportCount || 0) + 1,
+              lastExportedAtMs: Date.now(),
+            }
+          : c
+      )
+    );
+    void apiTrackCardEvent(cardId, 'export', serverToken);
+  };
+
   const handleSaveProfileAndWorkspace = async (patch: {
     fullName: string;
     username?: string;
     plan: PlanTier;
     customWatermark: string;
+    brandKit: BrandKitConfig;
   }) => {
     if (serverToken && serverUser) {
+      const prevHandle = `@${serverUser.username}`;
       const updated = await apiUpdateAccount(serverToken, patch);
       setServerUser(updated);
+      const nextHandle = `@${updated.username}`;
+      if (prevHandle !== nextHandle) {
+        setCard((prev) =>
+          !prev.author.trim() || prev.author.trim() === prevHandle
+            ? { ...prev, author: nextHandle }
+            : prev
+        );
+      }
       return;
     }
     if (!fbUser) return;
@@ -536,6 +605,7 @@ function MainApp() {
     setFbWorkspace({
       plan: patch.plan,
       customWatermark: patch.customWatermark,
+      brandKit: patch.brandKit,
     });
   };
 
@@ -592,8 +662,11 @@ function MainApp() {
                 onChange={handleCardChange}
                 inputRef={quoteInputRef}
                 userLabel={userLabel}
+                plan={activePlan}
                 customWatermark={activePlan === 'pro' ? activeWatermark : undefined}
+                brandKit={activeBrandKit}
                 onNavigateSignIn={() => navigate('signin')}
+                onNavigateAccount={() => navigate('account')}
                 onSaveCard={handleSaveCardAndPng}
               />
               {!isSignedIn && (
@@ -634,6 +707,8 @@ function MainApp() {
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}
+              brandKit={activeBrandKit}
+              storageLimit={activeStorageLimit}
               cards={savedCards}
               storageStatus={storageStatus}
               getMediaToken={getMediaToken}
@@ -646,6 +721,7 @@ function MainApp() {
               onSetVisibility={handleSetVisibility}
               onUploadCardImage={handleUploadCardImage}
               onDeleteCard={handleDeleteSavedCard}
+              onTrackExport={handleTrackExport}
             />
           )}
 
@@ -662,6 +738,9 @@ function MainApp() {
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}
+              brandKit={activeBrandKit}
+              savedCardCount={savedCards.length}
+              storageLimit={activeStorageLimit}
               storageStatus={storageStatus}
               onNavigateDashboard={() => navigate('dashboard')}
               onNavigateSignIn={() => navigate('signin')}

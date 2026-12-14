@@ -33,22 +33,18 @@ export const StylesAndFeaturesSection: React.FC<
               className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
               style={{ textWrap: 'balance' }}
             >
-              Eight surfaces, five type styles, and a palette for every note.
+              Sixteen surfaces across Core, Festive Season, and Pro Studio.
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-sm">
-            Tap any style below to load it directly into the live generator above.
+            Tap any style below to preview it directly in the Studio above.
           </p>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-14 sm:mb-24">
           {CARD_THEME_LIST.map((theme) => {
             const isSelected = activeTheme === theme.id;
-            const isLight =
-              theme.id === 'warm-paper' ||
-              theme.id === 'bold-monochrome' ||
-              theme.id === 'citrus-pop' ||
-              theme.id === 'rose-clay';
+            const isLight = theme.isLight;
             const isBoldMono = theme.id === 'bold-monochrome';
 
             return (
@@ -84,8 +80,8 @@ export const StylesAndFeaturesSection: React.FC<
                     className={`flex items-center justify-between border-t pt-1.5 sm:pt-2 text-[9px] sm:text-[10px] ${theme.dividerClass} ${theme.metaTextClass}`}
                   >
                     <span className="truncate">@kontyra</span>
-                    <span className={`shrink-0 ${isLight ? 'text-zinc-500' : 'text-white/45'}`}>
-                      LogToCard
+                    <span className={`shrink-0 ${isLight ? 'text-zinc-600' : 'text-white/55'}`}>
+                      LogToCard · Kontyra
                     </span>
                   </div>
                 </div>
@@ -93,6 +89,7 @@ export const StylesAndFeaturesSection: React.FC<
                 <div className="flex items-center justify-between gap-1.5">
                   <h3 className="text-xs sm:text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA] truncate">
                     {theme.shortName}
+                    {theme.collection === 'festive' ? ' · Festive' : theme.isPro ? ' · Pro' : ''}
                   </h3>
                   {isSelected ? (
                     <span className="inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-medium text-zinc-950 dark:text-white shrink-0">
@@ -220,10 +217,10 @@ export const StylesAndFeaturesSection: React.FC<
                 <Stamp className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Watermark Customization
+                Brand Kits &amp; Permanent Attribution
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Keep clean LogToCard attribution on Free Starter or replace the footer signature with your own handle, product domain, or studio mark on Pro.
+                Every exported card preserves the permanent LogToCard · Kontyra attribution footer, while Pro creators add custom header watermarks, brand accent colors, and uploaded fonts.
               </p>
             </div>
 

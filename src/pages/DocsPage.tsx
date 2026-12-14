@@ -165,8 +165,8 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 <ol className="mt-2.5 list-decimal pl-5 space-y-2 text-zinc-600 dark:text-zinc-400">
                   <li>Enter or paste any quote, engineering note, or highlight into the generator canvas.</li>
                   <li>Optionally attach an author handle or source link in the attribution field.</li>
-                  <li>Select one of the eight card themes and toggle your typography pairing.</li>
-                  <li>Click <strong className="text-zinc-950 dark:text-white">Export as PNG</strong> to download locally, or sign in and click <strong className="text-zinc-950 dark:text-white">Save Card &amp; PNG</strong> to store it to your Dashboard and Cloudflare R2.</li>
+                  <li>Pick a Core, Festive Season, or Pro Studio theme, choose a font pairing (or upload a custom font on Pro), and adjust alignment or layering.</li>
+                  <li>Click <strong className="text-zinc-950 dark:text-white">Export PNG</strong> (1× Free, 2×/3× Pro) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save to Account</strong> to store it to your Dashboard and Cloudflare R2.</li>
                 </ol>
               </div>
 
@@ -218,10 +218,11 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 </h2>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
                   <li>Format: Uncompressed lossless PNG (sRGB)</li>
-                  <li>Square 1:1 Dimensions: 1200 × 1200 px</li>
-                  <li>Wide 16:9 Dimensions: 1600 × 900 px</li>
-                  <li>Local Export: HTML5 2D Canvas API (0 KB uploaded)</li>
-                  <li>Cloud Save: Optional Cloudflare R2 PNG snapshot + Firestore / workspace metadata</li>
+                  <li>Square 1:1 Dimensions: 1200 × 1200 px (up to 3600 × 3600 px at 3×)</li>
+                  <li>Wide 16:9 Dimensions: 1600 × 900 px (up to 4800 × 2700 px at 3×)</li>
+                  <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
+                  <li>Storage Allowance: 25 saved cards (Free Starter) / 500 cards (Pro)</li>
+                  <li>Cloud Save: Cloudflare R2 PNG snapshot + workspace metadata</li>
                 </ul>
               </div>
             </div>
