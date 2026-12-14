@@ -1285,6 +1285,15 @@ export function createApiApp(): Express {
   );
 
   // --- Cards API ---
+  app.get('/api/explore', async (_req: Request, res: Response) => {
+    const store = await readStoreAsync();
+    const cards = store.cards
+      .filter((c) => c.visibility === 'public' && !c.archived)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+      .slice(0, 100);
+    res.json({ cards });
+  });
+
   app.get('/api/cards', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authUser) {
       res.status(401).json({ error: 'Unauthorized' });
@@ -1322,6 +1331,7 @@ export function createApiApp(): Express {
         : '1:1';
     const showWatermark = Boolean(body['showWatermark']);
     const archived = Boolean(body['archived']);
+    const visibility = body['visibility'] === 'public' ? 'public' : 'private';
     const imageKey =
       typeof body['imageKey'] === 'string' &&
       isOwnedImageKey(body['imageKey'], req.authUser.id)
@@ -1347,6 +1357,7 @@ export function createApiApp(): Express {
       aspectRatio,
       showWatermark,
       archived,
+      visibility,
       imageKey,
       imageUrl,
       createdAtMs: now,
