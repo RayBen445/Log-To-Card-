@@ -414,7 +414,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               </p>
               <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs space-y-1.5 dark:border-[#27272A] dark:bg-[#09090B]">
                 <div><span className="text-zinc-500">Website:</span> <a href="https://www.kontyra.name.ng" target="_blank" rel="noreferrer" className="underline">https://www.kontyra.name.ng</a></div>
-                <div><span className="text-zinc-500">Support:</span> <a href="mailto:kontyrahq@gmail.com" className="underline">kontyrahq@gmail.com</a></div>
+                <div><span className="text-zinc-500">Support:</span> <a href="mailto:hello@kontyra.name.ng" className="underline">hello@kontyra.name.ng</a></div>
                 <div><span className="text-zinc-500">Press:</span> <a href="mailto:press@kontyra.name.ng" className="underline">press@kontyra.name.ng</a></div>
               </div>
               <p className="font-mono text-xs text-zinc-500">
