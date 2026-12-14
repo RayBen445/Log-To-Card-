@@ -895,7 +895,19 @@ export function createApiApp(): Express {
         ? store.users.find((u) => u.username === cleanUsername)
         : store.users.find((u) => u.email === rawIdentifier);
 
-    if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
+    if (!user) {
+      res.status(401).json({ error: 'Invalid credentials or password.' });
+      return;
+    }
+
+    if (!user.passwordHash || !user.salt) {
+      res.status(401).json({
+        error: 'This account uses Google or Kontyra ID sign-in. Please sign in with that provider.',
+      });
+      return;
+    }
+
+    if (!verifyPassword(password, user.salt, user.passwordHash)) {
       res.status(401).json({ error: 'Invalid credentials or password.' });
       return;
     }
