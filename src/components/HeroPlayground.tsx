@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Check,
   Download,
+  Eye,
+  EyeOff,
   RefreshCw,
   RotateCcw,
   UploadCloud,
@@ -105,6 +107,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       font: 'sans',
       aspectRatio: '1:1',
       showWatermark: true,
+      visibility: 'private',
     });
     setPulseKey((k) => k + 1);
   };
@@ -392,6 +395,42 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   })}
                 </div>
               </div>
+
+              {/* Visibility Section */}
+              <fieldset className="p-4 sm:p-6">
+                <legend className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Visibility
+                </legend>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {([
+                    { value: 'private', label: 'Private', Icon: EyeOff },
+                    { value: 'public', label: 'Public', Icon: Eye },
+                  ] as const).map(({ value, label, Icon }) => {
+                    const active = (card.visibility || 'private') === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChange({ visibility: value })}
+                        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${
+                          active
+                            ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  {(card.visibility || 'private') === 'public'
+                    ? 'Public cards appear in Explore for anyone to view.'
+                    : 'Private cards stay out of Explore and remain in your dashboard.'}
+                </p>
+              </fieldset>
 
               {/* 3. Typography & Attribution Section */}
               <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 flex-1 flex flex-col justify-between">

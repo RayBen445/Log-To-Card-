@@ -195,6 +195,7 @@ export interface StoredCard {
   aspectRatio: '1:1' | '16:9';
   showWatermark: boolean;
   archived: boolean;
+  visibility: 'private' | 'public';
   imageKey: string;
   imageUrl: string;
   createdAtMs: number;
@@ -217,6 +218,7 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
     aspectRatio: (raw.aspectRatio as StoredCard['aspectRatio']) || '1:1',
     showWatermark: Boolean(raw.showWatermark),
     archived: Boolean(raw.archived),
+    visibility: raw.visibility === 'public' ? 'public' : 'private',
     imageKey: typeof raw.imageKey === 'string' ? raw.imageKey : '',
     imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
     createdAtMs: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : Date.now(),
@@ -1389,6 +1391,10 @@ export function createApiApp(): Express {
     const current = store.cards[idx];
     const nextArchived =
       typeof body['archived'] === 'boolean' ? body['archived'] : current.archived;
+    const nextVisibility =
+      body['visibility'] === 'public' || body['visibility'] === 'private'
+        ? body['visibility']
+        : current.visibility;
     const nextImageKey =
       typeof body['imageKey'] === 'string' &&
       (body['imageKey'] === '' ||
@@ -1403,6 +1409,7 @@ export function createApiApp(): Express {
     store.cards[idx] = {
       ...current,
       archived: nextArchived,
+      visibility: nextVisibility,
       imageKey: nextImageKey,
       imageUrl: nextImageUrl,
       updatedAtMs: Date.now(),

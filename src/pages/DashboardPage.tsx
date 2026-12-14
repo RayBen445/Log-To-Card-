@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
-import { CARD_THEMES, CardState, CardThemeId } from '../types/card';
+import { CARD_THEMES, CardState, CardThemeId, CardVisibility } from '../types/card';
 import { exportCardToPng } from '../utils/exportCardPng';
 
 interface DashboardPageProps {
@@ -33,6 +33,7 @@ interface DashboardPageProps {
   onNavigateSignUp: () => void;
   onLoadCard: (card: Partial<CardState>) => void;
   onToggleArchive: (cardId: string, nextArchived: boolean) => Promise<void>;
+  onSetVisibility: (cardId: string, visibility: CardVisibility) => Promise<void>;
   onUploadCardImage: (card: SavedCardRecord) => Promise<void>;
   onDeleteCard: (card: SavedCardRecord) => Promise<void>;
 }
@@ -52,6 +53,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onNavigateSignUp,
   onLoadCard,
   onToggleArchive,
+  onSetVisibility,
   onUploadCardImage,
   onDeleteCard,
 }) => {
@@ -343,6 +345,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                 </div>
 
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  <label
+                    htmlFor={`card-visibility-${item.id}`}
+                    className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Visibility
+                  </label>
+                  <select
+                    id={`card-visibility-${item.id}`}
+                    value={item.visibility || 'private'}
+                    disabled={isBusy}
+                    onChange={(event) => {
+                      const visibility = event.target.value as CardVisibility;
+                      void handleAction(
+                        item.id,
+                        visibility === 'public'
+                          ? 'Card is now visible in Explore.'
+                          : 'Card is now private and hidden from Explore.',
+                        () => onSetVisibility(item.id, visibility)
+                      );
+                    }}
+                    className="min-h-[38px] rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white"
+                  >
+                    <option value="private">Private</option>
+                    <option value="public">Public</option>
+                  </select>
+                </div>
+
                 {/* Action Bar */}
                 <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-[#27272A] flex flex-wrap items-center gap-1.5">
                   <button
@@ -356,6 +386,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         font: item.font,
                         aspectRatio: item.aspectRatio,
                         showWatermark: item.showWatermark,
+                        visibility: item.visibility || 'private',
                       });
                       onNavigateStudio();
                     }}

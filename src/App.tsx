@@ -45,12 +45,13 @@ import {
   SavedCardRecord,
   ServerUser,
   setFirestoreCardArchived,
+  setFirestoreCardVisibility,
   StorageStatus,
   subscribeSavedCards,
   updateFirebasePrivateProfile,
   updateWorkspacePreferences,
 } from './services/cardRepository';
-import { CardState, CardThemeId } from './types/card';
+import { CardState, CardThemeId, CardVisibility } from './types/card';
 import { AppPage, DocPageId, parsePathname } from './types/routes';
 import { renderCardToDataUrl } from './utils/exportCardPng';
 
@@ -80,6 +81,7 @@ function MainApp() {
     font: 'sans',
     aspectRatio: '1:1',
     showWatermark: true,
+    visibility: 'private',
   });
 
   // Firebase Auth & Workspace state
@@ -410,6 +412,27 @@ function MainApp() {
     await setFirestoreCardArchived(fbUid, cardId, nextArchived);
   };
 
+  const handleSetVisibility = async (
+    cardId: string,
+    visibility: CardVisibility
+  ) => {
+    const safeVisibility = visibility === 'public' ? 'public' : 'private';
+    if (serverToken && serverUser) {
+      const updated = await apiPatchCard(serverToken, cardId, {
+        visibility: safeVisibility,
+      });
+      setSavedCards((prev) => prev.map((card) => (card.id === cardId ? updated : card)));
+      return;
+    }
+    if (!fbUid) return;
+    await setFirestoreCardVisibility(fbUid, cardId, safeVisibility);
+    setSavedCards((prev) =>
+      prev.map((card) =>
+        card.id === cardId ? { ...card, visibility: safeVisibility } : card
+      )
+    );
+  };
+
   const handleDeleteSavedCard = async (item: SavedCardRecord) => {
     if (serverToken && serverUser) {
       await apiDeleteCard(serverToken, item.id);
@@ -558,8 +581,9 @@ function MainApp() {
               onNavigateSignIn={() => navigate('signin')}
               onNavigateSignUp={() => navigate('signup')}
               onLoadCard={handleLoadSampleCard}
-              onToggleArchive={handleToggleArchive}
-              onUploadCardImage={handleUploadCardImage}
+  onToggleArchive={handleToggleArchive}
+  onSetVisibility={handleSetVisibility}
+  onUploadCardImage={handleUploadCardImage}
               onDeleteCard={handleDeleteSavedCard}
             />
           )}
