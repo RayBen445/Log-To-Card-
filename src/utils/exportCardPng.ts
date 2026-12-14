@@ -221,6 +221,18 @@ export async function renderCardToDataUrl(
         ? '#09090B'
         : '#FAFAFA';
 
+  ctx.save();
+  ctx.font = `600 26px "JetBrains Mono", monospace`;
+  ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.05)' : 'rgba(255, 255, 255, 0.05)';
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate(-Math.PI / 12);
+  for (let y = -height; y <= height; y += 220) {
+    for (let x = -width; x <= width; x += 420) {
+      ctx.fillText('KONTYRA · LOG IT SHIP IT', x, y);
+    }
+  }
+  ctx.restore();
+
   const outerPad =
     card.theme === 'glass-gradient' ? (isWide ? 128 : 136) : isWide ? 112 : 116;
   const contentWidth = width - outerPad * 2;
@@ -295,18 +307,6 @@ export async function renderCardToDataUrl(
     const wmWidth = ctx.measureText(watermark).width;
     ctx.fillText(watermark, width - outerPad - wmWidth, footerTextY);
 
-    // Subtle tiled diagonal background watermark
-    ctx.save();
-    ctx.font = `600 26px "JetBrains Mono", monospace`;
-    ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.05)' : 'rgba(255, 255, 255, 0.05)';
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate(-Math.PI / 12);
-    for (let y = -height; y <= height; y += 220) {
-      for (let x = -width; x <= width; x += 420) {
-        ctx.fillText(watermark.toUpperCase(), x, y);
-      }
-    }
-    ctx.restore();
   }
 
   return canvas.toDataURL('image/png');

@@ -106,7 +106,18 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
         )}
 
         <div
-          className={`relative flex h-full w-full min-w-0 flex-col justify-between ${
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none flex flex-wrap items-center justify-center gap-8 -rotate-12 scale-125 opacity-[0.06]"
+        >
+          {Array.from({ length: 16 }).map((_, i) => (
+            <span key={i} className="font-mono text-xs tracking-widest uppercase whitespace-nowrap">
+              KONTYRA · LOG IT SHIP IT
+            </span>
+          ))}
+        </div>
+
+        <div
+          className={`relative z-10 flex h-full w-full min-w-0 flex-col justify-between ${
             isGlass
               ? 'p-3.5 sm:p-8'
               : isWide
@@ -145,18 +156,6 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                   </span>
                 )}
               </div>
-              {card.showWatermark && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden select-none opacity-[0.06] flex flex-wrap items-center justify-center gap-8 -rotate-12 scale-125"
-                >
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <span key={i} className="font-mono text-xs tracking-widest uppercase whitespace-nowrap">
-                      {watermarkLabel}
-                    </span>
-                  ))}
-                </div>
-              )}
             </div>
           ) : (
             <>
