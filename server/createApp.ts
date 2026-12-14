@@ -655,7 +655,7 @@ export function createApiApp(): Express {
         claims.preferred_username || (email ? email.split('@')[0] : '') || sub
       );
 
-      const store = readStore();
+      const store = await readStoreAsync();
       let user = store.users.find(
         (u) => u.kontyraSub === sub || (email && u.email === email)
       );
@@ -687,7 +687,7 @@ export function createApiApp(): Express {
         if (email && !user.email) user.email = email;
       }
 
-      writeStore(store);
+      await writeStoreAsync(store);
 
       const sessionCookie = createOAuthSessionCookie(
         {
