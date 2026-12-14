@@ -38,6 +38,7 @@ import {
   apiUploadCardPng,
   attachFirestoreCardImage,
   deleteSavedCard,
+  apiSyncOAuthProfile,
   ensureUserWorkspace,
   saveCardToLibrary,
   SavedCardRecord,
@@ -266,6 +267,35 @@ function MainApp() {
     if (cred.user.emailVerified) {
       const ws = await ensureUserWorkspace(cred.user);
       setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
+    }
+    if (cred.user.email) {
+      try {
+        let sync = await apiSyncOAuthProfile({
+          email: cred.user.email,
+          fullName: cred.user.displayName || 'Google User',
+        });
+        if (sync.needsUsername) {
+          const chosen = window.prompt('Choose a @username for your LogToCard account:');
+          if (chosen && chosen.trim()) {
+            sync = await apiSyncOAuthProfile({
+              email: cred.user.email,
+              fullName: cred.user.displayName || 'Google User',
+              username: chosen.trim(),
+            });
+          }
+        }
+        if (sync.token && sync.user) {
+          setServerToken(sync.token);
+          setServerUser(sync.user);
+          try {
+            localStorage.setItem('logtocard_server_token', sync.token);
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      } catch (err) {
+        console.warn('OAuth profile sync skipped:', err);
+      }
     }
   };
 

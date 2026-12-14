@@ -371,6 +371,19 @@ export async function apiSignIn(payload: {
   return parseApiResponse<{ token: string; user: ServerUser }>(res);
 }
 
+export async function apiSyncOAuthProfile(payload: {
+  email: string;
+  fullName: string;
+  username?: string;
+}): Promise<{ needsUsername: boolean; token?: string; user?: ServerUser }> {
+  const res = await fetch('/api/auth/oauth-profile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<{ needsUsername: boolean; token?: string; user?: ServerUser }>(res);
+}
+
 export interface UsernameCheckResult {
   valid: boolean;
   available: boolean;
