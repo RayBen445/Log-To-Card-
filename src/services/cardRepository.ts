@@ -129,7 +129,7 @@ export async function ensureUserWorkspace(user: User): Promise<UserWorkspaceReco
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, privatePath);
+    console.warn('Firestore private profile sync skipped:', error);
   }
 
   return workspace;
