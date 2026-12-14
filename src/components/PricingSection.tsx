@@ -1,0 +1,140 @@
+import React from 'react';
+import { Check } from 'lucide-react';
+
+export type PlanTier = 'starter' | 'pro';
+
+interface PricingSectionProps {
+  onSelectPlan: (plan: PlanTier) => void;
+}
+
+const STARTER_FEATURES = [
+  'Unlimited real-time card previews',
+  '4 curated themes (Midnight, Paper, Glass, Mono)',
+  '1:1 Square & 16:9 Wide PNG exports',
+  'Geometric, Editorial & Monospace font options',
+  'Standard LogToCard attribution footer',
+];
+
+const PRO_FEATURES = [
+  'Everything in Free Starter',
+  'Custom watermark & personal domain branding',
+  'Ultra-HD 2× retina PNG & SVG exports',
+  'Unlimited custom card themes & color presets',
+  'Web-to-Card browser extension sync',
+];
+
+export const PricingSection: React.FC<PricingSectionProps> = ({
+  onSelectPlan,
+}) => {
+  return (
+    <section
+      id="pricing"
+      className="border-b border-zinc-200 dark:border-[#27272A] py-20 lg:py-24"
+    >
+      <div className="mx-auto max-w-6xl px-6">
+        <div className="mx-auto max-w-2xl text-center mb-14">
+          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2.5">
+            Pricing
+          </p>
+          <h2
+            className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            style={{ textWrap: 'balance' }}
+          >
+            Simple pricing that scales with your publishing habit.
+          </h2>
+          <p className="mt-3 text-base text-zinc-600 dark:text-zinc-400">
+            Start carding thoughts right away for free. Upgrade when you want your own branding and unlimited styles.
+          </p>
+        </div>
+
+        <div className="mx-auto grid max-w-4xl grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {/* Free Starter Tier */}
+          <div className="flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215] p-7 sm:p-8">
+            <div>
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="text-lg font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Free Starter
+                </h3>
+                <span className="text-xs text-zinc-500">No card required</span>
+              </div>
+
+              <div className="mt-5 flex items-baseline gap-1.5 tabular-nums">
+                <span className="text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                  $0
+                </span>
+                <span className="text-sm text-zinc-500">/ month</span>
+              </div>
+
+              <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Everything you need to turn daily highlights and thoughts into clean visual cards.
+              </p>
+
+              <ul className="mt-7 space-y-3 border-t border-zinc-200 dark:border-[#27272A] pt-6">
+                {STARTER_FEATURES.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-start gap-2.5 text-sm text-zinc-700 dark:text-zinc-300"
+                  >
+                    <Check className="h-4 w-4 text-zinc-400 dark:text-zinc-500 mt-0.5 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectPlan('starter')}
+              className="mt-8 w-full rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors duration-150 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
+            >
+              Start Free
+            </button>
+          </div>
+
+          {/* Pro Tier */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-[#18181C] p-7 sm:p-8 shadow-xl shadow-black/10 dark:shadow-black/40">
+            <div>
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="text-lg font-semibold text-white">Pro</h3>
+                <span className="text-xs font-medium text-zinc-300">
+                  For creators & teams
+                </span>
+              </div>
+
+              <div className="mt-5 flex items-baseline gap-1.5 tabular-nums">
+                <span className="text-4xl font-bold tracking-tight text-white">
+                  $8
+                </span>
+                <span className="text-sm text-zinc-400">/ month</span>
+              </div>
+
+              <p className="mt-3 text-sm text-zinc-300 leading-relaxed">
+                Custom branding, HD exports, and unlimited card styles for consistent publishing.
+              </p>
+
+              <ul className="mt-7 space-y-3 border-t border-white/15 pt-6">
+                {PRO_FEATURES.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-start gap-2.5 text-sm text-zinc-200"
+                  >
+                    <Check className="h-4 w-4 text-white mt-0.5 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectPlan('pro')}
+              className="mt-8 w-full rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#09090B] transition-colors duration-150 hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+            >
+              Get Pro — $8/mo
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

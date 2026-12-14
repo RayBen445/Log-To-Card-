@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "User workspace preferences and custom watermark settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["starter", "pro"]
+        },
+        "customWatermark": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "plan", "customWatermark", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated private user identity fields (PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "SavedCard": {
+      "title": "SavedCard",
+      "description": "A user-created quote/highlight card persisted in their LogToCard library, with archive state and optional R2 image reference.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        },
+        "author": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["midnight-dark", "warm-paper", "glass-gradient", "bold-monochrome"]
+        },
+        "font": {
+          "type": "string",
+          "enum": ["sans", "serif", "mono"]
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["1:1", "16:9"]
+        },
+        "showWatermark": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "imageKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "quote",
+        "author",
+        "theme",
+        "font",
+        "aspectRatio",
+        "showWatermark",
+        "archived",
+        "imageKey",
+        "imageUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Workspace preferences and plan settings owned strictly by userId."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated private PII profile document owned strictly by userId."
+    },
+    "/users/{userId}/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/SavedCard" },
+      "description": "User's saved LogToCard library items scoped under their user document."
+    }
+  }
+}

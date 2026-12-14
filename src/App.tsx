@@ -1,0 +1,580 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
+import { CookieBanner } from './components/CookieBanner';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { FaqSection } from './components/FaqSection';
+import { Footer } from './components/Footer';
+import { HeroPlayground } from './components/HeroPlayground';
+import { Navbar } from './components/Navbar';
+import { PlanTier, PricingSection } from './components/PricingSection';
+import { StylesAndFeaturesSection } from './components/StylesAndFeaturesSection';
+import { WallOfCardsSection } from './components/WallOfCardsSection';
+import { WorkflowSection } from './components/WorkflowSection';
+import { auth, googleProvider } from './lib/firebase';
+import { AccountPage } from './pages/AccountPage';
+import { AuthPage } from './pages/AuthPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { DocsPage } from './pages/DocsPage';
+import {
+  apiChangePassword,
+  apiDeleteCard,
+  apiDeleteMedia,
+  apiGetCards,
+  apiGetKontyraStatus,
+  apiGetStorageStatus,
+  apiKontyraLogout,
+  apiPatchCard,
+  apiSaveCard,
+  apiSignIn,
+  apiSignUp,
+  apiUpdateAccount,
+  apiUploadCardPng,
+  attachFirestoreCardImage,
+  deleteSavedCard,
+  ensureUserWorkspace,
+  saveCardToLibrary,
+  SavedCardRecord,
+  ServerUser,
+  setFirestoreCardArchived,
+  StorageStatus,
+  subscribeSavedCards,
+  updateFirebasePrivateProfile,
+  updateWorkspacePreferences,
+} from './services/cardRepository';
+import { CardState, CardThemeId } from './types/card';
+import { AppPage, DocPageId, parsePathname } from './types/routes';
+import { renderCardToDataUrl } from './utils/exportCardPng';
+
+function MainApp() {
+  const quoteInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [route, setRoute] = useState<{ page: AppPage; docSection: DocPageId }>(() => {
+    if (typeof window === 'undefined') return { page: 'home', docSection: 'docs' };
+    return parsePathname(window.location.pathname, window.location.search);
+  });
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = window.localStorage.getItem('logtocard_theme');
+    return saved ? saved === 'dark' : true;
+  });
+
+  const [showCookieBanner, setShowCookieBanner] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('logtocard_cookie_notice') !== 'dismissed';
+  });
+
+  const [card, setCard] = useState<CardState>({
+    quote: 'Running a milestone beats jogging a few steps',
+    author: '@alexrivera',
+    theme: 'midnight-dark',
+    font: 'sans',
+    aspectRatio: '1:1',
+    showWatermark: true,
+  });
+
+  // Firebase Auth & Workspace state
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [fbWorkspace, setFbWorkspace] = useState<{
+    plan: PlanTier;
+    customWatermark: string;
+  }>({ plan: 'starter', customWatermark: '' });
+  const [authReady, setAuthReady] = useState(false);
+
+  // Server Bearer Auth state (kept strictly in React memory)
+  const [serverToken, setServerToken] = useState<string | null>(null);
+  const [serverUser, setServerUser] = useState<ServerUser | null>(null);
+
+  const [savedCards, setSavedCards] = useState<SavedCardRecord[]>([]);
+  const [storageStatus, setStorageStatus] = useState<StorageStatus>({
+    r2Configured: false,
+    publicUrlConfigured: false,
+    bucketName: 'kontyra-media',
+    folderPrefix: 'logtocard',
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    window.localStorage.setItem('logtocard_theme', isDark ? 'dark' : 'light');
+  }, [isDark]);
+
+  // Listen for browser back/forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      setRoute(parsePathname(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback(
+    (page: AppPage, options?: { docSection?: DocPageId; scrollToId?: string }) => {
+      let targetPath = '/';
+      if (page === 'signin') targetPath = '/signin';
+      else if (page === 'signup') targetPath = '/signup';
+      else if (page === 'dashboard') targetPath = '/dashboard';
+      else if (page === 'account') targetPath = '/account';
+      else if (page === 'docs') {
+        const sec = options?.docSection || 'docs';
+        targetPath = sec === 'docs' ? '/docs' : `/docs?section=${sec}`;
+      }
+
+      if (window.location.pathname + window.location.search !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+
+      setRoute({
+        page,
+        docSection: options?.docSection || 'docs',
+      });
+
+      if (options?.scrollToId) {
+        setTimeout(() => {
+          document
+            .getElementById(options.scrollToId!)
+            ?.scrollIntoView({ behavior: 'smooth' });
+        }, 60);
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    []
+  );
+
+  // Check Kontyra OAuth session cookie and R2 storage status on boot
+  useEffect(() => {
+    void apiGetKontyraStatus()
+      .then((res) => {
+        if (res.connected && res.token && res.user) {
+          setServerToken(res.token);
+          setServerUser(res.user);
+        }
+      })
+      .catch(() => {
+        // Ignore transient startup checks
+      });
+
+    void apiGetStorageStatus()
+      .then((status) => setStorageStatus(status))
+      .catch(() => {
+        // Ignore
+      });
+  }, []);
+
+  // Firebase Auth readiness gate
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setFbUser(firebaseUser);
+      setAuthReady(true);
+      if (firebaseUser && firebaseUser.emailVerified) {
+        void ensureUserWorkspace(firebaseUser)
+          .then((ws) => {
+            setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
+          })
+          .catch((err) => {
+            console.error('Failed to initialize workspace:', err);
+          });
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  // Load saved cards from either Server Bearer session or Firestore
+  const fbUid = fbUser?.emailVerified ? fbUser.uid : null;
+  useEffect(() => {
+    if (serverToken && serverUser) {
+      let active = true;
+      void apiGetCards(serverToken)
+        .then((cards) => {
+          if (active) setSavedCards(cards);
+        })
+        .catch((err) => {
+          console.error('Failed to load saved cards:', err);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!authReady || !fbUid) {
+      setSavedCards([]);
+      return;
+    }
+
+    const unsubscribe = subscribeSavedCards(
+      fbUid,
+      (cards) => setSavedCards(cards),
+      (err) => console.error('Saved cards listener error:', err)
+    );
+    return unsubscribe;
+  }, [authReady, fbUid, serverToken, serverUser]);
+
+  const isSignedIn = Boolean((serverToken && serverUser) || fbUser);
+  const userLabel = serverUser
+    ? `@${serverUser.username}`
+    : fbUser?.displayName || fbUser?.email || null;
+
+  const providerLabel = serverUser
+    ? serverUser.provider === 'kontyra'
+      ? 'Kontyra ID'
+      : 'Account'
+    : fbUser
+      ? 'Google · Firestore'
+      : null;
+
+  const activePlan: PlanTier = serverUser ? serverUser.plan : fbWorkspace.plan;
+  const activeWatermark = serverUser
+    ? serverUser.customWatermark
+    : fbWorkspace.customWatermark;
+
+  const getMediaToken = useCallback(async (): Promise<string | null> => {
+    if (serverToken) return serverToken;
+    if (fbUser) return fbUser.getIdToken();
+    return null;
+  }, [serverToken, fbUser]);
+
+  const handleCardChange = (patch: Partial<CardState>) => {
+    setCard((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleSelectStyleFromGallery = (themeId: CardThemeId) => {
+    setCard((prev) => ({ ...prev, theme: themeId }));
+    navigate('home', { scrollToId: 'top' });
+  };
+
+  const handleLoadSampleCard = (sample: Partial<CardState>) => {
+    setCard((prev) => ({ ...prev, ...sample }));
+    navigate('home', { scrollToId: 'top' });
+  };
+
+  const handleDismissCookieBanner = () => {
+    setShowCookieBanner(false);
+    window.localStorage.setItem('logtocard_cookie_notice', 'dismissed');
+  };
+
+  const handleGoogleSignIn = async () => {
+    setServerToken(null);
+    setServerUser(null);
+    const cred = await signInWithPopup(auth, googleProvider);
+    if (cred.user.emailVerified) {
+      const ws = await ensureUserWorkspace(cred.user);
+      setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
+    }
+  };
+
+  const handleEmailFirebaseFallbackSignIn = async (
+    email: string,
+    password: string
+  ) => {
+    setServerToken(null);
+    setServerUser(null);
+    await signInWithEmailAndPassword(auth, email, password);
+  };
+
+  const handleServerAuthSuccess = (token: string, user: ServerUser) => {
+    if (fbUser) {
+      void signOut(auth);
+    }
+    setServerToken(token);
+    setServerUser(user);
+  };
+
+  const handleSignOut = async () => {
+    if (serverUser?.provider === 'kontyra') {
+      try {
+        await apiKontyraLogout();
+      } catch {
+        // Best-effort cookie clear
+      }
+    }
+    setServerToken(null);
+    setServerUser(null);
+    setSavedCards([]);
+    if (fbUser) {
+      await signOut(auth);
+    }
+    navigate('home');
+  };
+
+  const handleSaveCardAndPng = async () => {
+    const mediaToken = await getMediaToken();
+    if (!mediaToken) {
+      navigate('signin');
+      return;
+    }
+
+    // 1. Render PNG and upload to Cloudflare R2 (or local fallback)
+    const pngBase64 = await renderCardToDataUrl(
+      card,
+      activePlan === 'pro' ? activeWatermark : undefined
+    );
+    const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
+
+    // 2. Persist card metadata + R2 imageUrl to server store or Firestore
+    if (serverToken && serverUser) {
+      const created = await apiSaveCard(serverToken, card, {
+        imageKey: uploaded.imageKey,
+        imageUrl: uploaded.imageUrl,
+      });
+      setSavedCards((prev) => [created, ...prev]);
+      return;
+    }
+
+    if (!fbUser) return;
+    if (!fbUser.emailVerified) {
+      throw new Error('Please verify your email address before saving cards.');
+    }
+    await ensureUserWorkspace(fbUser);
+    await saveCardToLibrary(fbUser.uid, card, {
+      imageKey: uploaded.imageKey,
+      imageUrl: uploaded.imageUrl,
+    });
+  };
+
+  const handleUploadCardImage = async (item: SavedCardRecord) => {
+    const mediaToken = await getMediaToken();
+    if (!mediaToken) return;
+
+    const pngBase64 = await renderCardToDataUrl(
+      item,
+      activePlan === 'pro' ? activeWatermark : undefined
+    );
+    const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
+
+    if (serverToken && serverUser) {
+      const updated = await apiPatchCard(serverToken, item.id, {
+        imageKey: uploaded.imageKey,
+        imageUrl: uploaded.imageUrl,
+      });
+      setSavedCards((prev) => prev.map((c) => (c.id === item.id ? updated : c)));
+      return;
+    }
+
+    if (!fbUid) return;
+    await attachFirestoreCardImage(
+      fbUid,
+      item.id,
+      uploaded.imageKey,
+      uploaded.imageUrl
+    );
+  };
+
+  const handleToggleArchive = async (cardId: string, nextArchived: boolean) => {
+    if (serverToken && serverUser) {
+      const updated = await apiPatchCard(serverToken, cardId, {
+        archived: nextArchived,
+      });
+      setSavedCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
+      return;
+    }
+    if (!fbUid) return;
+    await setFirestoreCardArchived(fbUid, cardId, nextArchived);
+  };
+
+  const handleDeleteSavedCard = async (item: SavedCardRecord) => {
+    if (serverToken && serverUser) {
+      await apiDeleteCard(serverToken, item.id);
+      setSavedCards((prev) => prev.filter((c) => c.id !== item.id));
+      return;
+    }
+    if (!fbUid) return;
+    if (item.imageKey) {
+      const mediaToken = await getMediaToken();
+      if (mediaToken) {
+        await apiDeleteMedia(mediaToken, item.imageKey).catch(() => {});
+      }
+    }
+    await deleteSavedCard(fbUid, item.id);
+  };
+
+  const handleSaveProfileAndWorkspace = async (patch: {
+    fullName: string;
+    username?: string;
+    plan: PlanTier;
+    customWatermark: string;
+  }) => {
+    if (serverToken && serverUser) {
+      const updated = await apiUpdateAccount(serverToken, patch);
+      setServerUser(updated);
+      return;
+    }
+    if (!fbUser) return;
+    if (!fbUser.emailVerified) {
+      throw new Error('Please verify your email address before saving settings.');
+    }
+    await ensureUserWorkspace(fbUser);
+    await updateWorkspacePreferences(fbUser.uid, {
+      plan: patch.plan,
+      customWatermark: patch.customWatermark,
+    });
+    if (patch.fullName) {
+      await updateProfile(fbUser, { displayName: patch.fullName });
+      await updateFirebasePrivateProfile(fbUser.uid, patch.fullName);
+    }
+    setFbWorkspace({
+      plan: patch.plan,
+      customWatermark: patch.customWatermark,
+    });
+  };
+
+  const handleChangePassword = async (payload: {
+    currentPassword?: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) => {
+    if (!serverToken || !serverUser) {
+      throw new Error('Password management requires an account session.');
+    }
+    const updated = await apiChangePassword(serverToken, payload);
+    setServerUser(updated);
+  };
+
+  const handleSelectPlanFromPricing = async (plan: PlanTier) => {
+    if (!isSignedIn) {
+      navigate('signup');
+      return;
+    }
+    if (serverToken && serverUser) {
+      const updated = await apiUpdateAccount(serverToken, { plan });
+      setServerUser(updated);
+    } else if (fbUid) {
+      await updateWorkspacePreferences(fbUid, { plan });
+      setFbWorkspace((prev) => ({ ...prev, plan }));
+    }
+    navigate('account');
+  };
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col md:flex-row bg-white text-zinc-950 dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-200">
+      <Navbar
+        isDark={isDark}
+        currentPage={route.page}
+        isSignedIn={isSignedIn}
+        userLabel={userLabel}
+        providerLabel={providerLabel}
+        savedCount={savedCards.length}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+        onNavigateHomeSection={(sec) => navigate('home', { scrollToId: sec })}
+        onNavigatePage={(p) => navigate(p)}
+        onOpenDocs={() => navigate('docs', { docSection: 'docs' })}
+        onSignOut={handleSignOut}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col pb-16 md:pb-0">
+        <main className="flex-1 w-full min-w-0">
+          {route.page === 'home' && (
+            <>
+              <HeroPlayground
+                card={card}
+                onChange={handleCardChange}
+                inputRef={quoteInputRef}
+                userLabel={userLabel}
+                customWatermark={activePlan === 'pro' ? activeWatermark : undefined}
+                onNavigateSignIn={() => navigate('signin')}
+                onSaveCard={handleSaveCardAndPng}
+              />
+              <WorkflowSection />
+              <StylesAndFeaturesSection
+                activeTheme={card.theme}
+                onSelectTheme={handleSelectStyleFromGallery}
+              />
+              <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
+              <PricingSection onSelectPlan={(p) => void handleSelectPlanFromPricing(p)} />
+              <FaqSection />
+            </>
+          )}
+
+          {(route.page === 'signin' || route.page === 'signup') && (
+            <AuthPage
+              mode={route.page}
+              onSwitchMode={(next) => navigate(next)}
+              onNavigateHome={() => navigate('home')}
+              onAuthComplete={() => navigate('dashboard')}
+              onGoogleSignIn={handleGoogleSignIn}
+              onEmailFirebaseFallbackSignIn={handleEmailFirebaseFallbackSignIn}
+              onServerAuthSuccess={handleServerAuthSuccess}
+              onSignUpWithServer={apiSignUp}
+              onSignInWithServer={apiSignIn}
+            />
+          )}
+
+          {route.page === 'dashboard' && (
+            <DashboardPage
+              isSignedIn={isSignedIn}
+              userLabel={userLabel}
+              providerLabel={providerLabel}
+              plan={activePlan}
+              customWatermark={activeWatermark}
+              cards={savedCards}
+              storageStatus={storageStatus}
+              getMediaToken={getMediaToken}
+              onNavigateStudio={() => navigate('home')}
+              onNavigateAccount={() => navigate('account')}
+              onNavigateSignIn={() => navigate('signin')}
+              onNavigateSignUp={() => navigate('signup')}
+              onLoadCard={handleLoadSampleCard}
+              onToggleArchive={handleToggleArchive}
+              onUploadCardImage={handleUploadCardImage}
+              onDeleteCard={handleDeleteSavedCard}
+            />
+          )}
+
+          {route.page === 'account' && (
+            <AccountPage
+              isSignedIn={isSignedIn}
+              isServerUser={Boolean(serverUser)}
+              serverToken={serverToken}
+              hasPassword={Boolean(serverUser?.hasPassword)}
+              userLabel={userLabel}
+              email={serverUser ? serverUser.email : fbUser?.email || null}
+              fullName={serverUser ? serverUser.fullName : fbUser?.displayName || ''}
+              username={serverUser ? serverUser.username : ''}
+              providerLabel={providerLabel}
+              plan={activePlan}
+              customWatermark={activeWatermark}
+              storageStatus={storageStatus}
+              onNavigateDashboard={() => navigate('dashboard')}
+              onNavigateSignIn={() => navigate('signin')}
+              onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
+              onChangePassword={handleChangePassword}
+              onSignOut={handleSignOut}
+            />
+          )}
+
+          {route.page === 'docs' && (
+            <DocsPage
+              activeSection={route.docSection}
+              onSelectSection={(sec) => navigate('docs', { docSection: sec })}
+              onNavigateHome={() => navigate('home')}
+            />
+          )}
+        </main>
+
+        <Footer onOpenDoc={(sec) => navigate('docs', { docSection: sec })} />
+      </div>
+
+      <CookieBanner
+        visible={showCookieBanner}
+        onDismiss={handleDismissCookieBanner}
+        onOpenCookiePolicy={() => navigate('docs', { docSection: 'cookies' })}
+      />
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <ErrorBoundary>
+      <MainApp />
+    </ErrorBoundary>
+  );
+}
+
+export default App;

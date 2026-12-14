@@ -1,0 +1,712 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  User,
+} from 'lucide-react';
+import { PasswordChecklist } from '../components/PasswordChecklist';
+import {
+  apiCheckUsername,
+  apiGetKontyraAuthUrl,
+  apiGetKontyraStatus,
+  ServerUser,
+} from '../services/cardRepository';
+import {
+  checkUsernameFormat,
+  evaluatePasswordChecks,
+} from '../utils/authValidation';
+
+interface AuthPageProps {
+  mode: 'signin' | 'signup';
+  onSwitchMode: (mode: 'signin' | 'signup') => void;
+  onNavigateHome: () => void;
+  onAuthComplete: () => void;
+  onGoogleSignIn: () => Promise<void>;
+  onEmailFirebaseFallbackSignIn: (email: string, password: string) => Promise<void>;
+  onServerAuthSuccess: (token: string, user: ServerUser) => void;
+  onSignUpWithServer: (payload: {
+    username: string;
+    fullName: string;
+    email: string;
+    password: string;
+    confirmPassword: string;
+  }) => Promise<{ token: string; user: ServerUser }>;
+  onSignInWithServer: (payload: {
+    mode: 'username' | 'email';
+    identifier: string;
+    password: string;
+  }) => Promise<{ token: string; user: ServerUser }>;
+}
+
+export const AuthPage: React.FC<AuthPageProps> = ({
+  mode,
+  onSwitchMode,
+  onNavigateHome,
+  onAuthComplete,
+  onGoogleSignIn,
+  onEmailFirebaseFallbackSignIn,
+  onServerAuthSuccess,
+  onSignUpWithServer,
+  onSignInWithServer,
+}) => {
+  const [signInMethod, setSignInMethod] = useState<'username' | 'email'>('username');
+
+  // Sign In fields
+  const [identifier, setIdentifier] = useState('');
+  const [signInPassword, setSignInPassword] = useState('');
+
+  // Sign Up fields: username, full name, email, password twice
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [kontyraConnecting, setKontyraConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [usernameStatus, setUsernameStatus] = useState<{
+    state: 'idle' | 'checking' | 'available' | 'taken' | 'invalid';
+    message: string;
+  }>({ state: 'idle', message: '' });
+
+  const popupRef = useRef<Window | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    setError(null);
+  }, [mode]);
+
+  // Debounced live username verification during Sign Up
+  useEffect(() => {
+    if (mode !== 'signup') return;
+    const trimmed = username.trim().replace(/^@/, '');
+    if (!trimmed) {
+      setUsernameStatus({ state: 'idle', message: '' });
+      return;
+    }
+
+    const localCheck = checkUsernameFormat(trimmed);
+    if (!localCheck.valid) {
+      setUsernameStatus({ state: 'invalid', message: localCheck.message });
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus({ state: 'checking', message: 'Checking availability...' });
+    const timer = window.setTimeout(() => {
+      void apiCheckUsername(localCheck.normalized)
+        .then((res) => {
+          if (cancelled) return;
+          if (!res.valid) {
+            setUsernameStatus({ state: 'invalid', message: res.message });
+          } else if (!res.available) {
+            setUsernameStatus({ state: 'taken', message: res.message });
+          } else {
+            setUsernameStatus({ state: 'available', message: res.message });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setUsernameStatus({ state: 'idle', message: '' });
+          }
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mode, username]);
+
+  const finishKontyraStatusCheck = async () => {
+    try {
+      const status = await apiGetKontyraStatus();
+      if (status.connected && status.token && status.user) {
+        onServerAuthSuccess(status.token, status.user);
+        onAuthComplete();
+      } else {
+        setError('Kontyra sign-in did not complete. Check popup cookies or try again.');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to verify Kontyra session.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (!popupRef.current || event.source !== popupRef.current) return;
+
+      const data = event.data as { type?: string; error?: string } | null;
+      if (data?.type === 'OAUTH_AUTH_SUCCESS') {
+        stopPolling();
+        popupRef.current = null;
+        setKontyraConnecting(false);
+        setError(null);
+        void finishKontyraStatusCheck();
+      } else if (data?.type === 'OAUTH_AUTH_ERROR') {
+        stopPolling();
+        popupRef.current = null;
+        setKontyraConnecting(false);
+        setError(data.error || 'Kontyra sign-in failed.');
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopPolling();
+    };
+  });
+
+  const handleKontyraClick = async () => {
+    setError(null);
+    setKontyraConnecting(true);
+
+    try {
+      const authUrl = await apiGetKontyraAuthUrl();
+      // Open Kontyra authorization URL directly in popup (never a container route)
+      const popup = window.open(authUrl, 'kontyra_oauth_popup', 'width=600,height=720');
+      if (!popup) {
+        setKontyraConnecting(false);
+        setError('Please allow popups for this site to sign in with Kontyra.');
+        return;
+      }
+
+      popupRef.current = popup;
+      stopPolling();
+      pollTimerRef.current = window.setInterval(() => {
+        if (!popup.closed) return;
+        stopPolling();
+        popupRef.current = null;
+        setKontyraConnecting(false);
+        void (async () => {
+          try {
+            const status = await apiGetKontyraStatus();
+            if (status.connected && status.token && status.user) {
+              onServerAuthSuccess(status.token, status.user);
+              onAuthComplete();
+            }
+          } catch {
+            // User closed popup without finishing sign-in
+          }
+        })();
+      }, 500);
+    } catch (err) {
+      setKontyraConnecting(false);
+      setError(
+        err instanceof Error ? err.message : 'Could not initiate Kontyra SSO.'
+      );
+    }
+  };
+
+  const handleGoogleClick = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onGoogleSignIn();
+      onAuthComplete();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Google sign-in was canceled or failed.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCredentialSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedId = identifier.trim();
+    if (!trimmedId || !signInPassword) {
+      setError(
+        signInMethod === 'username'
+          ? 'Enter your username and password.'
+          : 'Enter your email and password.'
+      );
+      return;
+    }
+    if (signInMethod === 'username') {
+      const check = checkUsernameFormat(trimmedId);
+      if (!check.valid) {
+        setError(check.message || 'Enter a valid username.');
+        return;
+      }
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedId)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await onSignInWithServer({
+        mode: signInMethod,
+        identifier: trimmedId,
+        password: signInPassword,
+      });
+      onServerAuthSuccess(result.token, result.user);
+      setSignInPassword('');
+      onAuthComplete();
+    } catch (serverErr) {
+      if (signInMethod === 'email') {
+        try {
+          await onEmailFirebaseFallbackSignIn(trimmedId, signInPassword);
+          setSignInPassword('');
+          onAuthComplete();
+          return;
+        } catch {
+          setError('Invalid email or password.');
+          setSubmitting(false);
+          return;
+        }
+      }
+      setError(serverErr instanceof Error ? serverErr.message : 'Invalid credentials.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSignUpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const usernameCheck = checkUsernameFormat(username);
+    if (!usernameCheck.valid) {
+      setError(usernameCheck.message || 'Enter a valid username.');
+      return;
+    }
+    if (usernameStatus.state === 'taken') {
+      setError(usernameStatus.message || 'That username is already taken.');
+      return;
+    }
+    const cleanUser = usernameCheck.normalized;
+
+    if (fullName.trim().length < 2) {
+      setError('Enter your full name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+
+    const pwChecks = evaluatePasswordChecks(password, confirmPassword);
+    if (!pwChecks.minLength) {
+      setError('Password must be 8–128 characters.');
+      return;
+    }
+    if (!pwChecks.hasMixedCase) {
+      setError('Password must include both uppercase and lowercase letters.');
+      return;
+    }
+    if (!pwChecks.hasNumber) {
+      setError('Password must include at least one number.');
+      return;
+    }
+    if (!pwChecks.matchesConfirm) {
+      setError('Passwords do not match. Enter the same password twice.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const result = await onSignUpWithServer({
+        username: cleanUser,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        password,
+        confirmPassword,
+      });
+      onServerAuthSuccess(result.token, result.user);
+      setPassword('');
+      setConfirmPassword('');
+      onAuthComplete();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create account.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isBusy = submitting || kontyraConnecting;
+
+  return (
+    <section className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-16">
+      <button
+        type="button"
+        onClick={onNavigateHome}
+        className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Back to Card Studio
+      </button>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        {/* Left Context Panel */}
+        <div className="lg:col-span-5 space-y-5 min-w-0">
+          <div>
+            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              LogToCard · by Kontyra
+            </p>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+              {mode === 'signin'
+                ? 'Sign in to your card workspace.'
+                : 'Create your LogToCard account.'}
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+              Save cards, archive older highlights, keep exported PNGs in the cloud, and manage your workspace across devices.
+            </p>
+          </div>
+        </div>
+
+        {/* Right Form Card */}
+        <div className="lg:col-span-7 min-w-0 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-8 shadow-xl shadow-black/5 dark:border-[#27272A] dark:bg-[#121215] dark:shadow-black/40">
+          {/* Top Mode Switcher */}
+          <div className="mb-6 flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
+            <button
+              type="button"
+              onClick={() => onSwitchMode('signin')}
+              className={`flex-1 rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'signin'
+                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+              }`}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchMode('signup')}
+              className={`flex-1 rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'signup'
+                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+              }`}
+            >
+              Create account
+            </button>
+          </div>
+
+          {/* Primary SSO Providers: Google & Kontyra */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleGoogleClick()}
+              className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-900 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
+                />
+              </svg>
+              Google
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleKontyraClick()}
+              className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-900 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-[#09090B] text-[10px] font-bold text-white dark:bg-white dark:text-[#09090B] shrink-0">
+                K
+              </span>
+              {kontyraConnecting ? 'Connecting Kontyra...' : 'Sign in with Kontyra'}
+            </button>
+          </div>
+
+          <div className="my-5 flex items-center gap-3 text-[11px] text-zinc-400">
+            <div className="h-px flex-1 bg-zinc-200 dark:bg-[#27272A]" />
+            <span>
+              {mode === 'signin' ? 'or sign in with credentials' : 'or sign up with details'}
+            </span>
+            <div className="h-px flex-1 bg-zinc-200 dark:bg-[#27272A]" />
+          </div>
+
+          {mode === 'signup' ? (
+            <form onSubmit={(e) => void handleSignUpSubmit(e)} noValidate className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="page-signup-username"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Username
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="page-signup-username"
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="alexrivera"
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 pr-9 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                    />
+                    {usernameStatus.state !== 'idle' && (
+                      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2">
+                        {usernameStatus.state === 'checking' && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
+                        )}
+                        {usernameStatus.state === 'available' && (
+                          <Check className="h-3.5 w-3.5 text-zinc-950 dark:text-white" />
+                        )}
+                        {(usernameStatus.state === 'taken' ||
+                          usernameStatus.state === 'invalid') && (
+                          <AlertCircle className="h-3.5 w-3.5 text-zinc-600 dark:text-zinc-300" />
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {usernameStatus.message && (
+                    <p
+                      className={`mt-1 text-[11px] ${
+                        usernameStatus.state === 'available'
+                          ? 'text-zinc-700 dark:text-zinc-300'
+                          : usernameStatus.state === 'checking'
+                            ? 'text-zinc-400'
+                            : 'font-medium text-zinc-900 dark:text-zinc-200'
+                      }`}
+                    >
+                      {usernameStatus.message}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label
+                    htmlFor="page-signup-fullname"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Full Name
+                  </label>
+                  <input
+                    id="page-signup-fullname"
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Alex Rivera"
+                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="page-signup-email"
+                  className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  Email
+                </label>
+                <input
+                  id="page-signup-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="alex@domain.com"
+                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="page-signup-password"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="page-signup-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Min 8 characters"
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 pr-9 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="page-signup-confirm-password"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Confirm Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="page-signup-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 pr-9 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <PasswordChecklist password={password} confirmPassword={confirmPassword} />
+
+              {error && (
+                <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
+                  {error}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="w-full rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+              >
+                {submitting ? 'Creating account...' : 'Create Account'}
+              </button>
+            </form>
+          ) : (
+            <div>
+              {/* Username vs Email Tab Toggle */}
+              <div className="mb-4 flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSignInMethod('username');
+                    setError(null);
+                  }}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    signInMethod === 'username'
+                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                  }`}
+                >
+                  <User className="h-3.5 w-3.5" />
+                  Username
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSignInMethod('email');
+                    setError(null);
+                  }}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    signInMethod === 'email'
+                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                  }`}
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Email
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleCredentialSignIn(e)} noValidate className="space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="page-signin-identifier"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    {signInMethod === 'username' ? 'Username' : 'Email address'}
+                  </label>
+                  <input
+                    id="page-signin-identifier"
+                    type={signInMethod === 'email' ? 'email' : 'text'}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={signInMethod === 'username' ? 'alexrivera' : 'alex@domain.com'}
+                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="page-signin-password"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                    <input
+                      id="page-signin-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={signInPassword}
+                      onChange={(e) => setSignInPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-9 pr-10 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:ring-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {error && (
+                  <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
+                    {error}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="w-full rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+                >
+                  {submitting
+                    ? 'Signing in...'
+                    : signInMethod === 'username'
+                      ? 'Sign in with Username'
+                      : 'Sign in with Email'}
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};

@@ -1,0 +1,190 @@
+import React from 'react';
+import { CARD_THEMES, CardState } from '../types/card';
+
+interface CardPreviewProps {
+  card: CardState;
+  pulseKey: number;
+  customWatermark?: string;
+}
+
+export const CardPreview: React.FC<CardPreviewProps> = ({
+  card,
+  pulseKey,
+  customWatermark,
+}) => {
+  const theme = CARD_THEMES[card.theme];
+  const isWide = card.aspectRatio === '16:9';
+  const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
+  const charCount = rawQuote.length;
+
+  let fontSizeClass: string;
+  if (isWide) {
+    if (charCount <= 60) {
+      fontSizeClass =
+        card.font === 'mono' ? 'text-lg sm:text-[1.45rem]' : 'text-xl sm:text-[1.7rem]';
+    } else if (charCount <= 120) {
+      fontSizeClass =
+        card.font === 'mono' ? 'text-base sm:text-xl' : 'text-lg sm:text-[1.4rem]';
+    } else if (charCount <= 200) {
+      fontSizeClass =
+        card.font === 'mono' ? 'text-sm sm:text-lg' : 'text-base sm:text-xl';
+    } else {
+      fontSizeClass = 'text-xs sm:text-base';
+    }
+  } else {
+    if (charCount <= 60) {
+      fontSizeClass =
+        card.font === 'mono' ? 'text-lg sm:text-[1.6rem]' : 'text-xl sm:text-[1.95rem]';
+    } else if (charCount <= 120) {
+      fontSizeClass =
+        card.font === 'mono' ? 'text-base sm:text-xl' : 'text-lg sm:text-[1.55rem]';
+    } else if (charCount <= 200) {
+      fontSizeClass =
+        card.font === 'mono' ? 'text-sm sm:text-lg' : 'text-base sm:text-xl';
+    } else {
+      fontSizeClass = 'text-xs sm:text-base';
+    }
+  }
+
+  const fontFamilyClass =
+    card.font === 'serif'
+      ? 'font-serif'
+      : card.font === 'mono'
+        ? 'font-mono'
+        : 'font-sans';
+
+  const isLight = card.theme === 'warm-paper' || card.theme === 'bold-monochrome';
+  const isGlass = card.theme === 'glass-gradient';
+  const isBoldMono = card.theme === 'bold-monochrome';
+  const watermarkLabel = customWatermark?.trim() || 'LogToCard · Kontyra';
+
+  return (
+    <div className="w-full min-w-0 flex items-center justify-center">
+      <div
+        key={pulseKey}
+        className={`relative w-full min-w-0 overflow-hidden transition-transform duration-200 ${
+          isWide ? 'aspect-[16/9] max-w-[580px]' : 'aspect-square max-w-[440px]'
+        } ${
+          isBoldMono ? 'rounded-none border-2 border-zinc-950' : 'rounded-2xl border'
+        } ${theme.previewBgClass} ${theme.previewBorderClass} shadow-[0_24px_60px_-15px_rgba(0,0,0,0.22)] dark:shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)]`}
+      >
+        {card.theme === 'midnight-dark' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.09), transparent 58%)',
+            }}
+          />
+        )}
+
+        {card.theme === 'warm-paper' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 42%, rgba(255,255,255,0.45), rgba(208,194,170,0.24) 95%)',
+            }}
+          />
+        )}
+
+        {isGlass && (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-12 -right-12 h-56 w-56 rounded-full opacity-25 blur-3xl"
+              style={{ background: 'rgba(255, 255, 255, 0.35)' }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-14 -left-10 h-52 w-52 rounded-full opacity-20 blur-3xl"
+              style={{ background: 'rgba(161, 161, 170, 0.35)' }}
+            />
+          </>
+        )}
+
+        <div
+          className={`relative flex h-full w-full min-w-0 flex-col justify-between ${
+            isGlass
+              ? 'p-5 sm:p-8'
+              : isWide
+                ? 'p-6 sm:p-9'
+                : 'p-7 sm:p-10'
+          }`}
+        >
+          {isGlass ? (
+            <div className="flex h-full w-full min-w-0 flex-col justify-between rounded-xl border border-white/20 bg-white/[0.045] p-5 sm:p-7 backdrop-blur-md">
+              <div className="flex items-center justify-between">
+                <div
+                  className="h-1 w-8 rounded-full"
+                  style={{ backgroundColor: theme.accentBarColor }}
+                />
+              </div>
+
+              <div className="my-auto py-2 min-w-0">
+                <p
+                  className={`${fontFamilyClass} ${fontSizeClass} ${theme.quoteTextClass} font-semibold leading-[1.3] tracking-tight break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                >
+                  {rawQuote}
+                </p>
+              </div>
+
+              <div className={`flex items-center justify-between gap-3 border-t pt-3 ${theme.dividerClass}`}>
+                <span
+                  className={`text-xs sm:text-sm font-medium truncate min-w-0 ${
+                    card.author.trim() ? theme.quoteTextClass : theme.metaTextClass
+                  }`}
+                >
+                  {card.author.trim() || 'Captured note'}
+                </span>
+                {card.showWatermark && (
+                  <span className="font-mono text-[10px] sm:text-[11px] text-white/55 whitespace-nowrap shrink-0">
+                    {watermarkLabel}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div>
+                <div
+                  className={`h-1 w-8 ${isBoldMono ? '' : 'rounded-full'}`}
+                  style={{ backgroundColor: theme.accentBarColor }}
+                />
+              </div>
+
+              <div className="my-auto py-3 min-w-0">
+                <p
+                  className={`${fontFamilyClass} ${fontSizeClass} ${theme.quoteTextClass} font-semibold leading-[1.3] tracking-tight break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                >
+                  {rawQuote}
+                </p>
+              </div>
+
+              <div className={`flex items-center justify-between gap-3 border-t pt-3.5 ${theme.dividerClass}`}>
+                <span
+                  className={`text-xs sm:text-sm font-medium truncate min-w-0 ${
+                    card.author.trim() ? theme.quoteTextClass : theme.metaTextClass
+                  }`}
+                >
+                  {card.author.trim() || 'Captured note'}
+                </span>
+                {card.showWatermark && (
+                  <span
+                    className={`font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
+                      isLight ? 'text-zinc-900/55' : 'text-white/50'
+                    }`}
+                  >
+                    {watermarkLabel}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

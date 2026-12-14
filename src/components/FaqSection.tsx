@@ -1,0 +1,87 @@
+import React, { useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
+
+interface FaqItem {
+  question: string;
+  answer: string;
+}
+
+const FAQ_ITEMS: FaqItem[] = [
+  {
+    question: 'Are my notes or exported cards uploaded to a server?',
+    answer:
+      'No. All text balancing and PNG rendering happen locally inside your browser using the HTML5 Canvas API. Nothing you type in the generator is transmitted to or stored on Kontyra servers.',
+  },
+  {
+    question: 'What PNG resolutions and aspect ratios are supported?',
+    answer:
+      'LogToCard exports uncompressed PNGs at 1200 × 1200 px for Square 1:1 posts and 1600 × 900 px for Wide 16:9 social cards and changelog embeds. Pro accounts also unlock 2× ultra-HD retina exports.',
+  },
+  {
+    question: 'How does Web-to-Card clipping work?',
+    answer:
+      'Highlight any paragraph on an article, documentation page, or blog post and press ⌘⇧L (or Ctrl+Shift+L on Windows/Linux). LogToCard extracts the selected quote and source attribution into your card canvas automatically.',
+  },
+  {
+    question: 'Can I remove or customize the LogToCard watermark?',
+    answer:
+      'Yes. You can toggle the attribution mark directly in the studio, and upgrading to LogToCard Pro ($8/month) lets you replace the signature with your own handle, studio name, or product domain.',
+  },
+];
+
+export const FaqSection: React.FC = () => {
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
+
+  return (
+    <section
+      id="faq"
+      className="border-b border-zinc-200 dark:border-[#27272A] py-20 lg:py-24"
+    >
+      <div className="mx-auto max-w-4xl px-6">
+        <div className="mb-12">
+          <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2.5">
+            FAQ
+          </p>
+          <h2
+            className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            style={{ textWrap: 'balance' }}
+          >
+            Common questions
+          </h2>
+        </div>
+
+        <div className="divide-y divide-zinc-200 border-t border-b border-zinc-200 dark:divide-[#27272A] dark:border-[#27272A]">
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openIndex === idx;
+            return (
+              <div key={item.question}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenIndex(isOpen ? null : idx)}
+                  className="flex w-full items-center justify-between gap-6 py-5 text-left transition-colors hover:text-zinc-700 dark:hover:text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
+                >
+                  <span className="text-base font-medium text-zinc-950 dark:text-[#FAFAFA]">
+                    {item.question}
+                  </span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400">
+                    {isOpen ? (
+                      <Minus className="h-3.5 w-3.5" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                </button>
+                {isOpen && (
+                  <div className="pb-6 pr-10 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                    {item.answer}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+};

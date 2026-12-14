@@ -1,0 +1,194 @@
+import React from 'react';
+import { DocPageId } from '../types/routes';
+
+interface FooterProps {
+  onOpenDoc: (page: DocPageId) => void;
+}
+
+export const Footer: React.FC<FooterProps> = ({ onOpenDoc }) => {
+  return (
+    <footer className="bg-white dark:bg-[#09090B] py-14 lg:py-16">
+      <div className="mx-auto max-w-6xl px-6">
+        {/* 4-Column SaaS Footer Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 pb-12 border-b border-zinc-200 dark:border-[#27272A]">
+          {/* Column 1: Product */}
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-4">
+              Product
+            </h3>
+            <ul className="space-y-2.5 text-sm text-zinc-600 dark:text-zinc-400">
+              <li>
+                <a
+                  href="#top"
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Live Generator
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#styles"
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Card Styles
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#pricing"
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Pricing
+                </a>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('changelog')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Changelog
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 2: Resources */}
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-4">
+              Resources
+            </h3>
+            <ul className="space-y-2.5 text-sm text-zinc-600 dark:text-zinc-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('docs')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Documentation
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('shortcuts')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Keyboard Shortcuts
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('brand-kit')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Brand Kit
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 3: Legal */}
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-4">
+              Legal
+            </h3>
+            <ul className="space-y-2.5 text-sm text-zinc-600 dark:text-zinc-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('terms')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Terms of Service
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('privacy')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Privacy Policy
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('cookies')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Cookie Policy
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 4: Kontyra */}
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-4">
+              Kontyra
+            </h3>
+            <ul className="space-y-2.5 text-sm text-zinc-600 dark:text-zinc-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('about')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  About Kontyra
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onOpenDoc('support')}
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  Contact Support
+                </button>
+              </li>
+              <li className="flex items-center gap-3 pt-0.5 text-xs">
+                <a
+                  href="https://x.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  X
+                </a>
+                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">/</span>
+                <a
+                  href="https://github.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  GitHub
+                </a>
+                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">/</span>
+                <a
+                  href="https://linkedin.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  LinkedIn
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Bottom Anchor Line */}
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+          <p className="text-center sm:text-left font-medium text-zinc-700 dark:text-zinc-300">
+            LogToCard — Log it. Ship it. Card it. | A Kontyra Product.
+          </p>
+          <p className="tabular-nums">© 2026 Kontyra. All rights reserved.</p>
+        </div>
+      </div>
+    </footer>
+  );
+};

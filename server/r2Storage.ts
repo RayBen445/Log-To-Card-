@@ -1,0 +1,421 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+
+const BASE_DATA_DIR = process.env['VERCEL']
+  ? path.resolve(os.tmpdir(), 'logtocard-data')
+  : path.resolve(process.cwd(), '.data');
+const MEDIA_DIR = path.resolve(BASE_DATA_DIR, 'media');
+const DEFAULT_R2_ACCOUNT_ID = '84bfebd0dbc3becf3f631b4b1a6720ef';
+const DEFAULT_R2_BUCKET_NAME = 'kontyra-media';
+const DEFAULT_R2_FOLDER = 'logtocard';
+const DEFAULT_R2_PUBLIC_URL = 'https://pub-ca36ec775bc2411db57b100352558ed3.r2.dev';
+
+export function sanitizeSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+}
+
+export function getR2FolderPrefix(): string {
+  return (
+    sanitizeSegment(process.env['R2_FOLDER_PREFIX'] || DEFAULT_R2_FOLDER) ||
+    DEFAULT_R2_FOLDER
+  );
+}
+
+function getR2Env() {
+  const rawAccountId = (process.env['R2_ACCOUNT_ID'] || DEFAULT_R2_ACCOUNT_ID).trim();
+  const accountId = sanitizeSegment(rawAccountId) || DEFAULT_R2_ACCOUNT_ID;
+  const accessKeyId = (process.env['R2_ACCESS_KEY_ID'] || '').trim();
+  const secretAccessKey = (process.env['R2_SECRET_ACCESS_KEY'] || '').trim();
+  const apiToken = (
+    process.env['R2_API_TOKEN'] ||
+    process.env['CLOUDFLARE_API_TOKEN'] ||
+    ''
+  ).trim();
+  const rawBucket = (process.env['R2_BUCKET_NAME'] || DEFAULT_R2_BUCKET_NAME).trim();
+  const bucketName = sanitizeSegment(rawBucket) || DEFAULT_R2_BUCKET_NAME;
+  const publicUrl = (process.env['R2_PUBLIC_URL'] || DEFAULT_R2_PUBLIC_URL)
+    .trim()
+    .replace(/\/+$/, '');
+  const folderPrefix = getR2FolderPrefix();
+  return {
+    accountId,
+    accessKeyId,
+    secretAccessKey,
+    apiToken,
+    bucketName,
+    publicUrl,
+    folderPrefix,
+  };
+}
+
+export function isR2Configured(): boolean {
+  const { accountId, accessKeyId, secretAccessKey, apiToken, bucketName } = getR2Env();
+  const hasS3Keys = Boolean(accessKeyId && secretAccessKey);
+  const hasApiToken = Boolean(apiToken);
+  return Boolean(accountId && bucketName && (hasS3Keys || hasApiToken));
+}
+
+export function getR2PublicMeta() {
+  const { bucketName, folderPrefix, publicUrl } = getR2Env();
+  return {
+    r2Configured: isR2Configured(),
+    publicUrlConfigured: Boolean(publicUrl && publicUrl.startsWith('https://')),
+    bucketName,
+    folderPrefix,
+  };
+}
+
+export function isOwnedImageKey(imageKey: string, ownerId: string): boolean {
+  const safeOwner = sanitizeSegment(ownerId);
+  if (!safeOwner || !imageKey) return false;
+  const folder = getR2FolderPrefix();
+  return (
+    imageKey.startsWith(`${folder}/${safeOwner}/`) ||
+    imageKey.startsWith(`cards/${safeOwner}/`)
+  );
+}
+
+let cachedClient: S3Client | null = null;
+let cachedConfigSig = '';
+let ensuredFolderKey = '';
+
+function getR2Client(): {
+  client: S3Client;
+  bucketName: string;
+  publicUrl: string;
+  folderPrefix: string;
+} | null {
+  const { accountId, accessKeyId, secretAccessKey, bucketName, publicUrl, folderPrefix } =
+    getR2Env();
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+    return null;
+  }
+
+  const sig = `${accountId}:${accessKeyId}:${bucketName}`;
+  if (!cachedClient || cachedConfigSig !== sig) {
+    cachedClient = new S3Client({
+      region: 'auto',
+      endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+      credentials: {
+        accessKeyId,
+        secretAccessKey,
+      },
+    });
+    cachedConfigSig = sig;
+    ensuredFolderKey = '';
+  }
+
+  return { client: cachedClient, bucketName, publicUrl, folderPrefix };
+}
+
+function buildRestObjectUrl(
+  accountId: string,
+  bucketName: string,
+  objectKey: string
+): string {
+  const encodedKey = objectKey
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+  return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+    accountId
+  )}/r2/buckets/${encodeURIComponent(bucketName)}/objects/${encodedKey}`;
+}
+
+async function ensureR2FolderViaS3(
+  client: S3Client,
+  bucketName: string,
+  folderPrefix: string
+): Promise<boolean> {
+  const folderKey = `${folderPrefix}/`;
+  const markerSig = `${bucketName}:${folderKey}`;
+  if (ensuredFolderKey === markerSig) return true;
+  try {
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucketName,
+        Key: folderKey,
+        Body: Buffer.alloc(0),
+        ContentType: 'application/x-directory',
+      })
+    );
+    ensuredFolderKey = markerSig;
+    return true;
+  } catch (err) {
+    console.warn('Could not create R2 S3 folder marker:', err);
+    return false;
+  }
+}
+
+async function ensureR2FolderViaRest(
+  accountId: string,
+  bucketName: string,
+  folderPrefix: string,
+  apiToken: string
+): Promise<boolean> {
+  const folderKey = `${folderPrefix}/`;
+  const markerSig = `${bucketName}:${folderKey}`;
+  if (ensuredFolderKey === markerSig) return true;
+  try {
+    const restUrl = `${buildRestObjectUrl(accountId, bucketName, folderPrefix)}/`;
+    const resp = await fetch(restUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': 'application/x-directory',
+      },
+      body: new Uint8Array(0),
+    });
+    if (resp.ok) {
+      ensuredFolderKey = markerSig;
+      return true;
+    }
+    return false;
+  } catch (err) {
+    console.warn('Could not create R2 REST folder marker:', err);
+    return false;
+  }
+}
+
+export async function ensureStorageFolderInitialized(): Promise<{
+  localReady: boolean;
+  r2FolderCreated: boolean;
+  folderKey: string;
+}> {
+  const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
+  const localFolderDir = path.resolve(MEDIA_DIR, folderPrefix);
+  let localReady = false;
+  if (localFolderDir.startsWith(MEDIA_DIR + path.sep)) {
+    fs.mkdirSync(localFolderDir, { recursive: true });
+    localReady = true;
+  }
+
+  let r2FolderCreated = false;
+  const r2 = getR2Client();
+  if (r2) {
+    r2FolderCreated = await ensureR2FolderViaS3(
+      r2.client,
+      r2.bucketName,
+      r2.folderPrefix
+    );
+  } else if (apiToken) {
+    r2FolderCreated = await ensureR2FolderViaRest(
+      accountId,
+      bucketName,
+      folderPrefix,
+      apiToken
+    );
+  }
+
+  return {
+    localReady,
+    r2FolderCreated,
+    folderKey: `${folderPrefix}/`,
+  };
+}
+
+function resolveLocalMediaPath(
+  folderPrefix: string,
+  ownerId: string,
+  filename: string
+): string {
+  const safeFolder = sanitizeSegment(folderPrefix) || DEFAULT_R2_FOLDER;
+  const safeOwner = sanitizeSegment(ownerId);
+  const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!safeFolder || !safeOwner || !safeFile || !safeFile.endsWith('.png')) {
+    throw new Error('Invalid media path');
+  }
+  const ownerDir = path.resolve(MEDIA_DIR, safeFolder, safeOwner);
+  const fullPath = path.resolve(ownerDir, safeFile);
+  if (!fullPath.startsWith(MEDIA_DIR + path.sep)) {
+    throw new Error('Media path outside confined directory');
+  }
+  return fullPath;
+}
+
+export async function uploadCardPng(
+  ownerId: string,
+  pngBuffer: Buffer
+): Promise<{ imageKey: string; imageUrl: string; storage: 'r2' | 'local' }> {
+  const safeOwner = sanitizeSegment(ownerId);
+  if (!safeOwner) {
+    throw new Error('Invalid owner identifier');
+  }
+  const { accountId, apiToken, bucketName, publicUrl, folderPrefix } = getR2Env();
+  const fileId = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.png`;
+  const imageKey = `${folderPrefix}/${safeOwner}/${fileId}`;
+  const hasHttpsPublicUrl = Boolean(publicUrl && publicUrl.startsWith('https://'));
+
+  // 1. S3-compatible R2 credentials (R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY)
+  const r2 = getR2Client();
+  if (r2) {
+    await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
+    await r2.client.send(
+      new PutObjectCommand({
+        Bucket: r2.bucketName,
+        Key: imageKey,
+        Body: pngBuffer,
+        ContentType: 'image/png',
+        CacheControl: 'public, max-age=31536000, immutable',
+      })
+    );
+    const imageUrl = hasHttpsPublicUrl
+      ? `${publicUrl}/${imageKey}`
+      : `/api/media/${safeOwner}/${fileId}`;
+    return { imageKey, imageUrl, storage: 'r2' };
+  }
+
+  // 2. Cloudflare Bearer API token (R2_API_TOKEN / CLOUDFLARE_API_TOKEN starting with cf...)
+  if (apiToken) {
+    await ensureR2FolderViaRest(accountId, bucketName, folderPrefix, apiToken);
+    const restUrl = buildRestObjectUrl(accountId, bucketName, imageKey);
+    const resp = await fetch(restUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': 'image/png',
+      },
+      body: new Uint8Array(pngBuffer),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      throw new Error(`Cloudflare R2 upload failed (${resp.status}): ${errText.slice(0, 140)}`);
+    }
+    const imageUrl = hasHttpsPublicUrl
+      ? `${publicUrl}/${imageKey}`
+      : `/api/media/${safeOwner}/${fileId}`;
+    return { imageKey, imageUrl, storage: 'r2' };
+  }
+
+  // 3. Fallback local storage inside .data/media/logtocard/ when R2 keys are not yet configured
+  const targetPath = resolveLocalMediaPath(folderPrefix, safeOwner, fileId);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fs.writeFileSync(targetPath, pngBuffer);
+  return {
+    imageKey,
+    imageUrl: `/api/media/${safeOwner}/${fileId}`,
+    storage: 'local',
+  };
+}
+
+export async function readCardPng(
+  ownerId: string,
+  filename: string
+): Promise<Buffer | null> {
+  const safeOwner = sanitizeSegment(ownerId);
+  const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!safeOwner || !safeFile || !safeFile.endsWith('.png')) {
+    return null;
+  }
+
+  const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
+  const candidateKeys = [
+    `${folderPrefix}/${safeOwner}/${safeFile}`,
+    `cards/${safeOwner}/${safeFile}`,
+  ];
+
+  const r2 = getR2Client();
+  if (r2) {
+    for (const key of candidateKeys) {
+      try {
+        const resp = await r2.client.send(
+          new GetObjectCommand({
+            Bucket: r2.bucketName,
+            Key: key,
+          })
+        );
+        if (resp.Body) {
+          const bytes = await resp.Body.transformToByteArray();
+          return Buffer.from(bytes);
+        }
+      } catch {
+        // Try next candidate key or fallback
+      }
+    }
+  } else if (apiToken) {
+    for (const key of candidateKeys) {
+      try {
+        const restUrl = buildRestObjectUrl(accountId, bucketName, key);
+        const resp = await fetch(restUrl, {
+          headers: { Authorization: `Bearer ${apiToken}` },
+        });
+        if (resp.ok) {
+          const buf = Buffer.from(await resp.arrayBuffer());
+          return buf;
+        }
+      } catch {
+        // Try next candidate key
+      }
+    }
+  }
+
+  for (const folder of [folderPrefix, 'cards']) {
+    try {
+      const targetPath = resolveLocalMediaPath(folder, safeOwner, safeFile);
+      if (fs.existsSync(targetPath)) {
+        return fs.readFileSync(targetPath);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  return null;
+}
+
+export async function deleteCardPng(imageKey: string): Promise<void> {
+  if (!imageKey) return;
+  const parts = imageKey.split('/');
+  if (parts.length !== 3) return;
+  const [prefix, ownerId, filename] = parts;
+  const allowedFolder = getR2FolderPrefix();
+  if (prefix !== allowedFolder && prefix !== 'cards') return;
+
+  const safeOwner = sanitizeSegment(ownerId);
+  const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!safeOwner || !safeFile || !safeFile.endsWith('.png')) return;
+
+  const cleanKey = `${prefix}/${safeOwner}/${safeFile}`;
+  const { accountId, apiToken, bucketName } = getR2Env();
+
+  const r2 = getR2Client();
+  if (r2) {
+    try {
+      await r2.client.send(
+        new DeleteObjectCommand({
+          Bucket: r2.bucketName,
+          Key: cleanKey,
+        })
+      );
+    } catch (err) {
+      console.error('Failed to delete object from R2:', err);
+    }
+  } else if (apiToken) {
+    try {
+      const restUrl = buildRestObjectUrl(accountId, bucketName, cleanKey);
+      await fetch(restUrl, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+    } catch (err) {
+      console.error('Failed to delete object from R2 REST API:', err);
+    }
+  }
+
+  try {
+    const targetPath = resolveLocalMediaPath(prefix, safeOwner, safeFile);
+    if (fs.existsSync(targetPath)) {
+      fs.unlinkSync(targetPath);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
