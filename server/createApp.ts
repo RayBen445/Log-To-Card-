@@ -999,7 +999,17 @@ export function createApiApp(): Express {
         return;
       }
 
-      if (store.users.some((u) => u.username === usernameCheck.normalized)) {
+      const existingByUsername = store.users.find(
+        (u) => u.username === usernameCheck.normalized
+      );
+      if (existingByUsername) {
+        if (!existingByUsername.email) {
+          existingByUsername.email = email;
+          await writeStoreAsync(store);
+          const token = signToken(existingByUsername);
+          res.json({ needsUsername: false, token, user: toPublicUser(existingByUsername) });
+          return;
+        }
         res.status(409).json({ error: 'That username is already taken.' });
         return;
       }
