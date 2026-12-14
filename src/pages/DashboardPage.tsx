@@ -15,7 +15,13 @@ import {
 } from 'lucide-react';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
-import { CARD_THEMES, CardState, CardThemeId, CardVisibility } from '../types/card';
+import {
+  CARD_THEME_LIST,
+  CARD_THEMES,
+  CardState,
+  CardThemeId,
+  CardVisibility,
+} from '../types/card';
 import { exportCardToPng } from '../utils/exportCardPng';
 
 interface DashboardPageProps {
@@ -266,10 +272,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             className="min-h-[40px] rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
           >
             <option value="all">All themes</option>
-            <option value="midnight-dark">Midnight Dark</option>
-            <option value="warm-paper">Warm Editorial Paper</option>
-            <option value="glass-gradient">Sleek Glass Gradient</option>
-            <option value="bold-monochrome">Bold Monochrome</option>
+            {CARD_THEME_LIST.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
           </select>
         </div>
       </div>

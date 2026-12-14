@@ -30,6 +30,7 @@ const DOC_SLUGS: Record<string, DocPageId> = {
 
 export function parsePathname(pathname: string, search = ''): ParsedRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/explore') return { page: 'explore', docSection: 'docs' };
   if (clean === '/signin') return { page: 'signin', docSection: 'docs' };
   if (clean === '/signup') return { page: 'signup', docSection: 'docs' };
   if (clean === '/dashboard') return { page: 'dashboard', docSection: 'docs' };

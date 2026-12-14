@@ -421,39 +421,90 @@ export async function deleteCardPng(imageKey: string): Promise<void> {
 }
 
 export async function readR2Json<T>(relativeKey: string): Promise<T | null> {
-  const { client, bucketName, folderPrefix } = getR2Client();
-  if (!client) return null;
-  const key = `${folderPrefix}/${relativeKey.replace(/^\/+/, '')}`;
-  try {
-    const out = await client.send(
-      new GetObjectCommand({ Bucket: bucketName, Key: key }),
-      { abortSignal: AbortSignal.timeout(3500) }
-    );
-    if (!out.Body) return null;
-    const text = await out.Body.transformToString();
-    return JSON.parse(text) as T;
-  } catch {
-    return null;
+  const cleanRelative = relativeKey.replace(/^\/+/, '').replace(/\.\./g, '');
+  if (!cleanRelative) return null;
+
+  const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
+  const key = `${folderPrefix}/${cleanRelative}`;
+  const r2 = getR2Client();
+
+  if (r2) {
+    try {
+      const out = await r2.client.send(
+        new GetObjectCommand({ Bucket: r2.bucketName, Key: key }),
+        { abortSignal: AbortSignal.timeout(3500) }
+      );
+      if (!out.Body) return null;
+      const text = await out.Body.transformToString();
+      return JSON.parse(text) as T;
+    } catch {
+      return null;
+    }
   }
+
+  if (apiToken && accountId && bucketName) {
+    try {
+      const restUrl = buildRestObjectUrl(accountId, bucketName, key);
+      const resp = await fetch(restUrl, {
+        headers: { Authorization: `Bearer ${apiToken}` },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!resp.ok) return null;
+      const text = await resp.text();
+      return JSON.parse(text) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 export async function writeR2Json(relativeKey: string, data: unknown): Promise<boolean> {
-  const { client, bucketName, folderPrefix } = getR2Client();
-  if (!client) return false;
-  const key = `${folderPrefix}/${relativeKey.replace(/^\/+/, '')}`;
-  try {
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucketName,
-        Key: key,
-        Body: JSON.stringify(data),
-        ContentType: 'application/json',
-      }),
-      { abortSignal: AbortSignal.timeout(3500) }
-    );
-    return true;
-  } catch (err) {
-    console.error('Failed to write JSON to R2:', err);
-    return false;
+  const cleanRelative = relativeKey.replace(/^\/+/, '').replace(/\.\./g, '');
+  if (!cleanRelative) return false;
+
+  const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
+  const key = `${folderPrefix}/${cleanRelative}`;
+  const serialized = JSON.stringify(data);
+  const r2 = getR2Client();
+
+  if (r2) {
+    try {
+      await r2.client.send(
+        new PutObjectCommand({
+          Bucket: r2.bucketName,
+          Key: key,
+          Body: serialized,
+          ContentType: 'application/json',
+        }),
+        { abortSignal: AbortSignal.timeout(3500) }
+      );
+      return true;
+    } catch (err) {
+      console.error('Failed to write JSON to R2:', err);
+      return false;
+    }
   }
+
+  if (apiToken && accountId && bucketName) {
+    try {
+      const restUrl = buildRestObjectUrl(accountId, bucketName, key);
+      const resp = await fetch(restUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: serialized,
+        signal: AbortSignal.timeout(3500),
+      });
+      return resp.ok;
+    } catch (err) {
+      console.error('Failed to write JSON to R2 REST API:', err);
+      return false;
+    }
+  }
+
+  return false;
 }

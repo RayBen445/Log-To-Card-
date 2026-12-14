@@ -267,7 +267,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       setSignInPassword('');
       onAuthComplete();
     } catch (serverErr) {
-      if (signInMethod === 'email') {
+      const serverMsg =
+        serverErr instanceof Error ? serverErr.message : 'Invalid credentials.';
+      if (
+        signInMethod === 'email' &&
+        !serverMsg.includes('Google or Kontyra')
+      ) {
         try {
           await onEmailFirebaseFallbackSignIn(trimmedId, signInPassword);
           setSignInPassword('');
@@ -279,7 +284,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           return;
         }
       }
-      setError(serverErr instanceof Error ? serverErr.message : 'Invalid credentials.');
+      setError(serverMsg);
     } finally {
       setSubmitting(false);
     }

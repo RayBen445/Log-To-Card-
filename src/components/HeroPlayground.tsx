@@ -496,7 +496,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <span className="mb-2.5 block text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                     Typography
                   </span>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {CARD_FONTS.map((font) => {
                       const active = card.font === font.id;
                       return (
@@ -504,7 +504,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           key={font.id}
                           type="button"
                           onClick={() => onChange({ font: font.id as CardFontId })}
-                          className={`flex min-h-[54px] flex-col items-center justify-center rounded-xl border py-2.5 px-2 transition-colors cursor-pointer ${
+                          className={`flex flex-1 min-w-[96px] min-h-[54px] flex-col items-center justify-center rounded-xl border py-2.5 px-2 transition-colors cursor-pointer ${
                             active
                               ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
                               : 'border-zinc-200 bg-zinc-50/70 text-zinc-700 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'

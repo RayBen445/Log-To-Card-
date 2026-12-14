@@ -282,7 +282,9 @@ function MainApp() {
   const providerLabel = serverUser
     ? serverUser.provider === 'kontyra'
       ? 'Kontyra ID'
-      : 'Account'
+      : serverUser.provider === 'google'
+        ? 'Google'
+        : 'Account'
     : fbUser
       ? 'Google · Firestore'
       : null;
@@ -328,25 +330,16 @@ function MainApp() {
     }
     if (cred.user.email) {
       try {
-        let sync = await apiSyncOAuthProfile({
-          email: cred.user.email,
+        const idToken = await cred.user.getIdToken();
+        const sync = await apiSyncOAuthProfile({
+          idToken,
           fullName: cred.user.displayName || 'Google User',
         });
-        if (sync.needsUsername) {
-          const chosen = window.prompt('Choose a @username for your LogToCard account:');
-          if (chosen && chosen.trim()) {
-            sync = await apiSyncOAuthProfile({
-              email: cred.user.email,
-              fullName: cred.user.displayName || 'Google User',
-              username: chosen.trim(),
-            });
-          }
-        }
         if (sync.token && sync.user) {
           setServerToken(sync.token);
           setServerUser(sync.user);
           try {
-            localStorage.setItem('logtocard_server_token', sync.token);
+            window.localStorage.setItem('logtocard_server_token', sync.token);
           } catch {
             // Ignore storage errors
           }
@@ -649,9 +642,9 @@ function MainApp() {
               onNavigateSignIn={() => navigate('signin')}
               onNavigateSignUp={() => navigate('signup')}
               onLoadCard={handleLoadSampleCard}
-  onToggleArchive={handleToggleArchive}
-  onSetVisibility={handleSetVisibility}
-  onUploadCardImage={handleUploadCardImage}
+              onToggleArchive={handleToggleArchive}
+              onSetVisibility={handleSetVisibility}
+              onUploadCardImage={handleUploadCardImage}
               onDeleteCard={handleDeleteSavedCard}
             />
           )}

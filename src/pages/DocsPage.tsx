@@ -165,7 +165,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 <ol className="mt-2.5 list-decimal pl-5 space-y-2 text-zinc-600 dark:text-zinc-400">
                   <li>Enter or paste any quote, engineering note, or highlight into the generator canvas.</li>
                   <li>Optionally attach an author handle or source link in the attribution field.</li>
-                  <li>Select one of the four monochrome or editorial themes and toggle your font pairing.</li>
+                  <li>Select one of the eight card themes and toggle your typography pairing.</li>
                   <li>Click <strong className="text-zinc-950 dark:text-white">Export as PNG</strong> to download locally, or sign in and click <strong className="text-zinc-950 dark:text-white">Save Card &amp; PNG</strong> to store it to your Dashboard and Cloudflare R2.</li>
                 </ol>
               </div>
@@ -242,7 +242,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   { keys: '⌘ + Shift + L', desc: 'Clip highlighted webpage selection into LogToCard' },
                   { keys: '⌘ + Enter', desc: 'Commit quote & pulse preview ("Card It")' },
                   { keys: '⌘ + E', desc: 'Export current card as high-resolution PNG' },
-                  { keys: '1 / 2 / 3 / 4', desc: 'Switch between Midnight, Paper, Glass, and Bold Mono' },
+                  { keys: '1 – 8', desc: 'Switch between the eight studio card themes' },
                   { keys: 'Tab', desc: 'Cycle aspect ratio between Square 1:1 and Wide 16:9' },
                 ].map((shortcut) => (
                   <div

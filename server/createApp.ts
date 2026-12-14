@@ -100,7 +100,14 @@ async function getGoogleCerts(): Promise<Record<string, string>> {
   return cachedCerts;
 }
 
-async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
+interface VerifiedFirebaseClaims {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  name: string;
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseClaims | null> {
   if (!FIREBASE_PROJECT_ID) return null;
   const parts = idToken.split('.');
   if (parts.length !== 3) return null;
@@ -132,6 +139,9 @@ async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
       iss?: string;
       sub?: string;
       exp?: number;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
     };
 
     const nowSec = Math.floor(Date.now() / 1000);
@@ -145,7 +155,15 @@ async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
       return null;
     }
 
-    return sanitizeSegment(payload.sub);
+    const uid = sanitizeSegment(payload.sub);
+    if (!uid) return null;
+
+    return {
+      uid,
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      emailVerified: Boolean(payload.email_verified),
+      name: typeof payload.name === 'string' ? payload.name.trim().slice(0, 100) : '',
+    };
   } catch {
     return null;
   }
@@ -176,7 +194,7 @@ export interface StoredUser {
   username: string;
   fullName: string;
   email: string;
-  provider: 'local' | 'kontyra';
+  provider: 'local' | 'kontyra' | 'google';
   kontyraSub?: string;
   plan: 'starter' | 'pro';
   customWatermark: string;
@@ -185,13 +203,25 @@ export interface StoredUser {
   createdAt: number;
 }
 
+export type StoredCardTheme =
+  | 'midnight-dark'
+  | 'warm-paper'
+  | 'glass-gradient'
+  | 'bold-monochrome'
+  | 'ocean-dusk'
+  | 'citrus-pop'
+  | 'blueprint'
+  | 'rose-clay';
+
+export type StoredCardFont = 'sans' | 'serif' | 'mono' | 'book' | 'condensed';
+
 export interface StoredCard {
   id: string;
   ownerId: string;
   quote: string;
   author: string;
-  theme: 'midnight-dark' | 'warm-paper' | 'glass-gradient' | 'bold-monochrome';
-  font: 'sans' | 'serif' | 'mono';
+  theme: StoredCardTheme;
+  font: StoredCardFont;
   aspectRatio: '1:1' | '16:9';
   showWatermark: boolean;
   archived: boolean;
@@ -208,14 +238,26 @@ interface StoreData {
 }
 
 function normalizeCard(raw: Partial<StoredCard>): StoredCard {
+  const theme =
+    typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme)
+      ? (raw.theme as StoredCardTheme)
+      : 'midnight-dark';
+  const font =
+    typeof raw.font === 'string' && VALID_FONTS.has(raw.font)
+      ? (raw.font as StoredCardFont)
+      : 'sans';
+  const aspectRatio =
+    typeof raw.aspectRatio === 'string' && VALID_RATIOS.has(raw.aspectRatio)
+      ? (raw.aspectRatio as '1:1' | '16:9')
+      : '1:1';
   return {
     id: String(raw.id || ''),
     ownerId: String(raw.ownerId || ''),
     quote: String(raw.quote || ''),
     author: String(raw.author || ''),
-    theme: (raw.theme as StoredCard['theme']) || 'midnight-dark',
-    font: (raw.font as StoredCard['font']) || 'sans',
-    aspectRatio: (raw.aspectRatio as StoredCard['aspectRatio']) || '1:1',
+    theme,
+    font,
+    aspectRatio,
     showWatermark: Boolean(raw.showWatermark),
     archived: Boolean(raw.archived),
     visibility: raw.visibility === 'public' ? 'public' : 'private',
@@ -257,9 +299,14 @@ const R2_STORE_KEY = 'store/users-store.json';
 
 async function readStoreAsync(): Promise<StoreData> {
   if (isR2Configured()) {
-    const remote = await readR2Json<StoreData>(R2_STORE_KEY);
+    const remote = await readR2Json<Partial<StoreData>>(R2_STORE_KEY);
     if (remote && Array.isArray(remote.users) && Array.isArray(remote.cards)) {
-      return remote;
+      const normalized: StoreData = {
+        users: remote.users,
+        cards: remote.cards.map(normalizeCard),
+      };
+      writeStore(normalized);
+      return normalized;
     }
   }
   return readStore();
@@ -292,7 +339,7 @@ interface TokenPayload {
   un?: string;
   fn?: string;
   em?: string;
-  pr?: 'local' | 'kontyra';
+  pr?: 'local' | 'kontyra' | 'google';
   pl?: 'starter' | 'pro';
   cw?: string;
   exp: number;
@@ -353,7 +400,12 @@ function hydrateUserFromToken(payload: TokenPayload): StoredUser {
     username: payload.un || 'creator',
     fullName: payload.fn || 'Creator',
     email: payload.em || '',
-    provider: payload.pr === 'kontyra' ? 'kontyra' : 'local',
+    provider:
+      payload.pr === 'kontyra'
+        ? 'kontyra'
+        : payload.pr === 'google'
+          ? 'google'
+          : 'local',
     plan: payload.pl === 'pro' ? 'pro' : 'starter',
     customWatermark: payload.cw || '',
     salt: '',
@@ -381,34 +433,43 @@ interface AuthedRequest extends Request {
   authIdentity?: { uid: string; kind: 'server' | 'firebase' };
 }
 
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required.' });
-    return;
-  }
-  const token = header.slice(7).trim();
-  const payload = verifyToken(token);
-  if (!payload) {
-    res.status(401).json({ error: 'Session expired or invalid.' });
-    return;
-  }
+async function requireAuth(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const token = header.slice(7).trim();
+    const payload = verifyToken(token);
+    if (!payload) {
+      res.status(401).json({ error: 'Session expired or invalid.' });
+      return;
+    }
 
-  const store = readStore();
-  let user = store.users.find((u) => u.id === payload.uid);
-  if (!user && payload.un) {
-    user = hydrateUserFromToken(payload);
-    store.users.push(user);
-    writeStore(store);
-  }
-  if (!user) {
-    res.status(401).json({ error: 'Account not found.' });
-    return;
-  }
+    const store = await readStoreAsync();
+    let user = store.users.find((u) => u.id === payload.uid);
+    if (!user && payload.un) {
+      user = hydrateUserFromToken(payload);
+      store.users.push(user);
+      await writeStoreAsync(store);
+    }
+    if (!user) {
+      res.status(401).json({ error: 'Account not found.' });
+      return;
+    }
 
-  req.authUser = user;
-  req.authIdentity = { uid: user.id, kind: 'server' };
-  next();
+    req.authUser = user;
+    req.authIdentity = { uid: user.id, kind: 'server' };
+    next();
+  } catch (err) {
+    console.error('Auth middleware error:', err);
+    res.status(500).json({ error: 'Authentication check failed.' });
+  }
 }
 
 async function requireAnyAuth(
@@ -416,37 +477,42 @@ async function requireAnyAuth(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required.' });
-    return;
-  }
-  const token = header.slice(7).trim();
+  try {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const token = header.slice(7).trim();
 
-  // 1. Check server HMAC session token
-  const serverPayload = verifyToken(token);
-  if (serverPayload) {
-    const store = readStore();
-    const user =
-      store.users.find((u) => u.id === serverPayload.uid) ||
-      (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-    if (user) {
-      req.authUser = user;
-      req.authIdentity = { uid: user.id, kind: 'server' };
+    // 1. Check server HMAC session token
+    const serverPayload = verifyToken(token);
+    if (serverPayload) {
+      const store = await readStoreAsync();
+      const user =
+        store.users.find((u) => u.id === serverPayload.uid) ||
+        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+      if (user) {
+        req.authUser = user;
+        req.authIdentity = { uid: user.id, kind: 'server' };
+        next();
+        return;
+      }
+    }
+
+    // 2. Check Firebase ID token (Google / Firebase Auth users)
+    const verified = await verifyFirebaseIdToken(token);
+    if (verified) {
+      req.authIdentity = { uid: verified.uid, kind: 'firebase' };
       next();
       return;
     }
-  }
 
-  // 2. Check Firebase ID token (Google / Firebase Auth users)
-  const fbUid = await verifyFirebaseIdToken(token);
-  if (fbUid) {
-    req.authIdentity = { uid: fbUid, kind: 'firebase' };
-    next();
-    return;
+    res.status(401).json({ error: 'Invalid or expired authentication token.' });
+  } catch (err) {
+    console.error('AnyAuth middleware error:', err);
+    res.status(500).json({ error: 'Authentication check failed.' });
   }
-
-  res.status(401).json({ error: 'Invalid or expired authentication token.' });
 }
 
 const USERNAME_RE = /^[a-z0-9_]{3,24}$/;
@@ -511,8 +577,12 @@ const VALID_THEMES = new Set([
   'warm-paper',
   'glass-gradient',
   'bold-monochrome',
+  'ocean-dusk',
+  'citrus-pop',
+  'blueprint',
+  'rose-clay',
 ]);
-const VALID_FONTS = new Set(['sans', 'serif', 'mono']);
+const VALID_FONTS = new Set(['sans', 'serif', 'mono', 'book', 'condensed']);
 const VALID_RATIOS = new Set(['1:1', '16:9']);
 
 function normalizeUsernameCandidate(raw: string): string {
@@ -717,7 +787,7 @@ export function createApiApp(): Express {
     }
   });
 
-  app.get('/api/auth/kontyra/status', (req: Request, res: Response) => {
+  app.get('/api/auth/kontyra/status', async (req: Request, res: Response) => {
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
     const session = readOAuthSessionCookie(sid, SESSION_SECRET);
     if (!session) {
@@ -725,7 +795,7 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = readStore();
+    const store = await readStoreAsync();
     let user = store.users.find((u) => u.id === session.userId);
     if (!user) {
       user = {
@@ -741,7 +811,7 @@ export function createApiApp(): Express {
         createdAt: Date.now(),
       };
       store.users.push(user);
-      writeStore(store);
+      await writeStoreAsync(store);
     }
 
     const token = signToken(user);
@@ -784,7 +854,7 @@ export function createApiApp(): Express {
       }
     }
 
-    const store = readStore();
+    const store = await readStoreAsync();
     const existing = store.users.find((u) => u.username === check.normalized);
     if (existing && existing.id !== currentUserId) {
       res.json({
@@ -902,124 +972,89 @@ export function createApiApp(): Express {
       return;
     }
 
-    if (!user.passwordHash || !user.salt) {
-      res.status(200).json({
-        needsPasswordSetup: true,
-        username: user.username,
-        email: user.email,
-      });
-      return;
-    }
-
-    if (!verifyPassword(password, user.salt, user.passwordHash)) {
-      res.status(401).json({ error: 'Invalid credentials or password.' });
-      return;
-    }
-
-    const token = signToken(user);
-    res.json({ token, user: toPublicUser(user) });
-    } catch (err) {
-      console.error('Signin error:', err);
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to sign in right now. Please try again.',
-      });
-    }
-  });
-
-  app.post('/api/auth/set-password', async (req: Request, res: Response) => {
-    try {
-      const body = (req.body || {}) as Record<string, unknown>;
-      const rawIdentifier =
-        typeof body['identifier'] === 'string'
-          ? body['identifier'].trim().toLowerCase()
-          : '';
-      const password = typeof body['password'] === 'string' ? body['password'] : '';
-
-      const passwordError = validatePasswordStrength(password);
-      if (passwordError) {
-        res.status(400).json({ error: passwordError });
+      if (!user.passwordHash || !user.salt) {
+        res.status(400).json({
+          error:
+            'This account uses Google or Kontyra sign-in and has no password yet. Sign in with Google or Kontyra, then set a password in Account Settings.',
+        });
         return;
       }
 
-      const store = await readStoreAsync();
-      const cleanUsername = rawIdentifier.replace(/^@/, '');
-      const user = store.users.find(
-        (u) => u.username === cleanUsername || u.email === rawIdentifier
-      );
-
-      if (!user) {
-        res.status(404).json({ error: 'Account not found.' });
+      if (!verifyPassword(password, user.salt, user.passwordHash)) {
+        res.status(401).json({ error: 'Invalid credentials or password.' });
         return;
       }
-      if (user.passwordHash && user.salt) {
-        res.status(409).json({ error: 'Password is already set for this account.' });
-        return;
-      }
-
-      const { salt, hash } = hashPassword(password);
-      user.salt = salt;
-      user.passwordHash = hash;
-      await writeStoreAsync(store);
 
       const token = signToken(user);
       res.json({ token, user: toPublicUser(user) });
     } catch (err) {
-      console.error('Set password error:', err);
-      res.status(500).json({ error: 'Unable to set password right now.' });
+      console.error('Signin error:', err);
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to sign in right now. Please try again.',
+      });
     }
   });
 
   app.post('/api/auth/oauth-profile', async (req: Request, res: Response) => {
     try {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Verified Google ID token required.' });
+        return;
+      }
+      const idToken = header.slice(7).trim();
+      const verified = await verifyFirebaseIdToken(idToken);
+      if (!verified || !verified.email || !verified.emailVerified || !EMAIL_RE.test(verified.email)) {
+        res.status(401).json({ error: 'Invalid or unverified Google session.' });
+        return;
+      }
+
+      const email = verified.email;
       const body = (req.body || {}) as Record<string, unknown>;
-      const email = typeof body['email'] === 'string' ? body['email'].trim().toLowerCase() : '';
-      const fullName = typeof body['fullName'] === 'string' ? body['fullName'].trim().slice(0, 100) : 'User';
+      const fallbackName =
+        typeof body['fullName'] === 'string' ? body['fullName'].trim().slice(0, 100) : '';
+      const fullName = verified.name || fallbackName || 'Google User';
       const rawUsername = typeof body['username'] === 'string' ? body['username'] : '';
 
-      if (!email || !EMAIL_RE.test(email)) {
-        res.status(400).json({ error: 'Valid email is required.' });
-        return;
-      }
-
       const store = await readStoreAsync();
-      let user = store.users.find((u) => u.email === email);
+      const existing = store.users.find((u) => u.email === email);
 
-      if (user) {
-        const token = signToken(user);
-        res.json({ needsUsername: false, token, user: toPublicUser(user) });
+      if (existing) {
+        const token = signToken(existing);
+        res.json({ needsUsername: false, token, user: toPublicUser(existing) });
         return;
       }
 
-      if (!rawUsername) {
-        res.json({ needsUsername: true });
-        return;
-      }
-
-      const usernameCheck = validateUsername(rawUsername);
-      if (!usernameCheck.valid) {
-        res.status(400).json({ error: usernameCheck.error });
-        return;
-      }
-
-      const existingByUsername = store.users.find(
-        (u) => u.username === usernameCheck.normalized
-      );
-      if (existingByUsername) {
-        if (!existingByUsername.email) {
-          existingByUsername.email = email;
-          await writeStoreAsync(store);
-          const token = signToken(existingByUsername);
-          res.json({ needsUsername: false, token, user: toPublicUser(existingByUsername) });
+      let resolvedUsername = '';
+      if (rawUsername) {
+        const check = validateUsername(rawUsername);
+        if (!check.valid) {
+          res.status(400).json({ error: check.error });
           return;
         }
-        res.status(409).json({ error: 'That username is already taken.' });
-        return;
+        if (store.users.some((u) => u.username === check.normalized)) {
+          res.status(409).json({ error: 'That username is already taken.' });
+          return;
+        }
+        resolvedUsername = check.normalized;
+      } else {
+        const baseUsername = normalizeUsernameCandidate(
+          email.split('@')[0] || fullName || verified.uid
+        );
+        resolvedUsername = baseUsername;
+        let suffix = 1;
+        while (store.users.some((u) => u.username === resolvedUsername)) {
+          resolvedUsername = `${baseUsername.slice(0, 18)}_${suffix++}`;
+        }
       }
 
-      user = {
-        id: `usr_${crypto.randomBytes(12).toString('hex')}`,
-        username: usernameCheck.normalized,
-        fullName: fullName || usernameCheck.normalized,
+      const newUser: StoredUser = {
+        id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
+        username: resolvedUsername,
+        fullName: fullName || resolvedUsername,
         email,
         provider: 'google',
         plan: 'starter',
@@ -1028,164 +1063,180 @@ export function createApiApp(): Express {
         passwordHash: '',
         createdAt: Date.now(),
       };
-      store.users.push(user);
+      store.users.push(newUser);
       await writeStoreAsync(store);
 
-      const token = signToken(user);
-      res.json({ needsUsername: false, token, user: toPublicUser(user) });
+      const token = signToken(newUser);
+      res.json({ needsUsername: false, token, user: toPublicUser(newUser) });
     } catch (err) {
       console.error('OAuth profile sync error:', err);
       res.status(500).json({ error: 'Unable to sync profile.' });
     }
   });
 
-  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    res.json({ user: toPublicUser(req.authUser) });
-  });
-
-  app.post('/api/workspace', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const plan = body['plan'] === 'pro' ? 'pro' : 'starter';
-    const customWatermark =
-      typeof body['customWatermark'] === 'string'
-        ? body['customWatermark'].trim().slice(0, 48)
-        : req.authUser.customWatermark;
-
-    const store = readStore();
-    const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Account not found.' });
-      return;
-    }
-
-    store.users[idx] = {
-      ...store.users[idx],
-      plan,
-      customWatermark,
-    };
-    writeStore(store);
-    res.json({ user: toPublicUser(store.users[idx]) });
-  });
-
-  app.patch('/api/account', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const store = readStore();
-    const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Account not found.' });
-      return;
-    }
-
-    const current = store.users[idx];
-    let nextUsername = current.username;
-    if (typeof body['username'] === 'string') {
-      const check = validateUsername(body['username']);
-      if (!check.valid) {
-        res.status(400).json({ error: check.error });
+  app.get(
+    '/api/auth/me',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      if (
-        check.normalized !== current.username &&
-        store.users.some((u) => u.username === check.normalized && u.id !== current.id)
-      ) {
-        res.status(409).json({ error: 'That username is already taken.' });
+      res.json({ user: toPublicUser(req.authUser) });
+    }
+  );
+
+  app.post(
+    '/api/workspace',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      nextUsername = check.normalized;
-    }
+      const body = req.body as Record<string, unknown>;
+      const plan = body['plan'] === 'pro' ? 'pro' : 'starter';
+      const customWatermark =
+        typeof body['customWatermark'] === 'string'
+          ? body['customWatermark'].trim().slice(0, 48)
+          : req.authUser.customWatermark;
 
-    let nextFullName = current.fullName;
-    if (typeof body['fullName'] === 'string') {
-      const trimmed = body['fullName'].trim();
-      if (trimmed.length < 2 || trimmed.length > 100) {
-        res.status(400).json({ error: 'Full name must be 2–100 characters.' });
+      const store = await readStoreAsync();
+      const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Account not found.' });
         return;
       }
-      nextFullName = trimmed;
+
+      store.users[idx] = {
+        ...store.users[idx],
+        plan,
+        customWatermark,
+      };
+      await writeStoreAsync(store);
+      res.json({ user: toPublicUser(store.users[idx]) });
     }
+  );
 
-    const nextPlan =
-      body['plan'] === 'pro' || body['plan'] === 'starter'
-        ? body['plan']
-        : current.plan;
-    const nextWatermark =
-      typeof body['customWatermark'] === 'string'
-        ? body['customWatermark'].trim().slice(0, 48)
-        : current.customWatermark;
-
-    store.users[idx] = {
-      ...current,
-      username: nextUsername,
-      fullName: nextFullName,
-      plan: nextPlan,
-      customWatermark: nextWatermark,
-    };
-    writeStore(store);
-    res.json({ user: toPublicUser(store.users[idx]) });
-  });
-
-  app.post('/api/account/password', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const currentPassword =
-      typeof body['currentPassword'] === 'string' ? body['currentPassword'] : '';
-    const newPassword =
-      typeof body['newPassword'] === 'string' ? body['newPassword'] : '';
-    const confirmPassword =
-      typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
-
-    const store = readStore();
-    const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Account not found.' });
-      return;
-    }
-
-    const current = store.users[idx];
-    if (current.passwordHash) {
-      if (
-        !currentPassword ||
-        !verifyPassword(currentPassword, current.salt, current.passwordHash)
-      ) {
-        res.status(401).json({ error: 'Current password is incorrect.' });
+  app.patch(
+    '/api/account',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-    }
+      const body = req.body as Record<string, unknown>;
+      const store = await readStoreAsync();
+      const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
 
-    const strengthError = validatePasswordStrength(newPassword);
-    if (strengthError) {
-      res.status(400).json({ error: strengthError });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      res.status(400).json({ error: 'New passwords do not match.' });
-      return;
-    }
+      const current = store.users[idx];
+      let nextUsername = current.username;
+      if (typeof body['username'] === 'string') {
+        const check = validateUsername(body['username']);
+        if (!check.valid) {
+          res.status(400).json({ error: check.error });
+          return;
+        }
+        if (
+          check.normalized !== current.username &&
+          store.users.some((u) => u.username === check.normalized && u.id !== current.id)
+        ) {
+          res.status(409).json({ error: 'That username is already taken.' });
+          return;
+        }
+        nextUsername = check.normalized;
+      }
 
-    const { salt, hash } = hashPassword(newPassword);
-    store.users[idx] = {
-      ...current,
-      salt,
-      passwordHash: hash,
-    };
-    writeStore(store);
-    res.json({ ok: true, user: toPublicUser(store.users[idx]) });
-  });
+      let nextFullName = current.fullName;
+      if (typeof body['fullName'] === 'string') {
+        const trimmed = body['fullName'].trim();
+        if (trimmed.length < 2 || trimmed.length > 100) {
+          res.status(400).json({ error: 'Full name must be 2–100 characters.' });
+          return;
+        }
+        nextFullName = trimmed;
+      }
+
+      const nextPlan =
+        body['plan'] === 'pro' || body['plan'] === 'starter'
+          ? body['plan']
+          : current.plan;
+      const nextWatermark =
+        typeof body['customWatermark'] === 'string'
+          ? body['customWatermark'].trim().slice(0, 48)
+          : current.customWatermark;
+
+      store.users[idx] = {
+        ...current,
+        username: nextUsername,
+        fullName: nextFullName,
+        plan: nextPlan,
+        customWatermark: nextWatermark,
+      };
+      await writeStoreAsync(store);
+      res.json({ user: toPublicUser(store.users[idx]) });
+    }
+  );
+
+  app.post(
+    '/api/account/password',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = req.body as Record<string, unknown>;
+      const currentPassword =
+        typeof body['currentPassword'] === 'string' ? body['currentPassword'] : '';
+      const newPassword =
+        typeof body['newPassword'] === 'string' ? body['newPassword'] : '';
+      const confirmPassword =
+        typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
+
+      const store = await readStoreAsync();
+      const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+
+      const current = store.users[idx];
+      if (current.passwordHash) {
+        if (
+          !currentPassword ||
+          !verifyPassword(currentPassword, current.salt, current.passwordHash)
+        ) {
+          res.status(401).json({ error: 'Current password is incorrect.' });
+          return;
+        }
+      }
+
+      const strengthError = validatePasswordStrength(newPassword);
+      if (strengthError) {
+        res.status(400).json({ error: strengthError });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ error: 'New passwords do not match.' });
+        return;
+      }
+
+      const { salt, hash } = hashPassword(newPassword);
+      store.users[idx] = {
+        ...current,
+        salt,
+        passwordHash: hash,
+      };
+      await writeStoreAsync(store);
+      res.json({ ok: true, user: toPublicUser(store.users[idx]) });
+    }
+  );
 
   // --- Cloudflare R2 / Media Endpoints ---
   app.get('/api/storage/status', (_req: Request, res: Response) => {
@@ -1296,158 +1347,174 @@ export function createApiApp(): Express {
     res.json({ cards });
   });
 
-  app.get('/api/cards', requireAuth, async (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const store = await readStoreAsync();
-    const cards = store.cards
-      .filter((c) => c.ownerId === req.authUser?.id)
-      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-      .slice(0, 100);
-    res.json({ cards });
-  });
-
-  app.post('/api/cards', requireAuth, async (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const quote =
-      typeof body['quote'] === 'string' ? body['quote'].trim().slice(0, 260) : '';
-    const author =
-      typeof body['author'] === 'string' ? body['author'].trim().slice(0, 48) : '';
-    const theme =
-      typeof body['theme'] === 'string' && VALID_THEMES.has(body['theme'])
-        ? (body['theme'] as StoredCard['theme'])
-        : 'midnight-dark';
-    const font =
-      typeof body['font'] === 'string' && VALID_FONTS.has(body['font'])
-        ? (body['font'] as StoredCard['font'])
-        : 'sans';
-    const aspectRatio =
-      typeof body['aspectRatio'] === 'string' && VALID_RATIOS.has(body['aspectRatio'])
-        ? (body['aspectRatio'] as StoredCard['aspectRatio'])
-        : '1:1';
-    const showWatermark = Boolean(body['showWatermark']);
-    const archived = Boolean(body['archived']);
-    const visibility = body['visibility'] === 'public' ? 'public' : 'private';
-    const imageKey =
-      typeof body['imageKey'] === 'string' &&
-      isOwnedImageKey(body['imageKey'], req.authUser.id)
-        ? body['imageKey'].slice(0, 200)
-        : '';
-    const rawUrl =
-      typeof body['imageUrl'] === 'string' ? body['imageUrl'].trim().slice(0, 512) : '';
-    const imageUrl = isSafeImageUrl(rawUrl) ? rawUrl : '';
-
-    if (!quote) {
-      res.status(400).json({ error: 'Card text cannot be empty.' });
-      return;
-    }
-
-    const now = Date.now();
-    const newCard: StoredCard = {
-      id: `crd_${crypto.randomBytes(10).toString('hex')}`,
-      ownerId: req.authUser.id,
-      quote,
-      author,
-      theme,
-      font,
-      aspectRatio,
-      showWatermark,
-      archived,
-      visibility,
-      imageKey,
-      imageUrl,
-      createdAtMs: now,
-      updatedAtMs: now,
-    };
-
-    const store = await readStoreAsync();
-    store.cards.unshift(newCard);
-    await writeStoreAsync(store);
-    res.status(201).json({ card: newCard });
-  });
-
-  app.patch('/api/cards/:id', requireAuth, (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const cardId = String(req.params['id'] || '');
-    const body = req.body as Record<string, unknown>;
-    const store = readStore();
-    const idx = store.cards.findIndex(
-      (c) => c.id === cardId && c.ownerId === req.authUser?.id
-    );
-    if (idx === -1) {
-      res.status(404).json({ error: 'Card not found.' });
-      return;
-    }
-
-    const current = store.cards[idx];
-    const nextArchived =
-      typeof body['archived'] === 'boolean' ? body['archived'] : current.archived;
-    const nextVisibility =
-      body['visibility'] === 'public' || body['visibility'] === 'private'
-        ? body['visibility']
-        : current.visibility;
-    const nextImageKey =
-      typeof body['imageKey'] === 'string' &&
-      (body['imageKey'] === '' ||
-        isOwnedImageKey(body['imageKey'], req.authUser.id))
-        ? body['imageKey'].slice(0, 200)
-        : current.imageKey;
-    const nextImageUrl =
-      typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
-        ? body['imageUrl'].trim().slice(0, 512)
-        : current.imageUrl;
-
-    store.cards[idx] = {
-      ...current,
-      archived: nextArchived,
-      visibility: nextVisibility,
-      imageKey: nextImageKey,
-      imageUrl: nextImageUrl,
-      updatedAtMs: Date.now(),
-    };
-    writeStore(store);
-    res.json({ card: store.cards[idx] });
-  });
-
-  app.delete('/api/cards/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
-    if (!req.authUser) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-    const cardId = String(req.params['id'] || '');
-    const store = readStore();
-    const target = store.cards.find(
-      (c) => c.id === cardId && c.ownerId === req.authUser?.id
-    );
-    if (!target) {
-      res.status(404).json({ error: 'Card not found.' });
-      return;
-    }
-
-    store.cards = store.cards.filter(
-      (c) => !(c.id === cardId && c.ownerId === req.authUser?.id)
-    );
-    writeStore(store);
-
-    if (target.imageKey) {
-      try {
-        await deleteCardPng(target.imageKey);
-      } catch {
-        console.warn('Card media cleanup failed after card deletion.');
+  app.get(
+    '/api/cards',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
       }
+      const store = await readStoreAsync();
+      const cards = store.cards
+        .filter((c) => c.ownerId === req.authUser?.id)
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+        .slice(0, 100);
+      res.json({ cards });
     }
+  );
 
-    res.json({ deleted: true });
-  });
+  app.post(
+    '/api/cards',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = req.body as Record<string, unknown>;
+      const quote =
+        typeof body['quote'] === 'string' ? body['quote'].trim().slice(0, 260) : '';
+      const author =
+        typeof body['author'] === 'string' ? body['author'].trim().slice(0, 48) : '';
+      const theme =
+        typeof body['theme'] === 'string' && VALID_THEMES.has(body['theme'])
+          ? (body['theme'] as StoredCard['theme'])
+          : 'midnight-dark';
+      const font =
+        typeof body['font'] === 'string' && VALID_FONTS.has(body['font'])
+          ? (body['font'] as StoredCard['font'])
+          : 'sans';
+      const aspectRatio =
+        typeof body['aspectRatio'] === 'string' && VALID_RATIOS.has(body['aspectRatio'])
+          ? (body['aspectRatio'] as StoredCard['aspectRatio'])
+          : '1:1';
+      const showWatermark = Boolean(body['showWatermark']);
+      const archived = Boolean(body['archived']);
+      const visibility = body['visibility'] === 'public' ? 'public' : 'private';
+      const imageKey =
+        typeof body['imageKey'] === 'string' &&
+        isOwnedImageKey(body['imageKey'], req.authUser.id)
+          ? body['imageKey'].slice(0, 200)
+          : '';
+      const rawUrl =
+        typeof body['imageUrl'] === 'string' ? body['imageUrl'].trim().slice(0, 512) : '';
+      const imageUrl = isSafeImageUrl(rawUrl) ? rawUrl : '';
+
+      if (!quote) {
+        res.status(400).json({ error: 'Card text cannot be empty.' });
+        return;
+      }
+
+      const now = Date.now();
+      const newCard: StoredCard = {
+        id: `crd_${crypto.randomBytes(10).toString('hex')}`,
+        ownerId: req.authUser.id,
+        quote,
+        author,
+        theme,
+        font,
+        aspectRatio,
+        showWatermark,
+        archived,
+        visibility,
+        imageKey,
+        imageUrl,
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+
+      const store = await readStoreAsync();
+      store.cards.unshift(newCard);
+      await writeStoreAsync(store);
+      res.status(201).json({ card: newCard });
+    }
+  );
+
+  app.patch(
+    '/api/cards/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const body = req.body as Record<string, unknown>;
+      const store = await readStoreAsync();
+      const idx = store.cards.findIndex(
+        (c) => c.id === cardId && c.ownerId === req.authUser?.id
+      );
+      if (idx === -1) {
+        res.status(404).json({ error: 'Card not found.' });
+        return;
+      }
+
+      const current = store.cards[idx];
+      const nextArchived =
+        typeof body['archived'] === 'boolean' ? body['archived'] : current.archived;
+      const nextVisibility =
+        body['visibility'] === 'public' || body['visibility'] === 'private'
+          ? body['visibility']
+          : current.visibility;
+      const nextImageKey =
+        typeof body['imageKey'] === 'string' &&
+        (body['imageKey'] === '' ||
+          isOwnedImageKey(body['imageKey'], req.authUser.id))
+          ? body['imageKey'].slice(0, 200)
+          : current.imageKey;
+      const nextImageUrl =
+        typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
+          ? body['imageUrl'].trim().slice(0, 512)
+          : current.imageUrl;
+
+      store.cards[idx] = {
+        ...current,
+        archived: nextArchived,
+        visibility: nextVisibility,
+        imageKey: nextImageKey,
+        imageUrl: nextImageUrl,
+        updatedAtMs: Date.now(),
+      };
+      await writeStoreAsync(store);
+      res.json({ card: store.cards[idx] });
+    }
+  );
+
+  app.delete(
+    '/api/cards/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const target = store.cards.find(
+        (c) => c.id === cardId && c.ownerId === req.authUser?.id
+      );
+      if (!target) {
+        res.status(404).json({ error: 'Card not found.' });
+        return;
+      }
+
+      store.cards = store.cards.filter(
+        (c) => !(c.id === cardId && c.ownerId === req.authUser?.id)
+      );
+      await writeStoreAsync(store);
+
+      if (target.imageKey) {
+        try {
+          await deleteCardPng(target.imageKey);
+        } catch {
+          console.warn('Card media cleanup failed after card deletion.');
+        }
+      }
+
+      res.json({ deleted: true });
+    }
+  );
 
   return app;
 }

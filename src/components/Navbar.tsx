@@ -202,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Studio Sections */}
           <div>
             <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              Explore
+              Sections
             </div>
             <nav className="space-y-1">
               <button
