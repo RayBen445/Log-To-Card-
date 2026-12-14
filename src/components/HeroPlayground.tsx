@@ -113,7 +113,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   };
 
   const fontPreviewClass = (fontId: CardFontId) =>
-    fontId === 'serif' ? 'font-serif' : fontId === 'mono' ? 'font-mono' : 'font-sans';
+    fontId === 'serif' || fontId === 'book'
+      ? 'font-serif'
+      : fontId === 'mono'
+        ? 'font-mono'
+        : 'font-sans';
 
   return (
     <section
@@ -360,7 +364,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                     Surface Theme
                   </span>
-                  <span className="text-[11px] text-zinc-400">4 presets</span>
+                  <span className="text-[11px] text-zinc-400">8 presets</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
@@ -455,6 +459,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                         >
                           <span
                             className={`text-base font-semibold leading-none ${fontPreviewClass(font.id)}`}
+                            style={font.id === 'condensed' || font.id === 'book' ? { fontFamily: font.cssFamily } : undefined}
                           >
                             Aa
                           </span>

@@ -67,8 +67,12 @@ function sanitizeCardState(card: CardState): CardState {
     'warm-paper',
     'glass-gradient',
     'bold-monochrome',
+    'ocean-dusk',
+    'citrus-pop',
+    'blueprint',
+    'rose-clay',
   ];
-  const validFonts: CardFontId[] = ['sans', 'serif', 'mono'];
+  const validFonts: CardFontId[] = ['sans', 'serif', 'mono', 'book', 'condensed'];
   const validRatios: CardAspectRatio[] = ['1:1', '16:9'];
 
   const trimmedQuote = card.quote.trim().slice(0, 260);

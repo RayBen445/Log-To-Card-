@@ -1,5 +1,5 @@
 import React from 'react';
-import { CARD_THEMES, CardState } from '../types/card';
+import { CARD_FONTS, CARD_THEMES, CardState } from '../types/card';
 
 interface CardPreviewProps {
   card: CardState;
@@ -47,14 +47,24 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   }
 
   const fontFamilyClass =
-    card.font === 'serif'
+    card.font === 'serif' || card.font === 'book'
       ? 'font-serif'
       : card.font === 'mono'
         ? 'font-mono'
         : 'font-sans';
+  const fontFamily = CARD_FONTS.find((font) => font.id === card.font)?.cssFamily;
 
-  const isLight = card.theme === 'warm-paper' || card.theme === 'bold-monochrome';
+  const isLight =
+    card.theme === 'warm-paper' ||
+    card.theme === 'bold-monochrome' ||
+    card.theme === 'citrus-pop' ||
+    card.theme === 'rose-clay';
   const isGlass = card.theme === 'glass-gradient';
+  const isAnimatedGradient =
+    card.theme === 'glass-gradient' ||
+    card.theme === 'ocean-dusk' ||
+    card.theme === 'citrus-pop' ||
+    card.theme === 'rose-clay';
   const isBoldMono = card.theme === 'bold-monochrome';
   const watermarkLabel = customWatermark?.trim() || 'LogToCard · Kontyra';
 
@@ -66,7 +76,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
           isWide ? 'aspect-[16/9] max-w-[580px]' : 'aspect-square max-w-[440px]'
         } ${
           isBoldMono ? 'rounded-none border-2 border-zinc-950' : 'rounded-xl sm:rounded-2xl border'
-        } ${theme.previewBgClass} ${theme.previewBorderClass} shadow-[0_18px_45px_-12px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.75)]`}
+        } ${theme.previewBgClass} ${theme.previewBorderClass} ${isAnimatedGradient ? 'card-gradient-motion' : ''} shadow-[0_18px_45px_-12px_rgba(0,0,0,0.22)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.75)]`}
       >
         {card.theme === 'midnight-dark' && (
           <div
@@ -137,6 +147,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               <div className="my-auto py-2 min-w-0">
                 <p
                   className={`${fontFamilyClass} ${fontSizeClass} ${theme.quoteTextClass} font-semibold leading-[1.3] tracking-tight break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                  style={card.font === 'condensed' || card.font === 'book' ? { fontFamily } : undefined}
                 >
                   {rawQuote}
                 </p>
@@ -169,6 +180,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               <div className="my-auto py-3 min-w-0">
                 <p
                   className={`${fontFamilyClass} ${fontSizeClass} ${theme.quoteTextClass} font-semibold leading-[1.3] tracking-tight break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                  style={card.font === 'condensed' || card.font === 'book' ? { fontFamily } : undefined}
                 >
                   {rawQuote}
                 </p>

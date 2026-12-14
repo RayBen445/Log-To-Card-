@@ -6,6 +6,10 @@ function getCanvasFontFamily(font: CardFontId): string {
       return '"Playfair Display", Georgia, serif';
     case 'mono':
       return '"JetBrains Mono", monospace';
+    case 'book':
+      return 'Georgia, "Times New Roman", serif';
+    case 'condensed':
+      return '"Arial Narrow", Arial, sans-serif';
     case 'sans':
     default:
       return '"Plus Jakarta Sans", system-ui, sans-serif';
@@ -186,6 +190,60 @@ export async function renderCardToDataUrl(
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
+  } else if (card.theme === 'ocean-dusk') {
+    const gradient = ctx.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, '#164E63');
+    gradient.addColorStop(0.52, '#0F3B4B');
+    gradient.addColorStop(1, '#082F49');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(207, 250, 254, 0.24)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'citrus-pop') {
+    const gradient = ctx.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, '#FDE68A');
+    gradient.addColorStop(0.55, '#E8D987');
+    gradient.addColorStop(1, '#A3C76A');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(38, 53, 28, 0.2)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'blueprint') {
+    ctx.fillStyle = '#183B68';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.12)';
+    ctx.lineWidth = 1;
+    for (let x = 48; x < width; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+    for (let y = 48; y < height; y += 48) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'rose-clay') {
+    const gradient = ctx.createLinearGradient(0, 0, width, height);
+    gradient.addColorStop(0, '#F6D8CE');
+    gradient.addColorStop(0.55, '#EAC2B0');
+    gradient.addColorStop(1, '#D99A89');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(81, 51, 45, 0.2)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
   } else {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
@@ -195,31 +253,63 @@ export async function renderCardToDataUrl(
     ctx.strokeRect(36, 36, width - 72, height - 72);
   }
 
-  const isLight = card.theme === 'warm-paper' || card.theme === 'bold-monochrome';
+  const isLight =
+    card.theme === 'warm-paper' ||
+    card.theme === 'bold-monochrome' ||
+    card.theme === 'citrus-pop' ||
+    card.theme === 'rose-clay';
   const primaryText =
     card.theme === 'warm-paper'
       ? '#181613'
       : card.theme === 'bold-monochrome'
         ? '#09090B'
-        : '#FAFAFA';
+        : card.theme === 'citrus-pop'
+          ? '#1E2712'
+          : card.theme === 'rose-clay'
+            ? '#34201E'
+            : '#FAFAFA';
   const secondaryText =
     card.theme === 'warm-paper'
       ? '#6A6358'
       : card.theme === 'bold-monochrome'
         ? '#52525B'
-        : '#A1A1AA';
+        : card.theme === 'citrus-pop'
+          ? '#465337'
+          : card.theme === 'rose-clay'
+            ? '#65443D'
+            : card.theme === 'ocean-dusk'
+              ? '#CFFAFE'
+              : card.theme === 'blueprint'
+                ? '#E0F2FE'
+                : '#A1A1AA';
   const dividerColor =
     card.theme === 'warm-paper'
       ? 'rgba(24, 22, 19, 0.14)'
       : card.theme === 'bold-monochrome'
         ? 'rgba(9, 9, 11, 0.18)'
-        : 'rgba(255, 255, 255, 0.14)';
+        : card.theme === 'citrus-pop'
+          ? 'rgba(38, 53, 28, 0.2)'
+          : card.theme === 'rose-clay'
+            ? 'rgba(81, 51, 45, 0.2)'
+            : card.theme === 'ocean-dusk'
+              ? 'rgba(207, 250, 254, 0.24)'
+              : card.theme === 'blueprint'
+                ? 'rgba(224, 242, 254, 0.28)'
+                : 'rgba(255, 255, 255, 0.14)';
   const accentColor =
     card.theme === 'warm-paper'
       ? '#3F3A34'
       : card.theme === 'bold-monochrome'
         ? '#09090B'
-        : '#FAFAFA';
+        : card.theme === 'ocean-dusk'
+          ? '#67E8F9'
+          : card.theme === 'citrus-pop'
+            ? '#506B2A'
+            : card.theme === 'blueprint'
+              ? '#7DD3FC'
+              : card.theme === 'rose-clay'
+                ? '#8D5145'
+                : '#FAFAFA';
 
   ctx.save();
   ctx.font = `600 26px "JetBrains Mono", monospace`;
