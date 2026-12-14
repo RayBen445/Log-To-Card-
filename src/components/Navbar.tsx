@@ -96,7 +96,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Desktop Static Left Sidebar */}
       <aside
         aria-label="Primary sidebar navigation"
-        className="hidden md:flex md:w-64 lg:w-68 shrink-0 flex-col justify-between md:sticky md:top-0 md:h-screen border-r border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#09090B] transition-colors duration-200"
+        className="hidden md:flex md:w-64 lg:w-68 shrink-0 flex-col justify-between md:static border-r border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#09090B] transition-colors duration-200"
       >
         <div className="flex flex-col min-h-0 overflow-y-auto p-5 space-y-6">
           {/* Brand + Theme Switch */}
