@@ -452,27 +452,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
         </div>
 
-        {/* Cloudflare R2 Object Storage Status */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-              <HardDrive className="h-4 w-4 text-zinc-500" />
-              Cloudflare R2 Image Storage
-            </div>
-            <span className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200">
-              {storageStatus.r2Configured ? 'R2 Bucket Active' : 'Local Cache Fallback'}
-            </span>
-          </div>
-          <p className="mt-2 font-mono text-[11px] text-zinc-500">
-            Bucket: {storageStatus.bucketName} · Folder: /{storageStatus.folderPrefix}/
-          </p>
-          <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-            {storageStatus.r2Configured
-              ? `Exported PNG snapshots are uploaded directly into the /${storageStatus.folderPrefix}/ folder inside ${storageStatus.bucketName} and saved under your account.`
-              : `PNG snapshots currently store to local cache under /${storageStatus.folderPrefix}/. Add R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY (or R2_API_TOKEN) in Settings > Secrets to upload directly to Cloudflare R2 (${storageStatus.bucketName}/${storageStatus.folderPrefix}/).`}
-          </p>
-        </div>
-
         {error && (
           <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
             {error}
