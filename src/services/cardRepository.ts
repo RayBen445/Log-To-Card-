@@ -110,7 +110,7 @@ export async function ensureUserWorkspace(user: User): Promise<UserWorkspaceReco
       };
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, workspacePath);
+    console.warn('Firestore workspace sync skipped:', error);
   }
 
   try {
