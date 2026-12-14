@@ -10,6 +10,10 @@
   },
   "rewrites": [
     {
+      "source": "/__/auth/(.*)",
+      "destination": "https://gen-lang-client-0424683811.firebaseapp.com/__/auth/$1"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index?__vpath=/api/$1"
     },
