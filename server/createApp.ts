@@ -910,6 +910,66 @@ export function createApiApp(): Express {
     }
   });
 
+  app.post('/api/auth/oauth-profile', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const email = typeof body['email'] === 'string' ? body['email'].trim().toLowerCase() : '';
+      const fullName = typeof body['fullName'] === 'string' ? body['fullName'].trim().slice(0, 100) : 'User';
+      const rawUsername = typeof body['username'] === 'string' ? body['username'] : '';
+
+      if (!email || !EMAIL_RE.test(email)) {
+        res.status(400).json({ error: 'Valid email is required.' });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      let user = store.users.find((u) => u.email === email);
+
+      if (user) {
+        const token = signToken(user);
+        res.json({ needsUsername: false, token, user: toPublicUser(user) });
+        return;
+      }
+
+      if (!rawUsername) {
+        res.json({ needsUsername: true });
+        return;
+      }
+
+      const usernameCheck = validateUsername(rawUsername);
+      if (!usernameCheck.valid) {
+        res.status(400).json({ error: usernameCheck.error });
+        return;
+      }
+
+      if (store.users.some((u) => u.username === usernameCheck.normalized)) {
+        res.status(409).json({ error: 'That username is already taken.' });
+        return;
+      }
+
+      user = {
+        id: `usr_${crypto.randomBytes(12).toString('hex')}`,
+        username: usernameCheck.normalized,
+        fullName: fullName || usernameCheck.normalized,
+        email,
+        provider: 'google',
+        plan: 'starter',
+        customWatermark: '',
+        salt: '',
+        passwordHash: '',
+        createdAt: Date.now(),
+      };
+      store.users.push(user);
+      await writeStoreAsync(store);
+
+      const token = signToken(user);
+      res.json({ needsUsername: false, token, user: toPublicUser(user) });
+    } catch (err) {
+      console.error('OAuth profile sync error:', err);
+      res.status(500).json({ error: 'Unable to sync profile.' });
+    }
+  });
+
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
     if (!req.authUser) {
       res.status(401).json({ error: 'Unauthorized' });
