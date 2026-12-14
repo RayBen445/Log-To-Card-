@@ -1439,7 +1439,11 @@ export function createApiApp(): Express {
     writeStore(store);
 
     if (target.imageKey) {
-      await deleteCardPng(target.imageKey);
+      try {
+        await deleteCardPng(target.imageKey);
+      } catch {
+        console.warn('Card media cleanup failed after card deletion.');
+      }
     }
 
     res.json({ deleted: true });

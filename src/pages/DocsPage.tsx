@@ -273,6 +273,15 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               </div>
               <div className="space-y-6 border-t border-zinc-200 pt-6 dark:border-[#27272A]">
                 <div>
+                  <div className="text-xs font-mono text-zinc-500">Latest update</div>
+                  <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    Mobile Navigation &amp; More Reliable Card Deletion
+                  </h2>
+                  <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
+                    Added Explore to the four-button mobile navigation and made the full destination list available from the mobile menu. Card deletion now succeeds even when cleanup of its stored PNG encounters an error.
+                  </p>
+                </div>
+                <div>
                   <div className="text-xs font-mono text-zinc-500">v2.5 · December 2026</div>
                   <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                     Dedicated Pages, Kontyra SSO, Archiving &amp; Cloudflare R2 Storage
