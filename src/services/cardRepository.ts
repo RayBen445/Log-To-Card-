@@ -368,7 +368,29 @@ export async function apiSignIn(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  return parseApiResponse<{ token: string; user: ServerUser }>(res);
+  const data = await parseApiResponse<{
+    token?: string;
+    user?: ServerUser;
+    needsPasswordSetup?: boolean;
+    username?: string;
+  }>(res);
+
+  if (data.needsPasswordSetup) {
+    const newPassword = window.prompt(
+      `Account @${data.username || payload.identifier} was created with Google or Kontyra ID and doesn't have a password yet. Enter a new password (min 8 characters) to link it and sign in:`
+    );
+    if (!newPassword) {
+      throw new Error('Password setup cancelled.');
+    }
+    const setRes = await fetch('/api/auth/set-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: payload.identifier, password: newPassword }),
+    });
+    return parseApiResponse<{ token: string; user: ServerUser }>(setRes);
+  }
+
+  return data as { token: string; user: ServerUser };
 }
 
 export async function apiSyncOAuthProfile(payload: {
