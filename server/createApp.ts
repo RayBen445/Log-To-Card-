@@ -1218,12 +1218,12 @@ export function createApiApp(): Express {
   );
 
   // --- Cards API ---
-  app.get('/api/cards', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.get('/api/cards', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const store = readStore();
+    const store = await readStoreAsync();
     const cards = store.cards
       .filter((c) => c.ownerId === req.authUser?.id)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
@@ -1231,7 +1231,7 @@ export function createApiApp(): Express {
     res.json({ cards });
   });
 
-  app.post('/api/cards', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.post('/api/cards', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
