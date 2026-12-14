@@ -23,6 +23,8 @@ import {
   readCardPng,
   sanitizeSegment,
   uploadCardPng,
+  readR2Json,
+  writeR2Json,
 } from './r2Storage.ts';
 
 const DATA_DIR = process.env['VERCEL']
@@ -245,6 +247,25 @@ function writeStore(data: StoreData): void {
     fs.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.warn('Could not write local store:', err);
+  }
+}
+
+const R2_STORE_KEY = 'store/users-store.json';
+
+async function readStoreAsync(): Promise<StoreData> {
+  if (isR2Configured()) {
+    const remote = await readR2Json<StoreData>(R2_STORE_KEY);
+    if (remote && Array.isArray(remote.users) && Array.isArray(remote.cards)) {
+      return remote;
+    }
+  }
+  return readStore();
+}
+
+async function writeStoreAsync(data: StoreData): Promise<void> {
+  writeStore(data);
+  if (isR2Configured()) {
+    await writeR2Json(R2_STORE_KEY, data);
   }
 }
 
@@ -738,7 +759,7 @@ export function createApiApp(): Express {
   });
 
   // --- Live Username Availability & Format Verification ---
-  app.get('/api/auth/check-username', (req: Request, res: Response) => {
+  app.get('/api/auth/check-username', async (req: Request, res: Response) => {
     const raw = typeof req.query['username'] === 'string' ? req.query['username'] : '';
     const check = validateUsername(raw);
     if (!check.valid) {
@@ -784,7 +805,7 @@ export function createApiApp(): Express {
   });
 
   // --- Sign Up: username, fullName, email, password, confirmPassword ---
-  app.post('/api/auth/signup', (req: Request, res: Response) => {
+  app.post('/api/auth/signup', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const usernameCheck = validateUsername(
       typeof body['username'] === 'string' ? body['username'] : ''
@@ -819,7 +840,7 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = readStore();
+    const store = await readStoreAsync();
     if (store.users.some((u) => u.username === rawUsername)) {
       res.status(409).json({ error: 'That username is already taken.' });
       return;
@@ -844,14 +865,14 @@ export function createApiApp(): Express {
     };
 
     store.users.push(newUser);
-    writeStore(store);
+    await writeStoreAsync(store);
 
     const token = signToken(newUser);
     res.status(201).json({ token, user: toPublicUser(newUser) });
   });
 
   // --- Sign In: username + password OR email + password ---
-  app.post('/api/auth/signin', (req: Request, res: Response) => {
+  app.post('/api/auth/signin', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown>;
     const mode = body['mode'] === 'email' ? 'email' : 'username';
     const rawIdentifier =
@@ -865,7 +886,7 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = readStore();
+    const store = await readStoreAsync();
     const cleanUsername = rawIdentifier.replace(/^@/, '');
     const user =
       mode === 'username'
