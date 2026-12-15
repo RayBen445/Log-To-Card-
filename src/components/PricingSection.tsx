@@ -19,7 +19,7 @@ const PRO_FEATURES = [
   'Everything in Free Starter',
   '4 Pro Studio themes, luxury fonts & custom font uploads (.woff2/.ttf)',
   'Custom Brand Kit, accent colors & header watermark',
-  '2× Retina & 3× Print high-resolution PNG exports',
+  '2× Retina & 4× ultra-high-resolution PNG exports',
   'Advanced positioning, layering & 500 saved cards + Analytics',
 ];
 

@@ -626,7 +626,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 Workspace Plan &amp; Storage
               </h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Free Starter stays genuinely capable; upgrade to Pro for expanded storage, custom fonts, 3× PNGs, and brand kits.
+                Free Starter stays genuinely capable; upgrade to Pro for expanded storage, custom fonts, up to 4× PNG exports, and brand kits.
               </p>
             </div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300 shrink-0">
@@ -659,7 +659,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   id: 'pro' as PlanTier,
                   title: 'Pro',
                   price: '$8 / mo',
-                  desc: '16 themes + 9 fonts + custom uploads, Brand Kits + logo badge, custom header marks, 3× print PNGs, 500 saved cards.',
+                  desc: '16 themes + 9 fonts + custom uploads, Brand Kits + logo badge, custom header marks, up to 4× ultra-high-resolution PNGs, 500 saved cards.',
                 },
               ]
             ).map((tier) => {

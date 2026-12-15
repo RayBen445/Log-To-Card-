@@ -190,7 +190,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   <li>Enter or paste any quote, engineering note, or highlight into the generator canvas.</li>
                   <li>Optionally attach an author handle or source link in the attribution field.</li>
                   <li>Pick a Core, Festive Season, or Pro Studio theme, choose a font pairing (or upload a custom font on Pro), and adjust alignment or layering.</li>
-                  <li>Click <strong className="text-zinc-950 dark:text-white">Export PNG</strong> (1× Free, 2×/3× Pro) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save to Account</strong> to store it to your Dashboard and Cloudflare R2.</li>
+                  <li>Click <strong className="text-zinc-950 dark:text-white">Export PNG</strong> (1× Free, up to 4× Pro) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save to Account</strong> to store it to your Dashboard and Cloudflare R2.</li>
                 </ol>
               </div>
 
@@ -242,10 +242,10 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 </h2>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
                   <li>Format: Uncompressed lossless PNG (sRGB) + Multi-Card Bulk ZIP</li>
-                  <li>Square 1:1 Dimensions: 1200 × 1200 px (up to 3600 × 3600 px at 3×)</li>
-                  <li>Wide 16:9 Dimensions: 1600 × 900 px (up to 4800 × 2700 px at 3×)</li>
-                  <li>Portrait 4:5 Dimensions: 1200 × 1500 px (up to 3600 × 4500 px at 3×)</li>
-                  <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 3240 × 5760 px at 3×)</li>
+                  <li>Square 1:1 Dimensions: 1200 × 1200 px (up to 4800 × 4800 px at 4×)</li>
+                  <li>Wide 16:9 Dimensions: 1600 × 900 px (up to 6400 × 3600 px at 4×)</li>
+                  <li>Portrait 4:5 Dimensions: 1200 × 1500 px (up to 4800 × 6000 px at 4×)</li>
+                  <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 4320 × 7680 px at 4×)</li>
                   <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
                   <li>Storage Allowance: 25 saved cards (Free Starter) / 500 cards (Pro)</li>

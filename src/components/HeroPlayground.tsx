@@ -147,7 +147,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [justCarded, setJustCarded] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
-  const [exportScale, setExportScale] = useState<1 | 2 | 3>(1);
+  const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4>(1);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | null>(null);
@@ -201,6 +201,17 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   };
 
   const handleExportPng = async () => {
+    const outputWidth = basePx.width * activeScale;
+    const outputHeight = basePx.height * activeScale;
+    if (
+      outputWidth > 8192 ||
+      outputHeight > 8192 ||
+      outputWidth * outputHeight > 40_000_000
+    ) {
+      setActionError('Reduce the card dimensions to export at this resolution.');
+      return;
+    }
+
     setIsExporting(true);
     setActionError(null);
     try {
@@ -730,14 +741,27 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     aria-label="Export resolution"
                     className="inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
                   >
-                    {([1, 2, 3] as const).map((scaleOpt) => {
+                    {([1, 2, 3, 4] as const).map((scaleOpt) => {
                       const active = activeScale === scaleOpt;
                       const locked = scaleOpt > 1 && !isPro;
+                      const outputWidth = basePx.width * scaleOpt;
+                      const outputHeight = basePx.height * scaleOpt;
+                      const exceedsCanvasLimit =
+                        outputWidth > 8192 ||
+                        outputHeight > 8192 ||
+                        outputWidth * outputHeight > 40_000_000;
                       return (
                         <button
                           key={scaleOpt}
                           type="button"
+                          disabled={exceedsCanvasLimit}
+                          title={
+                            exceedsCanvasLimit
+                              ? 'This resolution is too large for a reliable browser export. Reduce the card dimensions.'
+                              : undefined
+                          }
                           onClick={() => {
+                            if (exceedsCanvasLimit) return;
                             if (locked) {
                               setProPrompt(`${scaleOpt}× high-resolution PNG export requires Pro.`);
                               return;
@@ -745,7 +769,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                             setProPrompt(null);
                             setExportScale(scaleOpt);
                           }}
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 ${
                             active
                               ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
                               : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
