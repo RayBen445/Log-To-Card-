@@ -14,28 +14,78 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { CardAspectRatio, CardFontId, CardState, CardThemeId, CardVisibility } from '../types/card';
+import {
+  BrandKitConfig,
+  CardAspectRatio,
+  CardFontId,
+  CardLayoutConfig,
+  CardState,
+  CardThemeId,
+  CardVersionSnapshot,
+  CardVisibility,
+  CommunityTemplate,
+  DEFAULT_BRAND_KIT,
+  FeedbackCategory,
+  FeedbackItem,
+  FeedbackStatus,
+  FolderRecord,
+  OwnerMessage,
+  resolveCardLayout,
+  TeamMemberRole,
+  TeamWorkspace,
+} from '../types/card';
 
 export interface SavedCardRecord extends CardState {
   id: string;
   ownerId: string;
+  ownerUsername?: string;
   archived: boolean;
   visibility: CardVisibility;
   imageKey: string;
   imageUrl: string;
+  versions?: CardVersionSnapshot[];
+  likedBy?: string[];
+  bookmarkedBy?: string[];
+  remixCount?: number;
+  exportCount?: number;
+  viewCount?: number;
+  lastExportedAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
 }
 
 export interface ServerCard extends CardState {
   id: string;
+  ownerId?: string;
+  ownerUsername?: string;
   visibility: CardVisibility;
+  likedBy?: string[];
+  bookmarkedBy?: string[];
+  remixCount?: number;
+  exportCount?: number;
+  viewCount?: number;
+  lastExportedAtMs?: number;
+}
+
+export interface CreatorProfileData {
+  creator: {
+    username: string;
+    fullName: string;
+    bio: string;
+    joinedAt: number;
+    publicCount: number;
+    totalLikes: number;
+    totalViews: number;
+    totalRemixes: number;
+  };
+  cards: ServerCard[];
 }
 
 export interface UserWorkspaceRecord {
   ownerId: string;
   plan: 'starter' | 'pro';
   customWatermark: string;
+  brandKit?: BrandKitConfig;
 }
 
 export interface ServerUser {
@@ -43,10 +93,14 @@ export interface ServerUser {
   username: string;
   fullName: string;
   email: string;
+  bio?: string;
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   plan: 'starter' | 'pro';
   customWatermark: string;
+  brandKit?: BrandKitConfig;
+  storageLimit?: number;
+  isOwner?: boolean;
   createdAt?: number;
 }
 
@@ -71,19 +125,50 @@ function sanitizeCardState(card: CardState): CardState {
     'citrus-pop',
     'blueprint',
     'rose-clay',
+    'festive-snowfall',
+    'festive-pine',
+    'festive-crimson',
+    'festive-champagne',
+    'pro-obsidian-brass',
+    'pro-nordic-frost',
+    'pro-emerald-atelier',
+    'pro-copper-slate',
   ];
-  const validFonts: CardFontId[] = ['sans', 'serif', 'mono', 'book', 'condensed'];
-  const validRatios: CardAspectRatio[] = ['1:1', '16:9'];
+  const validFonts: CardFontId[] = [
+    'sans',
+    'serif',
+    'mono',
+    'book',
+    'condensed',
+    'fraunces',
+    'cormorant',
+    'bricolage',
+    'ibm-mono',
+  ];
+  const validRatios: CardAspectRatio[] = ['1:1', '16:9', '4:5', '9:16', 'custom'];
 
   const trimmedQuote = card.quote.trim().slice(0, 260);
+  const aspectRatio = validRatios.includes(card.aspectRatio) ? card.aspectRatio : '1:1';
   return {
     quote: trimmedQuote || 'Running a milestone beats jogging a few steps',
     author: card.author.trim().slice(0, 48),
     theme: validThemes.includes(card.theme) ? card.theme : 'midnight-dark',
     font: validFonts.includes(card.font) ? card.font : 'sans',
-    aspectRatio: validRatios.includes(card.aspectRatio) ? card.aspectRatio : '1:1',
-    showWatermark: Boolean(card.showWatermark),
+    customFontFamily:
+      typeof card.customFontFamily === 'string'
+        ? card.customFontFamily.trim().slice(0, 80)
+        : '',
+    aspectRatio,
+    customDimensions: aspectRatio === 'custom' ? card.customDimensions : undefined,
+    mode: card.mode || 'quote',
+    modeMeta: card.modeMeta,
+    imageMedia: card.imageMedia,
+    folderId: card.folderId,
+    teamId: card.teamId,
+    remixedFrom: card.remixedFrom,
+    showWatermark: true,
     visibility: card.visibility === 'public' ? 'public' : 'private',
+    layout: resolveCardLayout(card.layout),
   };
 }
 
@@ -91,13 +176,11 @@ function sanitizeCardState(card: CardState): CardState {
 
 export async function ensureUserWorkspace(user: User): Promise<UserWorkspaceRecord> {
   const uid = sanitizeId(user.uid);
-  const workspacePath = `users/${uid}`;
-  const privatePath = `users/${uid}/private/info`;
-
   let workspace: UserWorkspaceRecord = {
     ownerId: uid,
     plan: 'starter',
     customWatermark: '',
+    brandKit: DEFAULT_BRAND_KIT,
   };
 
   try {
@@ -118,6 +201,7 @@ export async function ensureUserWorkspace(user: User): Promise<UserWorkspaceReco
         ownerId: uid,
         plan: data.plan === 'pro' ? 'pro' : 'starter',
         customWatermark: typeof data.customWatermark === 'string' ? data.customWatermark : '',
+        brandKit: DEFAULT_BRAND_KIT,
       };
     }
   } catch (error) {
@@ -318,12 +402,22 @@ export function subscribeSavedCards(
           author: typeof data.author === 'string' ? data.author : '',
           theme: data.theme as CardThemeId,
           font: data.font as CardFontId,
+          customFontFamily:
+            typeof data.customFontFamily === 'string' ? data.customFontFamily : undefined,
           aspectRatio: data.aspectRatio as CardAspectRatio,
-          showWatermark: Boolean(data.showWatermark),
+          showWatermark: true,
           archived: Boolean(data.archived),
           visibility: data.visibility === 'public' ? 'public' : 'private',
           imageKey: typeof data.imageKey === 'string' ? data.imageKey : '',
           imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
+          layout:
+            data.layout && typeof data.layout === 'object'
+              ? resolveCardLayout(data.layout as Partial<CardLayoutConfig>)
+              : undefined,
+          exportCount: typeof data.exportCount === 'number' ? data.exportCount : 0,
+          viewCount: typeof data.viewCount === 'number' ? data.viewCount : 0,
+          lastExportedAtMs:
+            typeof data.lastExportedAtMs === 'number' ? data.lastExportedAtMs : 0,
           createdAtMs: createdAt,
           updatedAtMs: updatedAt,
         };
@@ -456,8 +550,10 @@ export async function apiUpdateAccount(
   patch: {
     username?: string;
     fullName?: string;
+    bio?: string;
     plan?: 'starter' | 'pro';
     customWatermark?: string;
+    brandKit?: BrandKitConfig;
   }
 ): Promise<ServerUser> {
   const res = await fetch('/api/account', {
@@ -492,8 +588,12 @@ export async function apiChangePassword(
   return data.user;
 }
 
-export async function apiGetCards(token: string): Promise<SavedCardRecord[]> {
-  const res = await fetch('/api/cards', {
+export async function apiGetCards(
+  token: string,
+  teamId?: string | null
+): Promise<SavedCardRecord[]> {
+  const suffix = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
+  const res = await fetch(`/api/cards${suffix}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   const data = await parseApiResponse<{ cards: SavedCardRecord[] }>(res);
@@ -523,12 +623,35 @@ export async function apiSaveCard(
   return data.card;
 }
 
+export async function apiUpdateCard(
+  token: string,
+  cardId: string,
+  card: CardState,
+  media?: { imageKey?: string; imageUrl?: string }
+): Promise<SavedCardRecord> {
+  const clean = sanitizeCardState(card);
+  const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      ...clean,
+      ...(media ? { imageKey: media.imageKey, imageUrl: media.imageUrl } : {}),
+    }),
+  });
+  const data = await parseApiResponse<{ card: SavedCardRecord }>(res);
+  return data.card;
+}
+
 export async function apiPatchCard(
   token: string,
   cardId: string,
   patch: {
     archived?: boolean;
     visibility?: CardVisibility;
+    folderId?: string | null;
     imageKey?: string;
     imageUrl?: string;
   }
@@ -540,6 +663,35 @@ export async function apiPatchCard(
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(patch),
+  });
+  const data = await parseApiResponse<{ card: SavedCardRecord }>(res);
+  return data.card;
+}
+
+export async function apiDuplicateCard(
+  token: string,
+  cardId: string
+): Promise<SavedCardRecord> {
+  const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/duplicate`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ card: SavedCardRecord }>(res);
+  return data.card;
+}
+
+export async function apiRestoreCardVersion(
+  token: string,
+  cardId: string,
+  versionId: string
+): Promise<SavedCardRecord> {
+  const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/restore-version`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ versionId }),
   });
   const data = await parseApiResponse<{ card: SavedCardRecord }>(res);
   return data.card;
@@ -559,9 +711,326 @@ export async function apiFetchExploreCards(): Promise<ServerCard[]> {
   return data.cards || [];
 }
 
+export async function apiToggleCardLike(
+  token: string,
+  cardId: string
+): Promise<string[]> {
+  const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/like`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ likedBy: string[] }>(res);
+  return data.likedBy;
+}
+
+export async function apiToggleCardBookmark(
+  token: string,
+  cardId: string
+): Promise<string[]> {
+  const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/bookmark`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ bookmarkedBy: string[] }>(res);
+  return data.bookmarkedBy;
+}
+
+export async function apiTrackRemix(cardId: string): Promise<void> {
+  await fetch(`/api/cards/${encodeURIComponent(cardId)}/remix`, {
+    method: 'POST',
+  }).catch(() => {});
+}
+
+export async function apiTrackCardEvent(
+  cardId: string,
+  type: 'view' | 'export',
+  token?: string | null
+): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  await fetch(`/api/cards/${encodeURIComponent(cardId)}/track`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ type }),
+  }).catch(() => {});
+}
+
+// --- Folders ---
+export async function apiGetFolders(
+  token: string,
+  teamId?: string | null
+): Promise<FolderRecord[]> {
+  const suffix = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
+  const res = await fetch(`/api/folders${suffix}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ folders: FolderRecord[] }>(res);
+  return data.folders || [];
+}
+
+export async function apiCreateFolder(
+  token: string,
+  name: string,
+  teamId?: string | null
+): Promise<FolderRecord> {
+  const res = await fetch('/api/folders', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ name, teamId: teamId || undefined }),
+  });
+  const data = await parseApiResponse<{ folder: FolderRecord }>(res);
+  return data.folder;
+}
+
+export async function apiDeleteFolder(token: string, folderId: string): Promise<void> {
+  const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  await parseApiResponse<{ deleted: boolean }>(res);
+}
+
+// --- Team Workspaces ---
+export async function apiGetTeams(token: string): Promise<TeamWorkspace[]> {
+  const res = await fetch('/api/teams', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ teams: TeamWorkspace[] }>(res);
+  return data.teams || [];
+}
+
+export async function apiCreateTeam(token: string, name: string): Promise<TeamWorkspace> {
+  const res = await fetch('/api/teams', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ name }),
+  });
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+export async function apiInviteTeamMember(
+  token: string,
+  teamId: string,
+  identifier: string,
+  role: TeamMemberRole = 'editor'
+): Promise<TeamWorkspace> {
+  const res = await fetch(`/api/teams/${encodeURIComponent(teamId)}/members`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ identifier, role }),
+  });
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+export async function apiRemoveTeamMember(
+  token: string,
+  teamId: string,
+  memberId: string
+): Promise<TeamWorkspace> {
+  const res = await fetch(
+    `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+export async function apiUpdateTeamBrandKit(
+  token: string,
+  teamId: string,
+  brandKit: BrandKitConfig
+): Promise<TeamWorkspace> {
+  const res = await fetch(`/api/teams/${encodeURIComponent(teamId)}/brand-kit`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ brandKit }),
+  });
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+// --- Public Creator Profiles ---
+export async function apiGetCreatorProfile(username: string): Promise<CreatorProfileData> {
+  const res = await fetch(`/api/creators/${encodeURIComponent(username)}`);
+  return parseApiResponse<CreatorProfileData>(res);
+}
+
+// --- Template Marketplace ---
+export async function apiGetMarketplaceTemplates(): Promise<CommunityTemplate[]> {
+  const res = await fetch('/api/templates');
+  const data = await parseApiResponse<{ templates: CommunityTemplate[] }>(res);
+  return data.templates || [];
+}
+
+export async function apiPublishTemplate(
+  token: string,
+  payload: {
+    name: string;
+    category: string;
+    description: string;
+    cardState: CardState;
+  }
+): Promise<CommunityTemplate> {
+  const res = await fetch('/api/templates', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseApiResponse<{ template: CommunityTemplate }>(res);
+  return data.template;
+}
+
+export async function apiTrackTemplateInstall(templateId: string): Promise<CommunityTemplate> {
+  const res = await fetch(`/api/templates/${encodeURIComponent(templateId)}/install`, {
+    method: 'POST',
+  });
+  const data = await parseApiResponse<{ template: CommunityTemplate }>(res);
+  return data.template;
+}
+
+// --- Collective Feedback System ---
+export async function apiGetFeedback(): Promise<FeedbackItem[]> {
+  const res = await fetch('/api/feedback');
+  const data = await parseApiResponse<{ feedback: FeedbackItem[] }>(res);
+  return data.feedback || [];
+}
+
+export async function apiCreateFeedback(
+  token: string,
+  payload: { title: string; category: FeedbackCategory; description: string }
+): Promise<FeedbackItem> {
+  const res = await fetch('/api/feedback', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseApiResponse<{ item: FeedbackItem }>(res);
+  return data.item;
+}
+
+export async function apiVoteFeedback(token: string, feedbackId: string): Promise<FeedbackItem> {
+  const res = await fetch(`/api/feedback/${encodeURIComponent(feedbackId)}/vote`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ item: FeedbackItem }>(res);
+  return data.item;
+}
+
+export async function apiCommentFeedback(
+  token: string,
+  feedbackId: string,
+  text: string
+): Promise<FeedbackItem> {
+  const res = await fetch(`/api/feedback/${encodeURIComponent(feedbackId)}/comments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ text }),
+  });
+  const data = await parseApiResponse<{ item: FeedbackItem }>(res);
+  return data.item;
+}
+
+export async function apiSendDirectFeedbackMessage(
+  token: string,
+  payload: { title: string; category: string; description: string }
+): Promise<{ ok: boolean; id: string; deliveredTo: string }> {
+  const res = await fetch('/api/feedback/direct', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<{ ok: boolean; id: string; deliveredTo: string }>(res);
+}
+
+export async function apiSendSupportMessage(payload: {
+  email: string;
+  message: string;
+}): Promise<{ ok: boolean; id: string; deliveredTo: string }> {
+  const res = await fetch('/api/support', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<{ ok: boolean; id: string; deliveredTo: string }>(res);
+}
+
+export async function apiGetOwnerMessages(
+  token: string
+): Promise<{ messages: OwnerMessage[]; recipientEmail: string }> {
+  const res = await fetch('/api/owner/messages', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseApiResponse<{ messages: OwnerMessage[]; recipientEmail: string }>(res);
+}
+
+export async function apiUpdateOwnerMessage(
+  token: string,
+  messageId: string,
+  patch: { status?: 'unread' | 'read' | 'replied'; feedbackStatus?: FeedbackStatus }
+): Promise<OwnerMessage> {
+  const res = await fetch(`/api/owner/messages/${encodeURIComponent(messageId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
+  });
+  const data = await parseApiResponse<{ message: OwnerMessage }>(res);
+  return data.message;
+}
+
+export async function apiReplyOwnerMessage(
+  token: string,
+  messageId: string,
+  reply: string
+): Promise<{ message: OwnerMessage; feedbackItem?: FeedbackItem }> {
+  const res = await fetch(`/api/owner/messages/${encodeURIComponent(messageId)}/reply`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ reply }),
+  });
+  return parseApiResponse<{ message: OwnerMessage; feedbackItem?: FeedbackItem }>(res);
+}
+
 export async function apiUpdateWorkspace(
   token: string,
-  patch: { plan: 'starter' | 'pro'; customWatermark: string }
+  patch: { plan: 'starter' | 'pro'; customWatermark: string; brandKit?: BrandKitConfig }
 ): Promise<ServerUser> {
   const res = await fetch('/api/workspace', {
     method: 'POST',
@@ -593,6 +1062,21 @@ export async function apiUploadCardPng(
     body: JSON.stringify({ pngBase64 }),
   });
   return parseApiResponse<{ imageKey: string; imageUrl: string; storage: 'r2' | 'local' }>(res);
+}
+
+export async function apiUploadCardAsset(
+  bearerToken: string,
+  imageBase64: string
+): Promise<{ assetKey: string; assetUrl: string; storage: 'r2' | 'local' }> {
+  const res = await fetch('/api/media/upload-asset', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${bearerToken}`,
+    },
+    body: JSON.stringify({ imageBase64 }),
+  });
+  return parseApiResponse<{ assetKey: string; assetUrl: string; storage: 'r2' | 'local' }>(res);
 }
 
 export async function apiDeleteMedia(

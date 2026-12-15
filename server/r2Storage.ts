@@ -230,7 +230,12 @@ function resolveLocalMediaPath(
   const safeFolder = sanitizeSegment(folderPrefix) || DEFAULT_R2_FOLDER;
   const safeOwner = sanitizeSegment(ownerId);
   const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
-  if (!safeFolder || !safeOwner || !safeFile || !safeFile.endsWith('.png')) {
+  if (
+    !safeFolder ||
+    !safeOwner ||
+    !safeFile ||
+    !/\.(png|jpg|webp)$/i.test(safeFile)
+  ) {
     throw new Error('Invalid media path');
   }
   const ownerDir = path.resolve(MEDIA_DIR, safeFolder, safeOwner);
@@ -239,6 +244,126 @@ function resolveLocalMediaPath(
     throw new Error('Media path outside confined directory');
   }
   return fullPath;
+}
+
+export async function uploadCardAsset(
+  ownerId: string,
+  buffer: Buffer,
+  ext: 'png' | 'jpg' | 'webp'
+): Promise<{ assetKey: string; assetUrl: string; storage: 'r2' | 'local' }> {
+  const safeOwner = sanitizeSegment(ownerId);
+  if (!safeOwner) {
+    throw new Error('Invalid owner identifier');
+  }
+  const { accountId, apiToken, bucketName, publicUrl, folderPrefix } = getR2Env();
+  const contentType =
+    ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+  const fileId = `asset-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+  const assetKey = `${folderPrefix}/assets_${safeOwner}/${fileId}`;
+  const hasHttpsPublicUrl = Boolean(publicUrl && publicUrl.startsWith('https://'));
+
+  const r2 = getR2Client();
+  if (r2) {
+    await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
+    await r2.client.send(
+      new PutObjectCommand({
+        Bucket: r2.bucketName,
+        Key: assetKey,
+        Body: buffer,
+        ContentType: contentType,
+        CacheControl: 'public, max-age=31536000, immutable',
+      })
+    );
+    const assetUrl = hasHttpsPublicUrl
+      ? `${publicUrl}/${assetKey}`
+      : `/api/assets/${safeOwner}/${fileId}`;
+    return { assetKey, assetUrl, storage: 'r2' };
+  }
+
+  if (apiToken) {
+    await ensureR2FolderViaRest(accountId, bucketName, folderPrefix, apiToken);
+    const restUrl = buildRestObjectUrl(accountId, bucketName, assetKey);
+    const resp = await fetch(restUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': contentType,
+      },
+      body: new Uint8Array(buffer),
+    });
+    if (!resp.ok) {
+      throw new Error(`Cloudflare R2 asset upload failed (${resp.status})`);
+    }
+    const assetUrl = hasHttpsPublicUrl
+      ? `${publicUrl}/${assetKey}`
+      : `/api/assets/${safeOwner}/${fileId}`;
+    return { assetKey, assetUrl, storage: 'r2' };
+  }
+
+  const targetPath = resolveLocalMediaPath(folderPrefix, `assets_${safeOwner}`, fileId);
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fs.writeFileSync(targetPath, buffer);
+  return {
+    assetKey,
+    assetUrl: `/api/assets/${safeOwner}/${fileId}`,
+    storage: 'local',
+  };
+}
+
+export async function readCardAsset(
+  ownerId: string,
+  filename: string
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const safeOwner = sanitizeSegment(ownerId);
+  const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!safeOwner || !safeFile || !/\.(png|jpg|webp)$/i.test(safeFile)) {
+    return null;
+  }
+  const contentType = safeFile.endsWith('.jpg')
+    ? 'image/jpeg'
+    : safeFile.endsWith('.webp')
+      ? 'image/webp'
+      : 'image/png';
+
+  const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
+  const key = `${folderPrefix}/assets_${safeOwner}/${safeFile}`;
+
+  const r2 = getR2Client();
+  if (r2) {
+    try {
+      const resp = await r2.client.send(
+        new GetObjectCommand({ Bucket: r2.bucketName, Key: key })
+      );
+      if (resp.Body) {
+        const bytes = await resp.Body.transformToByteArray();
+        return { buffer: Buffer.from(bytes), contentType };
+      }
+    } catch {
+      // Fallback local
+    }
+  } else if (apiToken) {
+    try {
+      const resp = await fetch(buildRestObjectUrl(accountId, bucketName, key), {
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+      if (resp.ok) {
+        return { buffer: Buffer.from(await resp.arrayBuffer()), contentType };
+      }
+    } catch {
+      // Fallback local
+    }
+  }
+
+  try {
+    const targetPath = resolveLocalMediaPath(folderPrefix, `assets_${safeOwner}`, safeFile);
+    if (fs.existsSync(targetPath)) {
+      return { buffer: fs.readFileSync(targetPath), contentType };
+    }
+  } catch {
+    // Ignore
+  }
+
+  return null;
 }
 
 export async function uploadCardPng(

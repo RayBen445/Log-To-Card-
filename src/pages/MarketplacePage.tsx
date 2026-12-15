@@ -1,0 +1,264 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Loader2, Sparkles, Store, User } from 'lucide-react';
+import { CardPreview } from '../components/CardPreview';
+import {
+  apiGetMarketplaceTemplates,
+  apiTrackTemplateInstall,
+} from '../services/cardRepository';
+import {
+  CARD_TEMPLATES,
+  CardState,
+  CardTemplate,
+  CommunityTemplate,
+} from '../types/card';
+
+interface MarketplacePageProps {
+  onUseTemplate: (templateCard: Partial<CardState>) => void;
+  onOpenCreatorProfile: (username: string) => void;
+}
+
+export const MarketplacePage: React.FC<MarketplacePageProps> = ({
+  onUseTemplate,
+  onOpenCreatorProfile,
+}) => {
+  const [communityTemplates, setCommunityTemplates] = useState<CommunityTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [category, setCategory] = useState<string>('All');
+
+  useEffect(() => {
+    apiGetMarketplaceTemplates()
+      .then((list) => setCommunityTemplates(list))
+      .catch(() => setCommunityTemplates([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(['All', 'Featured', 'Community']);
+    CARD_TEMPLATES.forEach((t) => set.add(t.category));
+    communityTemplates.forEach((t) => set.add(t.category));
+    return Array.from(set);
+  }, [communityTemplates]);
+
+  const filteredBuiltIn = useMemo(() => {
+    if (category === 'Community') return [];
+    if (category === 'All' || category === 'Featured') return CARD_TEMPLATES;
+    return CARD_TEMPLATES.filter((t) => t.category === category);
+  }, [category]);
+
+  const filteredCommunity = useMemo(() => {
+    if (category === 'Featured') return [];
+    if (category === 'All' || category === 'Community') return communityTemplates;
+    return communityTemplates.filter((t) => t.category === category);
+  }, [category, communityTemplates]);
+
+  const handleUseBuiltIn = (tpl: CardTemplate) => {
+    onUseTemplate({
+      quote: tpl.quote,
+      author: tpl.author,
+      theme: tpl.theme,
+      font: tpl.font,
+      aspectRatio: tpl.aspectRatio,
+      mode: tpl.mode,
+      modeMeta: tpl.modeMeta,
+      layout: tpl.layout,
+    });
+  };
+
+  const handleUseCommunity = (tpl: CommunityTemplate) => {
+    void apiTrackTemplateInstall(tpl.id)
+      .then((updated) => {
+        setCommunityTemplates((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+      })
+      .catch(() => {});
+
+    onUseTemplate({
+      quote: tpl.cardState.quote,
+      author: tpl.cardState.author,
+      theme: tpl.cardState.theme,
+      font: tpl.cardState.font,
+      aspectRatio: tpl.cardState.aspectRatio,
+      customDimensions: tpl.cardState.customDimensions,
+      mode: tpl.cardState.mode,
+      modeMeta: tpl.cardState.modeMeta,
+      layout: tpl.cardState.layout,
+    });
+  };
+
+  return (
+    <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
+      <div className="mb-6 sm:mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-[#27272A]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 mb-1">
+            <Store className="h-3.5 w-3.5" />
+            <span>Template Marketplace</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+            Ready-Made &amp; Community Templates
+          </h1>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Browse curated Studio presets and templates published by creators. Launch any design directly in your Studio.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategory(cat)}
+              className={`min-h-[34px] rounded-lg border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                category === cat
+                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                  : 'border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-400 dark:hover:text-white'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Community Marketplace Section */}
+      {category !== 'Featured' && (
+        <div className="mb-10">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+              Community Published ({filteredCommunity.length})
+            </h2>
+            <span className="text-xs text-zinc-500">
+              Publish your own template from inside the Card Studio
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="flex items-center gap-2 py-8 text-xs text-zinc-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading community templates...
+            </div>
+          ) : filteredCommunity.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50/50 p-8 text-center text-xs text-zinc-500 dark:border-[#27272A] dark:bg-[#121215]/40">
+              No community templates published in this category yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredCommunity.map((tpl) => (
+                <article
+                  key={tpl.id}
+                  className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215]"
+                >
+                  <CardPreview
+                    pulseKey={0}
+                    card={{
+                      quote: tpl.cardState.quote,
+                      author: tpl.cardState.author,
+                      theme: tpl.cardState.theme,
+                      font: tpl.cardState.font,
+                      aspectRatio: tpl.cardState.aspectRatio,
+                      customDimensions: tpl.cardState.customDimensions,
+                      mode: tpl.cardState.mode,
+                      modeMeta: tpl.cardState.modeMeta,
+                      showWatermark: true,
+                      layout: tpl.cardState.layout,
+                    }}
+                  />
+
+                  <div className="min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-zinc-950 dark:text-white truncate">
+                        {tpl.name}
+                      </h3>
+                      <span className="font-mono text-[11px] text-zinc-500 shrink-0 tabular-nums">
+                        {tpl.installCount} uses
+                      </span>
+                    </div>
+                    {tpl.description && (
+                      <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2">
+                        {tpl.description}
+                      </p>
+                    )}
+                    <div className="mt-2 flex items-center justify-between gap-2 text-xs text-zinc-500">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCreatorProfile(tpl.authorUsername)}
+                        className="inline-flex items-center gap-1 hover:text-zinc-950 dark:hover:text-white cursor-pointer truncate"
+                      >
+                        <User className="h-3 w-3" />@{tpl.authorUsername}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUseCommunity(tpl)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                      >
+                        Use in Studio
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Featured Studio Presets */}
+      {filteredBuiltIn.length > 0 && (
+        <div>
+          <div className="mb-4 flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-zinc-500" />
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+              Featured Studio Templates ({filteredBuiltIn.length})
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredBuiltIn.map((tpl) => (
+              <article
+                key={tpl.id}
+                className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215]"
+              >
+                <CardPreview
+                  pulseKey={0}
+                  card={{
+                    quote: tpl.quote,
+                    author: tpl.author,
+                    theme: tpl.theme,
+                    font: tpl.font,
+                    aspectRatio: tpl.aspectRatio,
+                    mode: tpl.mode,
+                    modeMeta: tpl.modeMeta,
+                    showWatermark: true,
+                    layout: tpl.layout,
+                  }}
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-zinc-950 dark:text-white truncate">
+                      {tpl.name}
+                    </div>
+                    <div className="text-xs text-zinc-500">
+                      {tpl.category} · {tpl.aspectRatio}
+                      {tpl.isPro ? ' · Pro' : ''}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleUseBuiltIn(tpl)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Use in Studio
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

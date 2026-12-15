@@ -1,24 +1,65 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Calendar,
   Check,
   Download,
   Eye,
   EyeOff,
+  Gift,
+  Image as ImageIcon,
+  Lock,
   LockKeyhole,
+  Megaphone,
+  Quote,
   RefreshCw,
   RotateCcw,
+  Share2,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Type,
+  Upload,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import {
+  apiPublishTemplate,
+  apiUploadCardAsset,
+} from '../services/cardRepository';
+import {
+  BrandKitConfig,
   CARD_FONTS,
+  CARD_TEMPLATES,
   CARD_THEME_LIST,
+  CardAccentStyle,
   CardAspectRatio,
+  CardCollectionId,
   CardFontId,
+  CardMode,
+  CardPaddingScale,
+  CardPatternOverlay,
   CardState,
+  CardTemplate,
   CardThemeId,
+  CardVerticalAlign,
+  getCardPixelDimensions,
+  getQuoteOfTheDay,
+  resolveCardLayout,
+  TeamWorkspace,
 } from '../types/card';
+import {
+  CustomUploadedFont,
+  getStoredCustomFonts,
+  registerAllStoredCustomFonts,
+  removeCustomFont,
+  uploadCustomFontFile,
+} from '../utils/customFonts';
 import { exportCardToPng } from '../utils/exportCardPng';
 import { CardPreview } from './CardPreview';
+import { PlanTier } from './PricingSection';
 
 interface HeroPlaygroundProps {
   accessReady: boolean;
@@ -26,16 +67,54 @@ interface HeroPlaygroundProps {
   onChange: (next: Partial<CardState>) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   userLabel: string | null;
+  plan: PlanTier;
   customWatermark?: string;
+  brandKit?: BrandKitConfig;
+  serverToken?: string | null;
+  getMediaToken: () => Promise<string | null>;
+  editingCardId?: string | null;
+  teams?: TeamWorkspace[];
+  activeTeamId?: string | null;
+  onChangeActiveTeam?: (teamId: string | null) => void;
+  onCancelEdit?: () => void;
   onNavigateSignIn: () => void;
-  onSaveCard: () => Promise<void>;
+  onNavigateAccount: () => void;
+  onNavigateMarketplace?: () => void;
+  onSaveCard: (options?: { saveAsNew?: boolean }) => Promise<void>;
 }
 
 const SAMPLE_THOUGHTS = [
   'Running a milestone beats jogging a few steps',
   'Good software feels quiet. Great software disappears into your rhythm.',
+  'Wishing builders and friends a calm, joyful holiday season and bright momentum in the new year.',
   'Write for the builder reading your changelog six months from today.',
 ];
+
+async function readFileAsResizedDataUrl(file: File, maxDim = 1600): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88));
+      };
+      img.onerror = () => reject(new Error('Could not decode image file.'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   accessReady,
@@ -43,17 +122,77 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   onChange,
   inputRef,
   userLabel,
+  plan,
   customWatermark,
+  brandKit,
+  serverToken,
+  getMediaToken,
+  editingCardId,
+  teams = [],
+  activeTeamId,
+  onChangeActiveTeam,
+  onCancelEdit,
   onNavigateSignIn,
+  onNavigateAccount,
+  onNavigateMarketplace,
   onSaveCard,
 }) => {
+  const isPro = plan === 'pro';
+  const layout = resolveCardLayout(card.layout);
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
+  const bgImageInputRef = useRef<HTMLInputElement | null>(null);
+  const logoImageInputRef = useRef<HTMLInputElement | null>(null);
+
   const [pulseKey, setPulseKey] = useState(0);
   const [justCarded, setJustCarded] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
+  const [exportScale, setExportScale] = useState<1 | 2 | 3>(1);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [proPrompt, setProPrompt] = useState<string | null>(null);
+  const [collectionTab, setCollectionTab] = useState<'all' | CardCollectionId>('all');
+  const [qotdOffset, setQotdOffset] = useState(0);
+
+  // Publish to Marketplace inline dialog state
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [tplName, setTplName] = useState('');
+  const [tplCategory, setTplCategory] = useState('Community');
+  const [tplDescription, setTplDescription] = useState('');
+  const [publishingTpl, setPublishingTpl] = useState(false);
+  const [publishedBanner, setPublishedBanner] = useState(false);
+
+  const [customFonts, setCustomFonts] = useState<CustomUploadedFont[]>(() =>
+    getStoredCustomFonts()
+  );
+
+  useEffect(() => {
+    void registerAllStoredCustomFonts();
+  }, []);
+
+  useEffect(() => {
+    if (!isPro && exportScale !== 1) {
+      setExportScale(1);
+    }
+  }, [isPro, exportScale]);
+
+  const filteredThemes = useMemo(() => {
+    if (collectionTab === 'all') return CARD_THEME_LIST;
+    return CARD_THEME_LIST.filter((t) => t.collection === collectionTab);
+  }, [collectionTab]);
+
+  const activeWatermarkText = isPro
+    ? (brandKit?.watermarkText || customWatermark || '').trim()
+    : '';
+  const activeBrandName = isPro ? (brandKit?.brandName || '').trim() : '';
+  const activeBrandAccent = isPro ? brandKit?.accentColor : undefined;
+  const activeBrandLogo = isPro ? brandKit?.logoUrl : undefined;
+
+  const updateLayout = (patch: Partial<typeof layout>) => {
+    onChange({ layout: { ...layout, ...patch } });
+  };
 
   const handleCardIt = () => {
     setPulseKey((k) => k + 1);
@@ -65,7 +204,13 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setIsExporting(true);
     setActionError(null);
     try {
-      await exportCardToPng(card, customWatermark);
+      await exportCardToPng(card, {
+        customWatermark: activeWatermarkText || undefined,
+        brandName: activeBrandName || undefined,
+        brandAccentColor: activeBrandAccent,
+        brandLogoUrl: activeBrandLogo,
+        scale: isPro ? exportScale : 1,
+      });
       setExportSuccess(true);
       setTimeout(() => setExportSuccess(false), 2000);
     } catch {
@@ -75,7 +220,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     }
   };
 
-  const handleSave = async () => {
+  const handleSave = async (saveAsNew = false) => {
     if (!userLabel) {
       onNavigateSignIn();
       return;
@@ -83,7 +228,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setIsSaving(true);
     setActionError(null);
     try {
-      await onSaveCard();
+      await onSaveCard({ saveAsNew });
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2200);
     } catch (err) {
@@ -95,7 +240,128 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     }
   };
 
+  const handleUploadCardImage = async (
+    kind: 'bg' | 'logo',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const token = await getMediaToken();
+    if (!token) {
+      onNavigateSignIn();
+      return;
+    }
+
+    setUploadingAsset(kind);
+    setActionError(null);
+    try {
+      const dataUrl = await readFileAsResizedDataUrl(file, kind === 'logo' ? 400 : 1400);
+      const uploaded = await apiUploadCardAsset(token, dataUrl);
+      if (kind === 'bg') {
+        onChange({
+          imageMedia: {
+            ...card.imageMedia,
+            backgroundImageUrl: uploaded.assetUrl,
+            overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
+          },
+        });
+      } else {
+        onChange({
+          imageMedia: {
+            ...card.imageMedia,
+            logoImageUrl: uploaded.assetUrl,
+          },
+        });
+      }
+      setPulseKey((k) => k + 1);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Image upload failed.');
+    } finally {
+      setUploadingAsset(null);
+    }
+  };
+
+  const handlePublishTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!serverToken) {
+      setActionError('Publishing templates requires an account session.');
+      return;
+    }
+    setPublishingTpl(true);
+    setActionError(null);
+    try {
+      await apiPublishTemplate(serverToken, {
+        name: tplName,
+        category: tplCategory,
+        description: tplDescription,
+        cardState: card,
+      });
+      setShowPublishModal(false);
+      setTplName('');
+      setTplDescription('');
+      setPublishedBanner(true);
+      setTimeout(() => setPublishedBanner(false), 3000);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not publish template.');
+    } finally {
+      setPublishingTpl(false);
+    }
+  };
+
+  const handleSelectMode = (nextMode: CardMode) => {
+    if (nextMode === 'qotd') {
+      const daily = getQuoteOfTheDay(0);
+      setQotdOffset(0);
+      onChange({
+        mode: 'qotd',
+        quote: daily.quote,
+        author: userLabel || daily.author,
+        theme: daily.theme,
+        font: daily.font,
+      });
+      setPulseKey((k) => k + 1);
+      return;
+    }
+    if (nextMode === 'greeting') {
+      onChange({
+        mode: 'greeting',
+        modeMeta: {
+          occasion: card.modeMeta?.occasion || 'Season Greetings',
+          recipient: card.modeMeta?.recipient || '',
+          sender: card.modeMeta?.sender || userLabel || '',
+        },
+      });
+      return;
+    }
+    if (nextMode === 'announcement') {
+      onChange({
+        mode: 'announcement',
+        modeMeta: {
+          badge: card.modeMeta?.badge || 'New Release',
+          ctaText: card.modeMeta?.ctaText || '',
+        },
+      });
+      return;
+    }
+    onChange({ mode: 'quote' });
+  };
+
   const handleCyclePreset = () => {
+    if (card.mode === 'qotd') {
+      const nextOff = (qotdOffset + 1) % 10;
+      setQotdOffset(nextOff);
+      const daily = getQuoteOfTheDay(nextOff);
+      onChange({
+        quote: daily.quote,
+        author: userLabel || daily.author,
+        theme: daily.theme,
+        font: daily.font,
+      });
+      setPulseKey((k) => k + 1);
+      return;
+    }
     const currentIndex = SAMPLE_THOUGHTS.indexOf(card.quote.trim());
     const nextQuote = SAMPLE_THOUGHTS[(currentIndex + 1) % SAMPLE_THOUGHTS.length];
     onChange({ quote: nextQuote });
@@ -103,24 +369,110 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   };
 
   const handleReset = () => {
+    onCancelEdit?.();
     onChange({
       quote: SAMPLE_THOUGHTS[0],
-      author: '@alexrivera',
+      author: userLabel || '',
       theme: 'midnight-dark',
       font: 'sans',
+      customFontFamily: '',
       aspectRatio: '1:1',
+      customDimensions: undefined,
+      mode: 'quote',
+      modeMeta: undefined,
+      imageMedia: undefined,
       showWatermark: true,
       visibility: 'private',
+      remixedFrom: undefined,
+      layout: {
+        textAlign: 'left',
+        verticalAlign: 'center',
+        paddingScale: 'balanced',
+        fontScale: 1,
+        accentStyle: 'bar',
+        backdropStrength: 50,
+        patternOverlay: 'auto',
+      },
+    });
+    setProPrompt(null);
+    setPulseKey((k) => k + 1);
+  };
+
+  const handleApplyTemplate = (tpl: CardTemplate) => {
+    if (tpl.isPro && !isPro) {
+      setProPrompt(`"${tpl.name}" is part of the Pro template library.`);
+      return;
+    }
+    setProPrompt(null);
+    onChange({
+      quote: tpl.quote,
+      author: tpl.id === 'daily-milestone' ? userLabel || '' : tpl.author,
+      theme: tpl.theme,
+      font: tpl.font,
+      customFontFamily: '',
+      aspectRatio: tpl.aspectRatio,
+      mode: tpl.mode || 'quote',
+      modeMeta: tpl.modeMeta,
+      layout: tpl.layout,
     });
     setPulseKey((k) => k + 1);
   };
 
-  const fontPreviewClass = (fontId: CardFontId) =>
-    fontId === 'serif' || fontId === 'book'
-      ? 'font-serif'
-      : fontId === 'mono'
-        ? 'font-mono'
-        : 'font-sans';
+  const handleSelectTheme = (themeId: CardThemeId, themeIsPro?: boolean, name?: string) => {
+    if (themeIsPro && !isPro) {
+      setProPrompt(`"${name || 'This theme'}" belongs to the Pro design collection.`);
+      return;
+    }
+    setProPrompt(null);
+    onChange({ theme: themeId });
+  };
+
+  const handleSelectFont = (fontId: CardFontId, fontIsPro?: boolean, label?: string) => {
+    if (fontIsPro && !isPro) {
+      setProPrompt(`"${label || 'This font'}" is part of the Pro typography collection.`);
+      return;
+    }
+    setProPrompt(null);
+    onChange({ font: fontId, customFontFamily: '' });
+  };
+
+  const handleUploadFont = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!isPro) {
+      setProPrompt('Custom uploaded fonts (.woff2, .ttf, .otf) are available on Pro.');
+      return;
+    }
+    try {
+      setActionError(null);
+      const uploaded = await uploadCustomFontFile(file);
+      setCustomFonts(getStoredCustomFonts());
+      onChange({ customFontFamily: uploaded.family });
+      setPulseKey((k) => k + 1);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not load font file.');
+    }
+  };
+
+  const handleApplyBrandKit = () => {
+    if (!isPro) {
+      setProPrompt('Custom brand kits are available with a Pro workspace.');
+      return;
+    }
+    if (!brandKit) return;
+    setProPrompt(null);
+    onChange({
+      theme: brandKit.defaultTheme,
+      font: brandKit.defaultFont,
+      customFontFamily: '',
+    });
+    setPulseKey((k) => k + 1);
+  };
+
+  const basePx = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
+  const activeScale = isPro ? exportScale : 1;
+  const activeMode = card.mode || 'quote';
 
   if (!accessReady) {
     return (
@@ -158,12 +510,12 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             Sign in to create and export cards.
           </h1>
           <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-            The editor, PNG downloads, and saved cards are available to signed-in users. Explore and product guides remain public.
+            The editor, Festive Season themes, PNG downloads, and saved cards are available to signed-in users. Explore, Marketplace, and guides remain public.
           </p>
           <button
             type="button"
             onClick={onNavigateSignIn}
-            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 focus-visible:ring-offset-2 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 dark:focus-visible:ring-offset-[#121215]"
+            className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-950 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500 focus-visible:ring-offset-2 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 dark:focus-visible:ring-offset-[#121215] cursor-pointer whitespace-nowrap"
           >
             Sign in to continue
           </button>
@@ -179,7 +531,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     >
       <div className="mx-auto max-w-6xl px-3.5 sm:px-6">
         {/* Editorial Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 sm:gap-4 mb-5 sm:mb-8">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 sm:gap-4 mb-5 sm:mb-7">
           <div className="max-w-2xl">
             <p className="text-[11px] sm:text-xs font-medium text-zinc-500 dark:text-zinc-400">
               Card Studio <span aria-hidden="true" className="mx-1.5 text-zinc-300 dark:text-zinc-700">·</span> Kontyra
@@ -195,18 +547,33 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               Log it. Ship it. Card it.
             </h1>
             <p className="mt-2 text-xs sm:text-base leading-relaxed text-zinc-600 dark:text-zinc-400 max-w-xl">
-              Turn raw notes, quotes, and release lines into crisp, publish-ready image cards.
+              Turn quotes, greetings, product announcements, and daily notes into crisp PNG cards.
             </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
+            {teams.length > 0 && onChangeActiveTeam && (
+              <select
+                aria-label="Target workspace"
+                value={activeTeamId || ''}
+                onChange={(e) => onChangeActiveTeam(e.target.value || null)}
+                className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100 cursor-pointer"
+              >
+                <option value="">Personal Workspace</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Team: {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               onClick={handleCyclePreset}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 sm:border-0 sm:bg-transparent sm:p-0 font-medium text-zinc-700 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] sm:dark:bg-transparent dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Try sample
+              {activeMode === 'qotd' ? 'Next Daily Quote' : 'Try sample'}
             </button>
             <span aria-hidden="true" className="hidden sm:inline text-zinc-300 dark:text-zinc-700">·</span>
             <button
@@ -220,13 +587,131 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           </div>
         </div>
 
+        {/* Special Creation Mode Switcher */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] overflow-x-auto">
+            {(
+              [
+                { id: 'quote', label: 'Quote', Icon: Quote },
+                { id: 'greeting', label: 'Greeting Card', Icon: Gift },
+                { id: 'announcement', label: 'Announcement', Icon: Megaphone },
+                { id: 'qotd', label: 'Quote of the Day', Icon: Calendar },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = activeMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleSelectMode(id)}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {onNavigateMarketplace && (
+            <button
+              type="button"
+              onClick={onNavigateMarketplace}
+              className="text-xs font-medium text-zinc-600 underline underline-offset-4 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              Browse Marketplace Templates →
+            </button>
+          )}
+        </div>
+
+        {/* Starter & Pro Templates Strip */}
+        <div className="mb-4 flex items-center gap-2 overflow-x-auto pb-1">
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 whitespace-nowrap shrink-0 mr-1">
+            Templates:
+          </span>
+          {CARD_TEMPLATES.map((tpl) => {
+            const locked = Boolean(tpl.isPro && !isPro);
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => handleApplyTemplate(tpl)}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  locked
+                    ? 'border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-400'
+                    : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:border-zinc-600'
+                }`}
+              >
+                {tpl.category === 'Festive' && !locked && (
+                  <Sparkles className="h-3 w-3 text-amber-500 shrink-0" />
+                )}
+                {locked && <Lock className="h-3 w-3 shrink-0" />}
+                <span>{tpl.name}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {editingCardId && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-2 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-[#18181D] dark:text-zinc-100">
+            <span>
+              Editing saved card · Saving updates this card and keeps the prior state in Version History.
+            </span>
+            <button
+              type="button"
+              onClick={onCancelEdit}
+              className="font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap"
+            >
+              Switch to New Card
+            </button>
+          </div>
+        )}
+
+        {publishedBanner && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100">
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5" /> Template published to the Community Marketplace.
+            </span>
+            {onNavigateMarketplace && (
+              <button
+                type="button"
+                onClick={onNavigateMarketplace}
+                className="underline cursor-pointer"
+              >
+                View in Marketplace
+              </button>
+            )}
+          </div>
+        )}
+
+        {proPrompt && (
+          <div
+            role="status"
+            className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-4 py-2.5 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
+          >
+            <span>
+              {proPrompt} Free Starter retains all 8 core themes, all 4 Festive Season themes, 5 core fonts, creation modes, and 25 saved cards.
+            </span>
+            <button
+              type="button"
+              onClick={onNavigateAccount}
+              className="inline-flex min-h-[32px] items-center justify-center rounded-lg bg-zinc-950 px-3 py-1 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              Upgrade to Pro
+            </button>
+          </div>
+        )}
+
         {/* Studio Workspace Surface */}
         <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#27272A] bg-white dark:bg-[#121215]">
           <div className="grid grid-cols-1 lg:grid-cols-12 lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 dark:divide-[#27272A]">
-            {/* Primary Artboard Stage (Left 7 Columns on Desktop, Top on Mobile) */}
+            {/* Primary Artboard Stage */}
             <div className="lg:col-span-7 min-w-0 flex flex-col justify-between bg-zinc-50 dark:bg-[#0B0B0E]">
-              {/* Single-Line Canvas Bar */}
-              <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-2.5 sm:py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-2.5 sm:py-3">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0 truncate">
                   <span className="hidden sm:inline font-medium text-zinc-900 dark:text-zinc-200">
                     Canvas
@@ -235,45 +720,127 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     ·
                   </span>
                   <span className="font-mono tabular-nums truncate">
-                    {card.aspectRatio === '16:9' ? '1600 × 900' : '1200 × 1200'} px
-                    <span className="hidden sm:inline"> PNG</span>
+                    {basePx.width * activeScale} × {basePx.height * activeScale} px
                   </span>
                 </div>
 
-                <div
-                  role="group"
-                  aria-label="Aspect ratio"
-                  className="inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
-                >
-                  {(['1:1', '16:9'] as CardAspectRatio[]).map((ratio) => {
-                    const active = card.aspectRatio === ratio;
-                    return (
-                      <button
-                        key={ratio}
-                        type="button"
-                        onClick={() => onChange({ aspectRatio: ratio })}
-                        className={`rounded-md px-2.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
-                            : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
-                        }`}
-                      >
-                        {ratio === '1:1' ? (
-                          <>
-                            1:1<span className="hidden sm:inline"> Square</span>
-                          </>
-                        ) : (
-                          <>
-                            16:9<span className="hidden sm:inline"> Wide</span>
-                          </>
-                        )}
-                      </button>
-                    );
-                  })}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div
+                    role="group"
+                    aria-label="Export resolution"
+                    className="inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                  >
+                    {([1, 2, 3] as const).map((scaleOpt) => {
+                      const active = activeScale === scaleOpt;
+                      const locked = scaleOpt > 1 && !isPro;
+                      return (
+                        <button
+                          key={scaleOpt}
+                          type="button"
+                          onClick={() => {
+                            if (locked) {
+                              setProPrompt(`${scaleOpt}× high-resolution PNG export requires Pro.`);
+                              return;
+                            }
+                            setProPrompt(null);
+                            setExportScale(scaleOpt);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                          }`}
+                        >
+                          {locked && <Lock className="h-2.5 w-2.5" />}
+                          {scaleOpt}×
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Expanded Aspect Ratios + Custom Dimensions */}
+                  <div
+                    role="group"
+                    aria-label="Aspect ratio"
+                    className="inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                  >
+                    {(['1:1', '16:9', '4:5', '9:16', 'custom'] as CardAspectRatio[]).map(
+                      (ratio) => {
+                        const active = card.aspectRatio === ratio;
+                        return (
+                          <button
+                            key={ratio}
+                            type="button"
+                            onClick={() =>
+                              onChange({
+                                aspectRatio: ratio,
+                                customDimensions:
+                                  ratio === 'custom'
+                                    ? card.customDimensions || { width: 1200, height: 1200 }
+                                    : card.customDimensions,
+                              })
+                            }
+                            className={`rounded-md px-2 py-1 text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                            }`}
+                          >
+                            {ratio === 'custom' ? 'Custom' : ratio}
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Artboard Dot Grid Stage */}
+              {card.aspectRatio === 'custom' && (
+                <div className="flex flex-wrap items-center justify-end gap-2 border-b border-zinc-200 bg-zinc-100/70 px-4 py-2 text-xs dark:border-[#27272A] dark:bg-[#121215]/50">
+                  <span className="text-zinc-500">Custom size (600–2400px):</span>
+                  <label className="inline-flex items-center gap-1">
+                    <span className="text-zinc-500">W</span>
+                    <input
+                      type="number"
+                      min={600}
+                      max={2400}
+                      step={20}
+                      value={basePx.width}
+                      onChange={(e) =>
+                        onChange({
+                          customDimensions: {
+                            width: Number(e.target.value) || 1200,
+                            height: basePx.height,
+                          },
+                        })
+                      }
+                      className="w-20 rounded-md border border-zinc-200 bg-white px-2 py-1 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                  </label>
+                  <span className="text-zinc-400">×</span>
+                  <label className="inline-flex items-center gap-1">
+                    <span className="text-zinc-500">H</span>
+                    <input
+                      type="number"
+                      min={600}
+                      max={2400}
+                      step={20}
+                      value={basePx.height}
+                      onChange={(e) =>
+                        onChange({
+                          customDimensions: {
+                            width: basePx.width,
+                            height: Number(e.target.value) || 1200,
+                          },
+                        })
+                      }
+                      className="w-20 rounded-md border border-zinc-200 bg-white px-2 py-1 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Artboard Stage */}
               <div className="relative flex-1 flex items-center justify-center p-4 sm:p-10 lg:p-12 lg:min-h-[460px]">
                 <div
                   aria-hidden="true"
@@ -288,20 +855,23 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <CardPreview
                     card={card}
                     pulseKey={pulseKey}
-                    customWatermark={customWatermark}
+                    customWatermark={activeWatermarkText || undefined}
+                    brandName={activeBrandName || undefined}
+                    brandAccentColor={activeBrandAccent}
+                    brandLogoUrl={activeBrandLogo}
                   />
                 </div>
               </div>
 
-              {/* Stage Export & Save Action Bar */}
+              {/* Action Bar */}
               <div className="border-t border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-3 sm:py-3.5">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleExportPng}
+                      onClick={() => void handleExportPng()}
                       disabled={isExporting}
-                      className="inline-flex flex-1 sm:flex-initial min-h-[42px] sm:min-h-[38px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                     >
                       {exportSuccess ? (
                         <>
@@ -311,7 +881,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       ) : (
                         <>
                           <Download className="h-4 w-4" />
-                          {isExporting ? 'Rendering...' : 'Export PNG'}
+                          {isExporting
+                            ? 'Rendering...'
+                            : activeScale > 1
+                              ? `Export ${activeScale}× PNG`
+                              : 'Export PNG'}
                         </>
                       )}
                     </button>
@@ -319,7 +893,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     <button
                       type="button"
                       onClick={handleCardIt}
-                      className="inline-flex min-h-[42px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                      className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                     >
                       {justCarded ? (
                         <>
@@ -330,30 +904,56 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                         'Reframe'
                       )}
                     </button>
+
+                    {serverToken && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTplName('');
+                          setShowPublishModal(true);
+                        }}
+                        className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        Publish Template
+                      </button>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleSave()}
-                    disabled={isSaving}
-                    className="inline-flex min-h-[42px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                  >
-                    {saveSuccess ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        Saved to Dashboard
-                      </>
-                    ) : (
-                      <>
-                        <UploadCloud className="h-3.5 w-3.5" />
-                        {isSaving
-                          ? 'Saving PNG...'
-                          : userLabel
-                            ? 'Save to Account'
-                            : 'Sign in to Save'}
-                      </>
+                  <div className="flex items-center gap-2">
+                    {editingCardId && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSave(true)}
+                        disabled={isSaving}
+                        className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                      >
+                        Save as New
+                      </button>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSave(false)}
+                      disabled={isSaving}
+                      className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {saveSuccess ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          {editingCardId ? 'Updated (Version Saved)' : 'Saved'}
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud className="h-3.5 w-3.5" />
+                          {isSaving
+                            ? 'Saving PNG...'
+                            : editingCardId
+                              ? 'Update Card'
+                              : 'Save to Account'}
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {actionError && (
@@ -364,17 +964,91 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               </div>
             </div>
 
-            {/* Right Inspector Column (5 Columns) — Mobile Touch Friendly */}
+            {/* Right Inspector Column */}
             <div className="lg:col-span-5 min-w-0 flex flex-col divide-y divide-zinc-200 dark:divide-[#27272A] bg-white dark:bg-[#121215]">
-              {/* 1. Content Section */}
-              <div className="p-4 sm:p-6 space-y-3.5 sm:space-y-4">
+              {/* 1. Content & Mode-Specific Inputs */}
+              <div className="p-4 sm:p-5 space-y-3.5">
+                {activeMode === 'greeting' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      maxLength={48}
+                      value={card.modeMeta?.occasion || ''}
+                      onChange={(e) =>
+                        onChange({
+                          modeMeta: { ...card.modeMeta, occasion: e.target.value },
+                        })
+                      }
+                      placeholder="Occasion (Holiday)"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      maxLength={48}
+                      value={card.modeMeta?.recipient || ''}
+                      onChange={(e) =>
+                        onChange({
+                          modeMeta: { ...card.modeMeta, recipient: e.target.value },
+                        })
+                      }
+                      placeholder="To (Recipient)"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      maxLength={48}
+                      value={card.modeMeta?.sender || ''}
+                      onChange={(e) =>
+                        onChange({
+                          modeMeta: { ...card.modeMeta, sender: e.target.value },
+                        })
+                      }
+                      placeholder="From (Sender)"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                  </div>
+                )}
+
+                {activeMode === 'announcement' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={card.modeMeta?.badge || ''}
+                      onChange={(e) =>
+                        onChange({
+                          modeMeta: { ...card.modeMeta, badge: e.target.value },
+                        })
+                      }
+                      placeholder="Tag (e.g. v2.7 Launch)"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={card.modeMeta?.ctaText || ''}
+                      onChange={(e) =>
+                        onChange({
+                          modeMeta: { ...card.modeMeta, ctaText: e.target.value },
+                        })
+                      }
+                      placeholder="CTA (e.g. Read changelog →)"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="card-quote-input"
                       className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]"
                     >
-                      Text
+                      {activeMode === 'greeting'
+                        ? 'Greeting Message'
+                        : activeMode === 'announcement'
+                          ? 'Announcement Copy'
+                          : 'Text'}
                     </label>
                     <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
                       {card.quote.length}/260
@@ -387,8 +1061,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     maxLength={260}
                     value={card.quote}
                     onChange={(e) => onChange({ quote: e.target.value })}
-                    placeholder="Type a raw thought, quote, or highlight..."
-                    className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 sm:py-3 text-sm leading-relaxed text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
+                    placeholder="Type a raw thought, holiday greeting, or release highlight..."
+                    className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-sm leading-relaxed text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
                   />
                 </div>
 
@@ -405,40 +1079,170 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     maxLength={48}
                     value={card.author}
                     onChange={(e) => onChange({ author: e.target.value })}
-                    placeholder="@alexrivera"
-                    className="w-full min-h-[42px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
+                    placeholder={userLabel || '@username'}
+                    className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
                   />
+                </div>
+
+                {/* Image Uploads (Background Photo & Logo Badge) */}
+                <div className="pt-1 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      <ImageIcon className="h-3.5 w-3.5 text-zinc-500" />
+                      Card Images (R2 Upload)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        ref={bgImageInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleUploadCardImage('bg', e)}
+                        className="hidden"
+                      />
+                      <input
+                        ref={logoImageInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleUploadCardImage('logo', e)}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingAsset !== null}
+                        onClick={() => bgImageInputRef.current?.click()}
+                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                      >
+                        {uploadingAsset === 'bg' ? 'Uploading...' : '+ Backdrop'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingAsset !== null}
+                        onClick={() => logoImageInputRef.current?.click()}
+                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                      >
+                        {uploadingAsset === 'logo' ? 'Uploading...' : '+ Logo'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {(card.imageMedia?.backgroundImageUrl || card.imageMedia?.logoImageUrl) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
+                      {card.imageMedia?.backgroundImageUrl && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-zinc-500">Scrim</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={85}
+                            value={card.imageMedia.overlayOpacity ?? 55}
+                            onChange={(e) =>
+                              onChange({
+                                imageMedia: {
+                                  ...card.imageMedia,
+                                  overlayOpacity: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-20 accent-zinc-900 dark:accent-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onChange({
+                                imageMedia: {
+                                  ...card.imageMedia,
+                                  backgroundImageUrl: undefined,
+                                },
+                              })
+                            }
+                            className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                          >
+                            Remove bg
+                          </button>
+                        </div>
+                      )}
+                      {card.imageMedia?.logoImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChange({
+                              imageMedia: {
+                                ...card.imageMedia,
+                                logoImageUrl: undefined,
+                              },
+                            })
+                          }
+                          className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                        >
+                          Remove logo
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* 2. Surface Theme Section */}
-              <div className="p-4 sm:p-6">
-                <div className="mb-2.5 sm:mb-3 flex items-center justify-between">
+              {/* 2. Surface Themes */}
+              <div className="p-4 sm:p-5">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Surface Theme
+                    Surface Themes
                   </span>
-                  <span className="text-[11px] text-zinc-400">8 presets</span>
+                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                    16 presets
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-                  {CARD_THEME_LIST.map((theme) => {
+                <div className="mb-3 flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B] overflow-x-auto">
+                  {(
+                    [
+                      { id: 'all', label: 'All (16)' },
+                      { id: 'core', label: 'Core (8)' },
+                      { id: 'festive', label: 'Festive (4)' },
+                      { id: 'premium', label: 'Pro (4)' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setCollectionTab(tab.id)}
+                      className={`flex-1 min-h-[30px] rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        collectionTab === tab.id
+                          ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 max-h-[190px] overflow-y-auto pr-0.5">
+                  {filteredThemes.map((theme) => {
                     const active = card.theme === theme.id;
+                    const locked = Boolean(theme.isPro && !isPro);
                     return (
                       <button
                         key={theme.id}
                         type="button"
-                        onClick={() => onChange({ theme: theme.id as CardThemeId })}
-                        className={`group flex items-center gap-2.5 min-w-0 min-h-[46px] rounded-xl border p-2.5 text-left transition-all duration-150 cursor-pointer ${
+                        onClick={() =>
+                          handleSelectTheme(
+                            theme.id as CardThemeId,
+                            theme.isPro,
+                            theme.name
+                          )
+                        }
+                        className={`group flex items-center gap-2 min-w-0 min-h-[40px] rounded-xl border p-2 text-left transition-all duration-150 cursor-pointer ${
                           active
                             ? 'border-zinc-950 bg-zinc-50 ring-1 ring-zinc-950 dark:border-white dark:bg-[#18181D] dark:ring-white'
                             : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:border-zinc-600'
                         }`}
                       >
                         <span
-                          className={`relative h-7 w-7 shrink-0 rounded-md flex items-center justify-center ${theme.swatchClass}`}
+                          className={`relative h-6 w-6 shrink-0 rounded-md flex items-center justify-center ${theme.swatchClass}`}
                         >
                           <span
-                            className="h-0.5 w-3 rounded-full"
+                            className="h-0.5 w-2.5 rounded-full"
                             style={{ backgroundColor: theme.accentBarColor }}
                           />
                         </span>
@@ -447,117 +1251,433 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                             {theme.shortName}
                           </span>
                         </span>
+                        {locked && (
+                          <Lock className="h-3 w-3 shrink-0 text-zinc-400" aria-hidden="true" />
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Visibility Section */}
-              <fieldset className="p-4 sm:p-6">
-                <legend className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                  Visibility
-                </legend>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  {([
-                    { value: 'private', label: 'Private', Icon: EyeOff },
-                    { value: 'public', label: 'Public', Icon: Eye },
-                  ] as const).map(({ value, label, Icon }) => {
-                    const active = (card.visibility || 'private') === value;
+              {/* 3. Typography & Custom Uploaded Fonts */}
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    Typography
+                  </span>
+                  <input
+                    ref={fontInputRef}
+                    type="file"
+                    accept=".woff2,.woff,.ttf,.otf"
+                    onChange={(e) => void handleUploadFont(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isPro) {
+                        setProPrompt('Uploading custom font files (.woff2, .ttf, .otf) requires Pro.');
+                        return;
+                      }
+                      fontInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                  >
+                    {!isPro && <Lock className="h-2.5 w-2.5" />}
+                    <Upload className="h-3 w-3" />
+                    Upload Font
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CARD_FONTS.map((font) => {
+                    const active = !card.customFontFamily && card.font === font.id;
+                    const locked = Boolean(font.isPro && !isPro);
                     return (
                       <button
-                        key={value}
+                        key={font.id}
                         type="button"
-                        aria-pressed={active}
-                        onClick={() => onChange({ visibility: value })}
-                        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${
+                        onClick={() =>
+                          handleSelectFont(font.id as CardFontId, font.isPro, font.label)
+                        }
+                        className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg border py-1.5 px-1.5 transition-colors cursor-pointer ${
                           active
                             ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                            : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
+                            : 'border-zinc-200 bg-zinc-50/70 text-zinc-700 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
                         }`}
                       >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                        {label}
+                        <span
+                          className="text-sm font-semibold leading-none"
+                          style={{ fontFamily: font.cssFamily }}
+                        >
+                          Aa
+                        </span>
+                        <span className="mt-1 flex items-center gap-1 text-[10px] font-medium truncate max-w-full">
+                          {locked && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                          <span className="truncate">{font.label}</span>
+                        </span>
                       </button>
                     );
                   })}
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                  {(card.visibility || 'private') === 'public'
-                    ? 'Public cards appear in Explore for anyone to view.'
-                    : 'Private cards stay out of Explore and remain in your dashboard.'}{' '}
-                  Save the card to keep this setting; unsaved changes reset on refresh.
-                </p>
-              </fieldset>
 
-              {/* 3. Typography & Attribution Section */}
-              <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 flex-1 flex flex-col justify-between">
-                <div>
-                  <span className="mb-2.5 block text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Typography
+                {customFonts.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <span className="flex items-center gap-1 text-[11px] text-zinc-500">
+                      <Type className="h-3 w-3" /> Uploaded Fonts
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {customFonts.map((cf) => {
+                        const active = card.customFontFamily === cf.family;
+                        return (
+                          <div
+                            key={cf.id}
+                            className={`inline-flex items-center rounded-lg border text-[11px] ${
+                              active
+                                ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                : 'border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onChange({ customFontFamily: cf.family })}
+                              className="px-2.5 py-1 font-medium cursor-pointer"
+                              style={{ fontFamily: `"${cf.family}", sans-serif` }}
+                            >
+                              {cf.name}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${cf.name}`}
+                              onClick={() => {
+                                removeCustomFont(cf.id);
+                                setCustomFonts(getStoredCustomFonts());
+                                if (card.customFontFamily === cf.family) {
+                                  onChange({ customFontFamily: '' });
+                                }
+                              }}
+                              className="pr-2 pl-0.5 opacity-60 hover:opacity-100 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Positioning & Layering */}
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
+                    Positioning & Layering
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {CARD_FONTS.map((font) => {
-                      const active = card.font === font.id;
+                  {brandKit && (brandKit.brandName || brandKit.watermarkText) && (
+                    <button
+                      type="button"
+                      onClick={handleApplyBrandKit}
+                      className="text-[11px] font-medium text-zinc-700 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                    >
+                      Apply Brand Kit
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                    {(
+                      [
+                        { id: 'left', Icon: AlignLeft, proOnly: false },
+                        { id: 'center', Icon: AlignCenter, proOnly: false },
+                        { id: 'right', Icon: AlignRight, proOnly: true },
+                      ] as const
+                    ).map(({ id, Icon, proOnly }) => {
+                      const active = layout.textAlign === id;
+                      const locked = proOnly && !isPro;
                       return (
                         <button
-                          key={font.id}
+                          key={id}
                           type="button"
-                          onClick={() => onChange({ font: font.id as CardFontId })}
-                          className={`flex flex-1 min-w-[96px] min-h-[54px] flex-col items-center justify-center rounded-xl border py-2.5 px-2 transition-colors cursor-pointer ${
+                          aria-label={`Align ${id}`}
+                          onClick={() => {
+                            if (locked) {
+                              setProPrompt('Right alignment is part of Pro layout positioning.');
+                              return;
+                            }
+                            updateLayout({ textAlign: id });
+                          }}
+                          className={`flex flex-1 min-h-[32px] items-center justify-center gap-0.5 rounded-md transition-colors cursor-pointer ${
                             active
-                              ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                              : 'border-zinc-200 bg-zinc-50/70 text-zinc-700 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
+                              ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
                           }`}
                         >
-                          <span
-                            className={`text-base font-semibold leading-none ${fontPreviewClass(font.id)}`}
-                            style={font.id === 'condensed' || font.id === 'book' ? { fontFamily: font.cssFamily } : undefined}
-                          >
-                            Aa
-                          </span>
-                          <span className="mt-1.5 text-[11px] font-medium truncate">
-                            {font.label}
-                          </span>
+                          <Icon className="h-3.5 w-3.5" />
+                          {locked && <Lock className="h-2.5 w-2.5" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                    {(['top', 'center', 'bottom'] as CardVerticalAlign[]).map((v) => {
+                      const active = layout.verticalAlign === v;
+                      const locked = v !== 'center' && !isPro;
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => {
+                            if (locked) {
+                              setProPrompt('Top and bottom vertical anchors require Pro.');
+                              return;
+                            }
+                            updateLayout({ verticalAlign: v });
+                          }}
+                          className={`flex flex-1 min-h-[32px] items-center justify-center gap-0.5 rounded-md text-[11px] font-medium capitalize transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                          }`}
+                        >
+                          {locked && <Lock className="h-2.5 w-2.5" />}
+                          {v}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-4 border-t border-zinc-200 dark:border-[#27272A]">
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Padding scale"
+                    value={layout.paddingScale}
+                    onChange={(e) => {
+                      const val = e.target.value as CardPaddingScale;
+                      if (val !== 'balanced' && !isPro) {
+                        setProPrompt('Compact and Airy padding scales require Pro.');
+                        return;
+                      }
+                      updateLayout({ paddingScale: val });
+                    }}
+                    className="min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer"
+                  >
+                    <option value="balanced">Padding: Balanced</option>
+                    <option value="compact">Padding: Compact {!isPro ? '(Pro)' : ''}</option>
+                    <option value="airy">Padding: Airy {!isPro ? '(Pro)' : ''}</option>
+                  </select>
+
+                  <select
+                    aria-label="Accent layer"
+                    value={layout.accentStyle}
+                    onChange={(e) => {
+                      const val = e.target.value as CardAccentStyle;
+                      if ((val === 'quotes' || val === 'frame') && !isPro) {
+                        setProPrompt('Editorial quote marks and inner frame layers require Pro.');
+                        return;
+                      }
+                      updateLayout({ accentStyle: val });
+                    }}
+                    className="min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer"
+                  >
+                    <option value="bar">Accent: Bar</option>
+                    <option value="none">Accent: None</option>
+                    <option value="quotes">Accent: Quote Mark {!isPro ? '(Pro)' : ''}</option>
+                    <option value="frame">Accent: Inner Frame {!isPro ? '(Pro)' : ''}</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                  <select
+                    aria-label="Background atmosphere pattern"
+                    value={layout.patternOverlay}
+                    onChange={(e) =>
+                      updateLayout({ patternOverlay: e.target.value as CardPatternOverlay })
+                    }
+                    className="min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer"
+                  >
+                    <option value="auto">Pattern: Theme Auto</option>
+                    <option value="snow">Pattern: Winter Snow</option>
+                    <option value="sparkles">Pattern: Festive Sparkles</option>
+                    <option value="grid">Pattern: Blueprint Grid</option>
+                    <option value="none">Pattern: Clean None</option>
+                  </select>
+
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                    <span className="whitespace-nowrap">Type scale</span>
+                    <input
+                      type="range"
+                      min={0.85}
+                      max={1.25}
+                      step={0.05}
+                      aria-label="Type scale"
+                      value={layout.fontScale}
+                      onChange={(e) => {
+                        if (!isPro) {
+                          setProPrompt('Fine type scaling requires a Pro workspace.');
+                          return;
+                        }
+                        updateLayout({ fontScale: Number(e.target.value) });
+                      }}
+                      className="w-24 accent-zinc-900 dark:accent-white cursor-pointer"
+                    />
+                    <span className="font-mono tabular-nums w-9 text-right">
+                      {Math.round(layout.fontScale * 100)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 5. Visibility & Permanent Attribution */}
+              <div className="p-4 sm:p-5 space-y-4">
+                <fieldset>
+                  <legend className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    Visibility
+                  </legend>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {([
+                      { value: 'private', label: 'Private', Icon: EyeOff },
+                      { value: 'public', label: 'Public', Icon: Eye },
+                    ] as const).map(({ value, label, Icon }) => {
+                      const active = (card.visibility || 'private') === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onChange({ visibility: value })}
+                          className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                            active
+                              ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                              : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    {(card.visibility || 'private') === 'public'
+                      ? 'Public cards appear in Explore & on your Creator Profile.'
+                      : 'Private cards stay exclusively in your dashboard.'}
+                  </p>
+                </fieldset>
+
+                <div className="pt-3 border-t border-zinc-200 dark:border-[#27272A] flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-zinc-900 dark:text-[#FAFAFA]">
-                      Attribution mark
+                      Permanent attribution mark
                     </div>
-                    <div className="truncate font-mono text-[11px] text-zinc-400">
-                      {customWatermark?.trim() || 'LogToCard · Kontyra'}
+                    <div className="truncate font-mono text-[11px] text-zinc-500">
+                      LogToCard · Kontyra
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={card.showWatermark}
-                    onClick={() => onChange({ showWatermark: !card.showWatermark })}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${
-                      card.showWatermark
-                        ? 'border-zinc-950 bg-zinc-950 dark:border-white dark:bg-white'
-                        : 'border-zinc-300 bg-zinc-200 dark:border-[#27272A] dark:bg-zinc-800'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-150 ${
-                        card.showWatermark
-                          ? 'translate-x-5 bg-white dark:bg-[#09090B]'
-                          : 'translate-x-1 bg-white dark:bg-zinc-400'
-                      }`}
-                    />
-                  </button>
+                  {activeWatermarkText || activeBrandName ? (
+                    <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate max-w-[140px]">
+                      + {activeBrandName || activeWatermarkText}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onNavigateAccount}
+                      className="text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {isPro ? 'Edit Brand Kit' : 'Add Brand Kit (Pro)'}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           </div>
         </div>
+
+        {/* Publish Template Modal */}
+        {showPublishModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <form
+              onSubmit={(e) => void handlePublishTemplate(e)}
+              className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-[#27272A] dark:bg-[#121215] space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+                  Publish to Template Marketplace
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowPublishModal(false)}
+                  className="rounded-lg p-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Template Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={48}
+                  value={tplName}
+                  onChange={(e) => setTplName(e.target.value)}
+                  placeholder="Weekly Engineering Ship"
+                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Category
+                </label>
+                <select
+                  value={tplCategory}
+                  onChange={(e) => setTplCategory(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                >
+                  <option value="Community">Community</option>
+                  <option value="Announcement">Announcement</option>
+                  <option value="Greeting">Greeting</option>
+                  <option value="Editorial">Editorial</option>
+                  <option value="Engineering">Engineering</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={140}
+                  value={tplDescription}
+                  onChange={(e) => setTplDescription(e.target.value)}
+                  placeholder="Crisp layout for weekly product updates..."
+                  className="w-full resize-none rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPublishModal(false)}
+                  className="rounded-lg border border-zinc-200 px-3.5 py-2 text-xs font-medium text-zinc-700 dark:border-[#27272A] dark:text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={publishingTpl || tplName.trim().length < 2}
+                  className="rounded-lg bg-zinc-950 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 disabled:opacity-50 cursor-pointer"
+                >
+                  {publishingTpl ? 'Publishing...' : 'Publish Template'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     </section>
   );

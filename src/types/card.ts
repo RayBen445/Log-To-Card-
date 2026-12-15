@@ -6,18 +6,104 @@ export type CardThemeId =
   | 'ocean-dusk'
   | 'citrus-pop'
   | 'blueprint'
-  | 'rose-clay';
+  | 'rose-clay'
+  | 'festive-snowfall'
+  | 'festive-pine'
+  | 'festive-crimson'
+  | 'festive-champagne'
+  | 'pro-obsidian-brass'
+  | 'pro-nordic-frost'
+  | 'pro-emerald-atelier'
+  | 'pro-copper-slate';
 
-export type CardFontId = 'sans' | 'serif' | 'mono' | 'book' | 'condensed';
+export type CardCollectionId = 'core' | 'festive' | 'premium';
 
-export type CardAspectRatio = '1:1' | '16:9';
+export type CardFontId =
+  | 'sans'
+  | 'serif'
+  | 'mono'
+  | 'book'
+  | 'condensed'
+  | 'fraunces'
+  | 'cormorant'
+  | 'bricolage'
+  | 'ibm-mono';
+
+export type CardAspectRatio = '1:1' | '16:9' | '4:5' | '9:16' | 'custom';
 
 export type CardVisibility = 'private' | 'public';
+
+export type CardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
+
+export interface CardModeMeta {
+  occasion?: string;
+  recipient?: string;
+  sender?: string;
+  badge?: string;
+  ctaText?: string;
+}
+
+export interface CardCustomDimensions {
+  width: number;
+  height: number;
+}
+
+export interface CardMediaConfig {
+  backgroundImageUrl?: string;
+  logoImageUrl?: string;
+  overlayOpacity?: number;
+}
+
+export type CardTextAlign = 'left' | 'center' | 'right';
+export type CardVerticalAlign = 'top' | 'center' | 'bottom';
+export type CardPaddingScale = 'compact' | 'balanced' | 'airy';
+export type CardAccentStyle = 'bar' | 'quotes' | 'frame' | 'none';
+export type CardPatternOverlay = 'auto' | 'snow' | 'sparkles' | 'grid' | 'none';
+
+export interface CardLayoutConfig {
+  textAlign: CardTextAlign;
+  verticalAlign: CardVerticalAlign;
+  paddingScale: CardPaddingScale;
+  fontScale: number;
+  accentStyle: CardAccentStyle;
+  backdropStrength: number;
+  patternOverlay: CardPatternOverlay;
+}
+
+export const DEFAULT_CARD_LAYOUT: CardLayoutConfig = {
+  textAlign: 'left',
+  verticalAlign: 'center',
+  paddingScale: 'balanced',
+  fontScale: 1,
+  accentStyle: 'bar',
+  backdropStrength: 50,
+  patternOverlay: 'auto',
+};
+
+export interface BrandKitConfig {
+  brandName: string;
+  watermarkText: string;
+  accentColor: string;
+  defaultTheme: CardThemeId;
+  defaultFont: CardFontId;
+  logoUrl?: string;
+}
+
+export const DEFAULT_BRAND_KIT: BrandKitConfig = {
+  brandName: '',
+  watermarkText: '',
+  accentColor: '#D4AF37',
+  defaultTheme: 'midnight-dark',
+  defaultFont: 'sans',
+  logoUrl: '',
+};
 
 export interface CardThemeConfig {
   id: CardThemeId;
   name: string;
   shortName: string;
+  collection: CardCollectionId;
+  isPro?: boolean;
   description: string;
   swatchClass: string;
   previewBgClass: string;
@@ -26,6 +112,7 @@ export interface CardThemeConfig {
   metaTextClass: string;
   dividerClass: string;
   accentBarColor: string;
+  isLight: boolean;
 }
 
 export interface CardState {
@@ -33,9 +120,255 @@ export interface CardState {
   author: string;
   theme: CardThemeId;
   font: CardFontId;
+  customFontFamily?: string;
   aspectRatio: CardAspectRatio;
+  customDimensions?: CardCustomDimensions;
+  mode?: CardMode;
+  modeMeta?: CardModeMeta;
+  imageMedia?: CardMediaConfig;
   showWatermark: boolean;
   visibility?: CardVisibility;
+  layout?: Partial<CardLayoutConfig>;
+  folderId?: string;
+  teamId?: string;
+  remixedFrom?: string;
+}
+
+export interface CardVersionSnapshot {
+  versionId: string;
+  savedAtMs: number;
+  quote: string;
+  author: string;
+  theme: CardThemeId;
+  font: CardFontId;
+  customFontFamily?: string;
+  aspectRatio: CardAspectRatio;
+  customDimensions?: CardCustomDimensions;
+  mode?: CardMode;
+  modeMeta?: CardModeMeta;
+  imageMedia?: CardMediaConfig;
+  layout?: Partial<CardLayoutConfig>;
+}
+
+export interface FolderRecord {
+  id: string;
+  ownerId: string;
+  teamId?: string;
+  name: string;
+  createdAtMs: number;
+}
+
+export type TeamMemberRole = 'owner' | 'editor' | 'viewer';
+
+export interface TeamMember {
+  userId: string;
+  username: string;
+  fullName: string;
+  role: TeamMemberRole;
+}
+
+export interface TeamWorkspace {
+  id: string;
+  name: string;
+  ownerId: string;
+  members: TeamMember[];
+  brandKit: BrandKitConfig;
+  createdAtMs: number;
+}
+
+export interface CommunityTemplate {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  name: string;
+  category: string;
+  description: string;
+  cardState: {
+    quote: string;
+    author: string;
+    theme: CardThemeId;
+    font: CardFontId;
+    aspectRatio: CardAspectRatio;
+    customDimensions?: CardCustomDimensions;
+    mode?: CardMode;
+    modeMeta?: CardModeMeta;
+    layout?: Partial<CardLayoutConfig>;
+  };
+  installCount: number;
+  createdAtMs: number;
+}
+
+export type FeedbackCategory = 'Feature' | 'Theme' | 'Improvement' | 'Bug';
+export type FeedbackStatus = 'open' | 'planned' | 'shipped';
+
+export interface FeedbackComment {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface FeedbackItem {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  title: string;
+  category: FeedbackCategory;
+  description: string;
+  status: FeedbackStatus;
+  votes: string[];
+  comments: FeedbackComment[];
+  createdAtMs: number;
+}
+
+export interface OwnerMessage {
+  id: string;
+  recipientEmail: string;
+  feedbackId?: string;
+  source: 'feedback' | 'support' | 'direct';
+  category: string;
+  title: string;
+  body: string;
+  senderUserId?: string;
+  senderUsername: string;
+  senderEmail?: string;
+  status: 'unread' | 'read' | 'replied';
+  ownerReply?: string;
+  createdAtMs: number;
+  repliedAtMs?: number;
+}
+
+export function getCardPixelDimensions(
+  aspectRatio: CardAspectRatio,
+  custom?: CardCustomDimensions
+): { width: number; height: number } {
+  if (aspectRatio === '16:9') return { width: 1600, height: 900 };
+  if (aspectRatio === '4:5') return { width: 1200, height: 1500 };
+  if (aspectRatio === '9:16') return { width: 1080, height: 1920 };
+  if (aspectRatio === 'custom' && custom) {
+    const w = Math.min(2400, Math.max(600, Math.round(Number(custom.width) || 1200)));
+    const h = Math.min(2400, Math.max(600, Math.round(Number(custom.height) || 1200)));
+    return { width: w, height: h };
+  }
+  return { width: 1200, height: 1200 };
+}
+
+export function resolveCardLayout(layout?: Partial<CardLayoutConfig>): CardLayoutConfig {
+  return {
+    textAlign:
+      layout?.textAlign === 'center' || layout?.textAlign === 'right'
+        ? layout.textAlign
+        : 'left',
+    verticalAlign:
+      layout?.verticalAlign === 'top' || layout?.verticalAlign === 'bottom'
+        ? layout.verticalAlign
+        : 'center',
+    paddingScale:
+      layout?.paddingScale === 'compact' || layout?.paddingScale === 'airy'
+        ? layout.paddingScale
+        : 'balanced',
+    fontScale:
+      typeof layout?.fontScale === 'number' && Number.isFinite(layout.fontScale)
+        ? Math.min(1.25, Math.max(0.85, layout.fontScale))
+        : 1,
+    accentStyle:
+      layout?.accentStyle === 'quotes' ||
+      layout?.accentStyle === 'frame' ||
+      layout?.accentStyle === 'none'
+        ? layout.accentStyle
+        : 'bar',
+    backdropStrength:
+      typeof layout?.backdropStrength === 'number' &&
+      Number.isFinite(layout.backdropStrength)
+        ? Math.min(100, Math.max(0, layout.backdropStrength))
+        : 50,
+    patternOverlay:
+      layout?.patternOverlay === 'snow' ||
+      layout?.patternOverlay === 'sparkles' ||
+      layout?.patternOverlay === 'grid' ||
+      layout?.patternOverlay === 'none'
+        ? layout.patternOverlay
+        : 'auto',
+  };
+}
+
+export interface DailyQuoteEntry {
+  quote: string;
+  author: string;
+  theme: CardThemeId;
+  font: CardFontId;
+}
+
+export const QUOTE_OF_THE_DAY_POOL: DailyQuoteEntry[] = [
+  {
+    quote: 'Small daily ships compound into products nobody thought a tiny team could build.',
+    author: 'Daily Dispatch · LogToCard',
+    theme: 'midnight-dark',
+    font: 'sans',
+  },
+  {
+    quote: 'Clarity is what remains when every unnecessary word and pixel has been edited out.',
+    author: 'Craft Note · Kontyra',
+    theme: 'warm-paper',
+    font: 'serif',
+  },
+  {
+    quote: 'Build the tool you wish existed five years ago, then polish every edge until it disappears.',
+    author: 'Founder Memo',
+    theme: 'ocean-dusk',
+    font: 'book',
+  },
+  {
+    quote: 'Write for the builder reading your changelog six months from today.',
+    author: 'Engineering Log',
+    theme: 'blueprint',
+    font: 'mono',
+  },
+  {
+    quote: 'Gratitude turns what we finished this season into momentum for what comes next.',
+    author: 'Seasonal Reflection',
+    theme: 'festive-pine',
+    font: 'serif',
+  },
+  {
+    quote: 'Momentum is quiet: one shipped commit, one shared note, one honest improvement at a time.',
+    author: 'Builder Habits',
+    theme: 'bold-monochrome',
+    font: 'condensed',
+  },
+  {
+    quote: 'Good software respects attention. Great software gives time back.',
+    author: 'Studio Principle',
+    theme: 'glass-gradient',
+    font: 'sans',
+  },
+  {
+    quote: 'Celebrate milestones aloud—every finished sprint deserves a frame worth keeping.',
+    author: 'Year-End Notes',
+    theme: 'festive-champagne',
+    font: 'book',
+  },
+  {
+    quote: 'Constraints sharpen style. Give a raw thought a disciplined frame and it becomes memorable.',
+    author: 'Visual Notes',
+    theme: 'rose-clay',
+    font: 'serif',
+  },
+  {
+    quote: 'Keep the core generous, the craft unmistakable, and the workflow effortless.',
+    author: 'Product Ethos',
+    theme: 'festive-snowfall',
+    font: 'mono',
+  },
+];
+
+export function getQuoteOfTheDay(offset = 0): DailyQuoteEntry {
+  const now = new Date();
+  const daySeed =
+    now.getUTCFullYear() * 372 + (now.getUTCMonth() + 1) * 31 + now.getUTCDate() + offset;
+  const idx = Math.abs(daySeed) % QUOTE_OF_THE_DAY_POOL.length;
+  return QUOTE_OF_THE_DAY_POOL[idx];
 }
 
 export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
@@ -43,6 +376,7 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     id: 'midnight-dark',
     name: 'Midnight Dark',
     shortName: 'Midnight',
+    collection: 'core',
     description: 'Deep obsidian surface with crisp white typography and subtle hairline framing.',
     swatchClass: 'bg-[#09090B] ring-1 ring-zinc-400/50',
     previewBgClass: 'bg-[#09090B]',
@@ -51,11 +385,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-zinc-400',
     dividerClass: 'border-white/12',
     accentBarColor: '#FAFAFA',
+    isLight: false,
   },
   'warm-paper': {
     id: 'warm-paper',
     name: 'Warm Editorial Paper',
     shortName: 'Paper',
+    collection: 'core',
     description: 'Tactile archival stock with deep charcoal ink for essays and book highlights.',
     swatchClass: 'bg-[#F5F1E8] ring-1 ring-black/20',
     previewBgClass: 'bg-[#F5F1E8]',
@@ -64,11 +400,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-[#6A6358]',
     dividerClass: 'border-[#181613]/15',
     accentBarColor: '#3F3A34',
+    isLight: true,
   },
   'glass-gradient': {
     id: 'glass-gradient',
     name: 'Sleek Glass Gradient',
     shortName: 'Glass',
+    collection: 'core',
     description: 'Layered monochrome graphite wash with frosted specular glass framing.',
     swatchClass: 'bg-gradient-to-br from-[#3F3F46] via-[#18181B] to-[#09090B] ring-1 ring-white/30',
     previewBgClass: 'bg-gradient-to-br from-[#27272A] via-[#121215] to-[#09090B]',
@@ -77,11 +415,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-zinc-300',
     dividerClass: 'border-white/15',
     accentBarColor: '#E4E4E7',
+    isLight: false,
   },
   'bold-monochrome': {
     id: 'bold-monochrome',
     name: 'Bold Monochrome',
     shortName: 'Mono',
+    collection: 'core',
     description: 'Stark high-contrast Swiss print layout built for sharp technical statements.',
     swatchClass: 'bg-white ring-1 ring-zinc-900/40',
     previewBgClass: 'bg-white',
@@ -90,11 +430,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-zinc-600',
     dividerClass: 'border-zinc-950/20',
     accentBarColor: '#09090B',
+    isLight: true,
   },
   'ocean-dusk': {
     id: 'ocean-dusk',
     name: 'Ocean Dusk',
     shortName: 'Ocean',
+    collection: 'core',
     description: 'Deep teal and blue gradient with a cool, cinematic contrast.',
     swatchClass: 'bg-gradient-to-br from-[#164E63] to-[#082F49] ring-1 ring-cyan-200/30',
     previewBgClass: 'bg-gradient-to-br from-[#164E63] via-[#0F3B4B] to-[#082F49]',
@@ -103,11 +445,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-cyan-100/75',
     dividerClass: 'border-cyan-100/20',
     accentBarColor: '#67E8F9',
+    isLight: false,
   },
   'citrus-pop': {
     id: 'citrus-pop',
     name: 'Citrus Pop',
     shortName: 'Citrus',
+    collection: 'core',
     description: 'A bright sunlit yellow-green wash with crisp ink contrast.',
     swatchClass: 'bg-gradient-to-br from-[#FDE68A] to-[#A3C76A] ring-1 ring-lime-900/20',
     previewBgClass: 'bg-gradient-to-br from-[#FDE68A] via-[#E8D987] to-[#A3C76A]',
@@ -116,11 +460,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-[#465337]',
     dividerClass: 'border-[#26351C]/20',
     accentBarColor: '#506B2A',
+    isLight: true,
   },
   blueprint: {
     id: 'blueprint',
     name: 'Blue Print',
     shortName: 'Blueprint',
+    collection: 'core',
     description: 'Technical midnight blue with bright drafting-line accents.',
     swatchClass: 'bg-[#183B68] ring-1 ring-sky-200/35',
     previewBgClass: 'bg-[#183B68]',
@@ -129,11 +475,13 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-sky-100/75',
     dividerClass: 'border-sky-100/25',
     accentBarColor: '#7DD3FC',
+    isLight: false,
   },
   'rose-clay': {
     id: 'rose-clay',
     name: 'Rose Clay',
     shortName: 'Rose',
+    collection: 'core',
     description: 'Soft clay and blush gradient for warm editorial notes.',
     swatchClass: 'bg-gradient-to-br from-[#F6D8CE] to-[#D99A89] ring-1 ring-rose-950/20',
     previewBgClass: 'bg-gradient-to-br from-[#F6D8CE] via-[#EAC2B0] to-[#D99A89]',
@@ -142,6 +490,131 @@ export const CARD_THEMES: Record<CardThemeId, CardThemeConfig> = {
     metaTextClass: 'text-[#65443D]',
     dividerClass: 'border-[#51332D]/20',
     accentBarColor: '#8D5145',
+    isLight: true,
+  },
+  'festive-snowfall': {
+    id: 'festive-snowfall',
+    name: 'Snowfall Midnight',
+    shortName: 'Snowfall',
+    collection: 'festive',
+    description: 'Winter night indigo with subtle snowfall flecks and crisp silver starlight.',
+    swatchClass: 'bg-gradient-to-br from-[#1E293B] via-[#0F172A] to-[#020617] ring-1 ring-sky-200/40',
+    previewBgClass: 'bg-gradient-to-br from-[#1E293B] via-[#0F172A] to-[#020617]',
+    previewBorderClass: 'border-sky-200/25',
+    quoteTextClass: 'text-[#F8FAFC]',
+    metaTextClass: 'text-sky-200/80',
+    dividerClass: 'border-sky-200/20',
+    accentBarColor: '#BAE6FD',
+    isLight: false,
+  },
+  'festive-pine': {
+    id: 'festive-pine',
+    name: 'Winter Pine & Brass',
+    shortName: 'Pine',
+    collection: 'festive',
+    description: 'Deep evergreen forest surface accented with warm holiday brass framing.',
+    swatchClass: 'bg-gradient-to-br from-[#143326] via-[#0D231A] to-[#07140F] ring-1 ring-amber-300/40',
+    previewBgClass: 'bg-gradient-to-br from-[#143326] via-[#0D231A] to-[#07140F]',
+    previewBorderClass: 'border-amber-200/25',
+    quoteTextClass: 'text-[#FAF6EE]',
+    metaTextClass: 'text-amber-100/75',
+    dividerClass: 'border-amber-200/20',
+    accentBarColor: '#E5C17B',
+    isLight: false,
+  },
+  'festive-crimson': {
+    id: 'festive-crimson',
+    name: 'Crimson Velvet',
+    shortName: 'Velvet',
+    collection: 'festive',
+    description: 'Rich spiced berry and garnet velvet backdrop with warm ivory typography.',
+    swatchClass: 'bg-gradient-to-br from-[#6B1829] via-[#480F1B] to-[#26070D] ring-1 ring-rose-200/35',
+    previewBgClass: 'bg-gradient-to-br from-[#6B1829] via-[#480F1B] to-[#26070D]',
+    previewBorderClass: 'border-amber-100/25',
+    quoteTextClass: 'text-[#FFF8F2]',
+    metaTextClass: 'text-rose-100/75',
+    dividerClass: 'border-amber-100/20',
+    accentBarColor: '#F3D5A5',
+    isLight: false,
+  },
+  'festive-champagne': {
+    id: 'festive-champagne',
+    name: 'Frosted Champagne',
+    shortName: 'Champagne',
+    collection: 'festive',
+    description: 'Warm winter ivory and champagne gold dust for year-end reflections.',
+    swatchClass: 'bg-gradient-to-br from-[#FFFDF7] via-[#F7EDD9] to-[#E6D1AE] ring-1 ring-amber-900/20',
+    previewBgClass: 'bg-gradient-to-br from-[#FFFDF7] via-[#F7EDD9] to-[#E6D1AE]',
+    previewBorderClass: 'border-[#C9A86A]/45',
+    quoteTextClass: 'text-[#2B2113]',
+    metaTextClass: 'text-[#6E5636]',
+    dividerClass: 'border-[#8C6D3F]/20',
+    accentBarColor: '#9E7432',
+    isLight: true,
+  },
+  'pro-obsidian-brass': {
+    id: 'pro-obsidian-brass',
+    name: 'Obsidian Brass',
+    shortName: 'Brass',
+    collection: 'premium',
+    isPro: true,
+    description: 'Signature executive dark carbon surface with brushed metallic gold accents.',
+    swatchClass: 'bg-gradient-to-br from-[#1C1917] via-[#0C0A09] to-[#000000] ring-1 ring-amber-400/50',
+    previewBgClass: 'bg-gradient-to-br from-[#1C1917] via-[#0C0A09] to-[#000000]',
+    previewBorderClass: 'border-amber-400/30',
+    quoteTextClass: 'text-[#FAF5EA]',
+    metaTextClass: 'text-amber-200/75',
+    dividerClass: 'border-amber-300/20',
+    accentBarColor: '#D4AF37',
+    isLight: false,
+  },
+  'pro-nordic-frost': {
+    id: 'pro-nordic-frost',
+    name: 'Nordic Frost',
+    shortName: 'Nordic',
+    collection: 'premium',
+    isPro: true,
+    description: 'Glacial architectural mist with razor-sharp slate ink and crisp framing.',
+    swatchClass: 'bg-gradient-to-br from-[#F8FAFC] via-[#E2E8F0] to-[#CBD5E1] ring-1 ring-slate-900/20',
+    previewBgClass: 'bg-gradient-to-br from-[#F8FAFC] via-[#E2E8F0] to-[#CBD5E1]',
+    previewBorderClass: 'border-slate-900/20',
+    quoteTextClass: 'text-[#0F172A]',
+    metaTextClass: 'text-[#475569]',
+    dividerClass: 'border-slate-900/15',
+    accentBarColor: '#0F172A',
+    isLight: true,
+  },
+  'pro-emerald-atelier': {
+    id: 'pro-emerald-atelier',
+    name: 'Emerald Atelier',
+    shortName: 'Atelier',
+    collection: 'premium',
+    isPro: true,
+    description: 'Studio malachite stone depth crafted for essays, design notes, and launches.',
+    swatchClass: 'bg-gradient-to-br from-[#064E3B] via-[#022C22] to-[#011812] ring-1 ring-emerald-300/40',
+    previewBgClass: 'bg-gradient-to-br from-[#064E3B] via-[#022C22] to-[#011812]',
+    previewBorderClass: 'border-emerald-200/25',
+    quoteTextClass: 'text-[#ECFDF5]',
+    metaTextClass: 'text-emerald-200/75',
+    dividerClass: 'border-emerald-200/20',
+    accentBarColor: '#6EE7B7',
+    isLight: false,
+  },
+  'pro-copper-slate': {
+    id: 'pro-copper-slate',
+    name: 'Copper Slate',
+    shortName: 'Copper',
+    collection: 'premium',
+    isPro: true,
+    description: 'Dark volcanic slate lit with warm copper highlight bars and deep contrast.',
+    swatchClass: 'bg-gradient-to-br from-[#27272A] via-[#18181B] to-[#09090B] ring-1 ring-orange-300/45',
+    previewBgClass: 'bg-gradient-to-br from-[#27272A] via-[#1C1615] to-[#09090B]',
+    previewBorderClass: 'border-orange-300/25',
+    quoteTextClass: 'text-[#FFF7ED]',
+    metaTextClass: 'text-orange-200/75',
+    dividerClass: 'border-orange-200/20',
+    accentBarColor: '#FB923C',
+    isLight: false,
   },
 };
 
@@ -154,12 +627,147 @@ export const CARD_THEME_LIST: CardThemeConfig[] = [
   CARD_THEMES['citrus-pop'],
   CARD_THEMES.blueprint,
   CARD_THEMES['rose-clay'],
+  CARD_THEMES['festive-snowfall'],
+  CARD_THEMES['festive-pine'],
+  CARD_THEMES['festive-crimson'],
+  CARD_THEMES['festive-champagne'],
+  CARD_THEMES['pro-obsidian-brass'],
+  CARD_THEMES['pro-nordic-frost'],
+  CARD_THEMES['pro-emerald-atelier'],
+  CARD_THEMES['pro-copper-slate'],
 ];
 
-export const CARD_FONTS: { id: CardFontId; label: string; cssFamily: string }[] = [
+export interface CardFontConfig {
+  id: CardFontId;
+  label: string;
+  cssFamily: string;
+  isPro?: boolean;
+}
+
+export const CARD_FONTS: CardFontConfig[] = [
   { id: 'sans', label: 'Geometric', cssFamily: '"Plus Jakarta Sans", sans-serif' },
   { id: 'serif', label: 'Editorial', cssFamily: '"Playfair Display", Georgia, serif' },
   { id: 'mono', label: 'Monospace', cssFamily: '"JetBrains Mono", monospace' },
   { id: 'book', label: 'Book Serif', cssFamily: 'Georgia, "Times New Roman", serif' },
-  { id: 'condensed', label: 'Condensed', cssFamily: '"Arial Narrow", Arial, sans-serif' },
+  { id: 'condensed', label: 'Condensed', cssFamily: '"Barlow Condensed", "Arial Narrow", Arial, sans-serif' },
+  { id: 'fraunces', label: 'Fraunces', cssFamily: '"Fraunces", Georgia, serif', isPro: true },
+  { id: 'cormorant', label: 'Cormorant', cssFamily: '"Cormorant Garamond", Georgia, serif', isPro: true },
+  { id: 'bricolage', label: 'Bricolage', cssFamily: '"Bricolage Grotesque", sans-serif', isPro: true },
+  { id: 'ibm-mono', label: 'IBM Tech', cssFamily: '"IBM Plex Mono", monospace', isPro: true },
+];
+
+export interface CardTemplate {
+  id: string;
+  name: string;
+  category: string;
+  isPro?: boolean;
+  quote: string;
+  author: string;
+  theme: CardThemeId;
+  font: CardFontId;
+  aspectRatio: CardAspectRatio;
+  mode?: CardMode;
+  modeMeta?: CardModeMeta;
+  layout: Partial<CardLayoutConfig>;
+}
+
+export const CARD_TEMPLATES: CardTemplate[] = [
+  {
+    id: 'daily-milestone',
+    name: 'Daily Milestone',
+    category: 'Core',
+    quote: 'Running a milestone beats jogging a few steps.',
+    author: '@alexrivera',
+    theme: 'midnight-dark',
+    font: 'sans',
+    aspectRatio: '1:1',
+    layout: { textAlign: 'left', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'auto' },
+  },
+  {
+    id: 'holiday-toast',
+    name: 'Festive Season Note',
+    category: 'Festive',
+    quote: 'Wishing builders, friends, and readers a calm, joyful end to the year and bright momentum ahead.',
+    author: 'Warm Season Greetings · December 2026',
+    theme: 'festive-pine',
+    font: 'serif',
+    aspectRatio: '1:1',
+    mode: 'greeting',
+    modeMeta: { occasion: 'Season Greetings', recipient: 'Builders & Friends', sender: 'With gratitude' },
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'snow' },
+  },
+  {
+    id: 'winter-changelog',
+    name: 'Year-End Release',
+    category: 'Festive',
+    quote: 'Q4 wrapped: 14 shipped releases, zero downtime nights, and grateful users around the world.',
+    author: 'changelog/kontyra',
+    theme: 'festive-snowfall',
+    font: 'mono',
+    aspectRatio: '16:9',
+    mode: 'announcement',
+    modeMeta: { badge: 'Release 2026', ctaText: 'Read full notes →' },
+    layout: { textAlign: 'left', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'snow' },
+  },
+  {
+    id: 'champagne-reflection',
+    name: 'Champagne Quote',
+    category: 'Festive',
+    quote: 'Gratitude turns what we built this season into fuel for what comes next.',
+    author: 'Year-End Reflections',
+    theme: 'festive-champagne',
+    font: 'book',
+    aspectRatio: '1:1',
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'sparkles' },
+  },
+  {
+    id: 'pro-manifesto',
+    name: 'Founder Manifesto',
+    category: 'Premium',
+    isPro: true,
+    quote: 'Build the tool you wish existed five years ago, then polish every edge until it disappears.',
+    author: 'Founder Memo',
+    theme: 'pro-obsidian-brass',
+    font: 'fraunces',
+    aspectRatio: '1:1',
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'airy', fontScale: 1.08, accentStyle: 'quotes', backdropStrength: 65, patternOverlay: 'sparkles' },
+  },
+  {
+    id: 'pro-executive-launch',
+    name: 'Executive Launch',
+    category: 'Premium',
+    isPro: true,
+    quote: 'Introducing our winter studio release: sharper precision, effortless exports, built for teams shipping weekly.',
+    author: 'Product Announcement · 2026',
+    theme: 'pro-nordic-frost',
+    font: 'bricolage',
+    aspectRatio: '16:9',
+    mode: 'announcement',
+    modeMeta: { badge: 'v2.7 Launch', ctaText: 'Explore Studio' },
+    layout: { textAlign: 'left', verticalAlign: 'center', paddingScale: 'airy', fontScale: 1.05, accentStyle: 'frame', backdropStrength: 55, patternOverlay: 'none' },
+  },
+  {
+    id: 'pro-editorial-pullquote',
+    name: 'Editorial Pull Quote',
+    category: 'Premium',
+    isPro: true,
+    quote: 'Great design feels inevitable only after a hundred quiet subtractions.',
+    author: 'Studio Monograph · Issue 12',
+    theme: 'pro-emerald-atelier',
+    font: 'cormorant',
+    aspectRatio: '4:5',
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'airy', fontScale: 1.15, accentStyle: 'quotes', backdropStrength: 60, patternOverlay: 'sparkles' },
+  },
+  {
+    id: 'pro-metric-dispatch',
+    name: 'Metric Dispatch',
+    category: 'Premium',
+    isPro: true,
+    quote: '99.98% uptime across 4.2M rendered PNG exports — zero server queues, pure client precision.',
+    author: 'engineering/metrics',
+    theme: 'pro-copper-slate',
+    font: 'ibm-mono',
+    aspectRatio: '16:9',
+    layout: { textAlign: 'left', verticalAlign: 'bottom', paddingScale: 'compact', fontScale: 0.96, accentStyle: 'frame', backdropStrength: 50, patternOverlay: 'grid' },
+  },
 ];

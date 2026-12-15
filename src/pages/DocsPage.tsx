@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
+import { apiSendSupportMessage } from '../services/cardRepository';
 import { DocPageId } from '../types/routes';
 
 interface DocsPageProps {
@@ -48,18 +49,28 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSent, setSupportSent] = useState(false);
 
-  const handleSupportSubmit = (e: React.FormEvent) => {
+  const handleSupportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail.trim())) {
       setSupportError('Enter a valid email address.');
       return;
     }
     if (supportMsg.trim().length < 8) {
-      setSupportError('Please include a short message.');
+      setSupportError('Please include a short message (8+ characters).');
       return;
     }
     setSupportError(null);
-    setSupportSent(true);
+    try {
+      await apiSendSupportMessage({
+        email: supportEmail.trim(),
+        message: supportMsg.trim(),
+      });
+      setSupportSent(true);
+    } catch (err) {
+      setSupportError(
+        err instanceof Error ? err.message : 'Unable to send support message.'
+      );
+    }
   };
 
   const currentLabel =
@@ -217,12 +228,15 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   3. Export &amp; Cloud Storage Specs
                 </h2>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
-                  <li>Format: Uncompressed lossless PNG (sRGB)</li>
+                  <li>Format: Uncompressed lossless PNG (sRGB) + Multi-Card Bulk ZIP</li>
                   <li>Square 1:1 Dimensions: 1200 × 1200 px (up to 3600 × 3600 px at 3×)</li>
                   <li>Wide 16:9 Dimensions: 1600 × 900 px (up to 4800 × 2700 px at 3×)</li>
+                  <li>Portrait 4:5 Dimensions: 1200 × 1500 px (up to 3600 × 4500 px at 3×)</li>
+                  <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 3240 × 5760 px at 3×)</li>
+                  <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
                   <li>Storage Allowance: 25 saved cards (Free Starter) / 500 cards (Pro)</li>
-                  <li>Cloud Save: Cloudflare R2 PNG snapshot + workspace metadata</li>
+                  <li>Cloud Save: Cloudflare R2 PNG snapshots, backdrop/logo assets &amp; metadata</li>
                 </ul>
               </div>
             </div>
@@ -274,12 +288,25 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               </div>
               <div className="space-y-6 border-t border-zinc-200 pt-6 dark:border-[#27272A]">
                 <div>
-                  <div className="text-xs font-mono text-zinc-500">Latest update</div>
+                  <div className="text-xs font-mono text-zinc-500">v2.7 · December 2026 (Latest)</div>
                   <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Mobile Navigation &amp; More Reliable Card Deletion
+                    Authenticated Studio Architecture, Creation Modes, Image Layers, Teams, Marketplace &amp; Community
+                  </h2>
+                  <ul className="mt-2 list-disc pl-5 space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li>Separated the public discovery landing page (no mobile bottom bar when signed out) from the authenticated Studio, Dashboard, and Account workspace.</li>
+                    <li>Added Greeting Card, Announcement, and Quote of the Day creation modes alongside Standard Quote cards.</li>
+                    <li>Added 4:5 Portrait, 9:16 Vertical Story, custom pixel dimensions (600–2400 px), R2 photo backdrop uploads with scrim slider, brand logo badges, and multi-card Bulk ZIP export.</li>
+                    <li>Launched Dashboard Folders, one-click Card Duplication, and 15-step Version History snapshots with restore.</li>
+                    <li>Introduced Team Workspaces with shared folders and Brand Kits, public /@username creator profiles, Card Likes &amp; Bookmarks, Explore Remixing, Template Marketplace, and the Collective Feedback board.</li>
+                  </ul>
+                </div>
+                <div>
+                  <div className="text-xs font-mono text-zinc-500">v2.6 · December 2026</div>
+                  <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    Festive Season &amp; Pro Studio Collections, Custom Fonts, Layering, Brand Kits &amp; 3× Exports
                   </h2>
                   <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
-                    Added Explore to the four-button mobile navigation and made the full destination list available from the mobile menu. Card deletion now succeeds even when cleanup of its stored PNG encounters an error.
+                    Added 4 Festive Season surfaces, 4 Pro Studio themes, 4 new typographic families plus custom .woff2/.ttf/.otf font uploads, positioning &amp; layering inspector, Brand Kits, up to 3× print-grade PNG exports, expanded storage tiers (25 / 500 cards), per-card analytics, and the permanent LogToCard · Kontyra attribution mark.
                   </p>
                 </div>
                 <div>
@@ -452,7 +479,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   </p>
                 </div>
               ) : (
-                <form onSubmit={handleSupportSubmit} noValidate className="space-y-4">
+                <form onSubmit={(e) => void handleSupportSubmit(e)} noValidate className="space-y-4">
                   <div>
                     <label
                       htmlFor="doc-support-email"

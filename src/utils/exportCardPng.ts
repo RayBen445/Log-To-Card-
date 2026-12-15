@@ -1,6 +1,18 @@
-import { CardFontId, CardState } from '../types/card';
+import {
+  CARD_THEMES,
+  CardFontId,
+  CardLayoutConfig,
+  CardState,
+  CardThemeId,
+  getCardPixelDimensions,
+  resolveCardLayout,
+} from '../types/card';
+import { registerAllStoredCustomFonts } from './customFonts';
 
-function getCanvasFontFamily(font: CardFontId): string {
+function getCanvasFontFamily(font: CardFontId, customFontFamily?: string): string {
+  if (customFontFamily && customFontFamily.trim()) {
+    return `"${customFontFamily.replace(/"/g, '')}", "Plus Jakarta Sans", sans-serif`;
+  }
   switch (font) {
     case 'serif':
       return '"Playfair Display", Georgia, serif';
@@ -9,7 +21,15 @@ function getCanvasFontFamily(font: CardFontId): string {
     case 'book':
       return 'Georgia, "Times New Roman", serif';
     case 'condensed':
-      return '"Arial Narrow", Arial, sans-serif';
+      return '"Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+    case 'fraunces':
+      return '"Fraunces", Georgia, serif';
+    case 'cormorant':
+      return '"Cormorant Garamond", Georgia, serif';
+    case 'bricolage':
+      return '"Bricolage Grotesque", sans-serif';
+    case 'ibm-mono':
+      return '"IBM Plex Mono", monospace';
     case 'sans':
     default:
       return '"Plus Jakarta Sans", system-ui, sans-serif';
@@ -75,46 +95,176 @@ function roundRectPath(
   ctx.closePath();
 }
 
+function resolveEffectivePattern(
+  theme: CardThemeId,
+  layout: CardLayoutConfig
+): 'snow' | 'sparkles' | 'grid' | 'none' {
+  if (layout.patternOverlay !== 'auto') {
+    return layout.patternOverlay;
+  }
+  if (theme === 'festive-snowfall') return 'snow';
+  if (theme === 'festive-champagne' || theme === 'festive-pine' || theme === 'festive-crimson') {
+    return 'sparkles';
+  }
+  if (theme === 'blueprint') return 'grid';
+  return 'none';
+}
+
+function seededPoint(index: number, seedOffset: number): number {
+  const x = Math.sin(index * 127.1 + seedOffset * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function drawSeasonalOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  pattern: 'snow' | 'sparkles' | 'grid' | 'none',
+  isLight: boolean
+) {
+  if (pattern === 'none') return;
+
+  if (pattern === 'grid') {
+    ctx.save();
+    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(125, 211, 252, 0.12)';
+    ctx.lineWidth = 1;
+    for (let x = 48; x < width; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+    for (let y = 48; y < height; y += 48) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (pattern === 'snow') {
+    ctx.save();
+    for (let i = 0; i < 48; i++) {
+      const px = seededPoint(i, 1) * width;
+      const py = seededPoint(i, 2) * height;
+      const r = 1.5 + seededPoint(i, 3) * 4;
+      const alpha = 0.14 + seededPoint(i, 4) * 0.34;
+      ctx.fillStyle = isLight
+        ? `rgba(15, 23, 42, ${alpha * 0.45})`
+        : `rgba(224, 242, 254, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let j = 0; j < 7; j++) {
+      const sx = 90 + seededPoint(j, 7) * (width - 180);
+      const sy = 80 + seededPoint(j, 8) * (height - 160);
+      const arm = 7 + seededPoint(j, 9) * 7;
+      ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.22)' : 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sx - arm, sy);
+      ctx.lineTo(sx + arm, sy);
+      ctx.moveTo(sx, sy - arm);
+      ctx.lineTo(sx, sy + arm);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (pattern === 'sparkles') {
+    ctx.save();
+    for (let i = 0; i < 36; i++) {
+      const px = seededPoint(i, 11) * width;
+      const py = seededPoint(i, 12) * height;
+      const r = 1.4 + seededPoint(i, 13) * 2.8;
+      const alpha = 0.16 + seededPoint(i, 14) * 0.32;
+      ctx.fillStyle = isLight
+        ? `rgba(158, 116, 50, ${alpha})`
+        : `rgba(243, 213, 165, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+async function loadImageForCanvas(src: string): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+export interface RenderCardOptions {
+  customWatermark?: string;
+  brandName?: string;
+  brandAccentColor?: string;
+  brandLogoUrl?: string;
+  scale?: 1 | 2 | 3;
+}
+
 export async function renderCardToDataUrl(
   card: CardState,
-  customWatermark?: string
+  customWatermarkOrOptions?: string | RenderCardOptions
 ): Promise<string> {
+  const opts: RenderCardOptions =
+    typeof customWatermarkOrOptions === 'string'
+      ? { customWatermark: customWatermarkOrOptions }
+      : customWatermarkOrOptions || {};
+
+  await registerAllStoredCustomFonts();
   if (typeof document !== 'undefined' && document.fonts) {
     await document.fonts.ready;
   }
 
-  const isWide = card.aspectRatio === '16:9';
-  const width = isWide ? 1600 : 1200;
-  const height = isWide ? 900 : 1200;
+  const scale = opts.scale === 3 ? 3 : opts.scale === 2 ? 2 : 1;
+  const dims = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
+  const width = dims.width;
+  const height = dims.height;
+  const isWide = width > height * 1.15;
 
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not initialize 2D canvas context');
   }
+  ctx.scale(scale, scale);
 
-  // 1. Background fill per theme (pure monochrome + warm archival paper)
+  const layout = resolveCardLayout(card.layout);
+  const glowFactor = layout.backdropStrength / 50;
+  const themeMeta = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
+  const isLight = themeMeta.isLight;
+
   if (card.theme === 'midnight-dark') {
     ctx.fillStyle = '#09090B';
     ctx.fillRect(0, 0, width, height);
-
-    const glow = ctx.createRadialGradient(
-      width * 0.18,
-      height * 0.15,
-      20,
-      width * 0.18,
-      height * 0.15,
-      width * 0.72
-    );
-    glow.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
-    glow.addColorStop(0.55, 'rgba(255, 255, 255, 0.02)');
-    glow.addColorStop(1, 'rgba(9, 9, 11, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
-
+    if (glowFactor > 0) {
+      const glow = ctx.createRadialGradient(
+        width * 0.18,
+        height * 0.15,
+        20,
+        width * 0.18,
+        height * 0.15,
+        width * 0.72
+      );
+      glow.addColorStop(0, `rgba(255, 255, 255, ${0.08 * glowFactor})`);
+      glow.addColorStop(0.55, `rgba(255, 255, 255, ${0.02 * glowFactor})`);
+      glow.addColorStop(1, 'rgba(9, 9, 11, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, width, height);
+    }
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 2;
     roundRectPath(ctx, 28, 28, width - 56, height - 56, 28);
@@ -122,7 +272,6 @@ export async function renderCardToDataUrl(
   } else if (card.theme === 'warm-paper') {
     ctx.fillStyle = '#F5F1E8';
     ctx.fillRect(0, 0, width, height);
-
     const vignette = ctx.createRadialGradient(
       width * 0.5,
       height * 0.45,
@@ -135,7 +284,6 @@ export async function renderCardToDataUrl(
     vignette.addColorStop(1, 'rgba(218, 208, 190, 0.25)');
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, width, height);
-
     ctx.strokeStyle = 'rgba(24, 22, 19, 0.12)';
     ctx.lineWidth = 2;
     roundRectPath(ctx, 32, 32, width - 64, height - 64, 20);
@@ -146,32 +294,6 @@ export async function renderCardToDataUrl(
     bgGrad.addColorStop(0.5, '#121215');
     bgGrad.addColorStop(1, '#09090B');
     ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, width, height);
-
-    const orb1 = ctx.createRadialGradient(
-      width * 0.82,
-      height * 0.18,
-      10,
-      width * 0.82,
-      height * 0.18,
-      width * 0.45
-    );
-    orb1.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
-    orb1.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = orb1;
-    ctx.fillRect(0, 0, width, height);
-
-    const orb2 = ctx.createRadialGradient(
-      width * 0.15,
-      height * 0.85,
-      10,
-      width * 0.15,
-      height * 0.85,
-      width * 0.45
-    );
-    orb2.addColorStop(0, 'rgba(161, 161, 170, 0.12)');
-    orb2.addColorStop(1, 'rgba(161, 161, 170, 0)');
-    ctx.fillStyle = orb2;
     ctx.fillRect(0, 0, width, height);
 
     const panelPad = isWide ? 64 : 72;
@@ -215,20 +337,6 @@ export async function renderCardToDataUrl(
   } else if (card.theme === 'blueprint') {
     ctx.fillStyle = '#183B68';
     ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.12)';
-    ctx.lineWidth = 1;
-    for (let x = 48; x < width; x += 48) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = 48; y < height; y += 48) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
     ctx.strokeStyle = 'rgba(224, 242, 254, 0.28)';
     ctx.lineWidth = 2;
     roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
@@ -244,76 +352,168 @@ export async function renderCardToDataUrl(
     ctx.lineWidth = 2;
     roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
     ctx.stroke();
+  } else if (card.theme === 'festive-snowfall') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#1E293B');
+    grad.addColorStop(0.5, '#0F172A');
+    grad.addColorStop(1, '#020617');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'festive-pine') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#143326');
+    grad.addColorStop(0.55, '#0D231A');
+    grad.addColorStop(1, '#07140F');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(229, 193, 123, 0.32)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'festive-crimson') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#6B1829');
+    grad.addColorStop(0.55, '#480F1B');
+    grad.addColorStop(1, '#26070D');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(243, 213, 165, 0.28)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'festive-champagne') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#FFFDF7');
+    grad.addColorStop(0.55, '#F7EDD9');
+    grad.addColorStop(1, '#E6D1AE');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(158, 116, 50, 0.35)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'pro-obsidian-brass') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#1C1917');
+    grad.addColorStop(0.55, '#0C0A09');
+    grad.addColorStop(1, '#000000');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.34)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'pro-nordic-frost') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#F8FAFC');
+    grad.addColorStop(0.55, '#E2E8F0');
+    grad.addColorStop(1, '#CBD5E1');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 22);
+    ctx.stroke();
+  } else if (card.theme === 'pro-emerald-atelier') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#064E3B');
+    grad.addColorStop(0.55, '#022C22');
+    grad.addColorStop(1, '#011812');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(110, 231, 183, 0.28)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
+  } else if (card.theme === 'pro-copper-slate') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#27272A');
+    grad.addColorStop(0.55, '#1C1615');
+    grad.addColorStop(1, '#09090B');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.28)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, 30, 30, width - 60, height - 60, 24);
+    ctx.stroke();
   } else {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
-
     ctx.strokeStyle = '#09090B';
     ctx.lineWidth = 4;
     ctx.strokeRect(36, 36, width - 72, height - 72);
   }
 
-  const isLight =
-    card.theme === 'warm-paper' ||
-    card.theme === 'bold-monochrome' ||
-    card.theme === 'citrus-pop' ||
-    card.theme === 'rose-clay';
-  const primaryText =
-    card.theme === 'warm-paper'
+  // Optional Uploaded Background Image + Scrim
+  if (card.imageMedia?.backgroundImageUrl) {
+    const bgImg = await loadImageForCanvas(card.imageMedia.backgroundImageUrl);
+    if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+      const imgRatio = bgImg.naturalWidth / bgImg.naturalHeight;
+      const canvasRatio = width / height;
+      let drawW = width;
+      let drawH = height;
+      let drawX = 0;
+      let drawY = 0;
+      if (imgRatio > canvasRatio) {
+        drawH = height;
+        drawW = height * imgRatio;
+        drawX = (width - drawW) / 2;
+      } else {
+        drawW = width;
+        drawH = width / imgRatio;
+        drawY = (height - drawH) / 2;
+      }
+      ctx.drawImage(bgImg, drawX, drawY, drawW, drawH);
+
+      const scrimAlpha =
+        typeof card.imageMedia.overlayOpacity === 'number'
+          ? Math.min(0.9, Math.max(0, card.imageMedia.overlayOpacity / 100))
+          : 0.55;
+      ctx.fillStyle = isLight
+        ? `rgba(245, 241, 232, ${scrimAlpha})`
+        : `rgba(9, 9, 11, ${scrimAlpha})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+
+  const effectivePattern = resolveEffectivePattern(card.theme, layout);
+  drawSeasonalOverlay(ctx, width, height, effectivePattern, isLight);
+
+  if (layout.accentStyle === 'frame') {
+    ctx.save();
+    ctx.strokeStyle = isLight ? 'rgba(24, 22, 19, 0.22)' : 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = 1.5;
+    roundRectPath(ctx, 56, 56, width - 112, height - 112, 16);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const primaryText = isLight
+    ? card.theme === 'warm-paper'
       ? '#181613'
-      : card.theme === 'bold-monochrome'
-        ? '#09090B'
-        : card.theme === 'citrus-pop'
-          ? '#1E2712'
-          : card.theme === 'rose-clay'
-            ? '#34201E'
-            : '#FAFAFA';
-  const secondaryText =
-    card.theme === 'warm-paper'
-      ? '#6A6358'
-      : card.theme === 'bold-monochrome'
-        ? '#52525B'
-        : card.theme === 'citrus-pop'
-          ? '#465337'
-          : card.theme === 'rose-clay'
-            ? '#65443D'
-            : card.theme === 'ocean-dusk'
-              ? '#CFFAFE'
-              : card.theme === 'blueprint'
-                ? '#E0F2FE'
-                : '#A1A1AA';
-  const dividerColor =
-    card.theme === 'warm-paper'
-      ? 'rgba(24, 22, 19, 0.14)'
-      : card.theme === 'bold-monochrome'
-        ? 'rgba(9, 9, 11, 0.18)'
-        : card.theme === 'citrus-pop'
-          ? 'rgba(38, 53, 28, 0.2)'
-          : card.theme === 'rose-clay'
-            ? 'rgba(81, 51, 45, 0.2)'
-            : card.theme === 'ocean-dusk'
-              ? 'rgba(207, 250, 254, 0.24)'
-              : card.theme === 'blueprint'
-                ? 'rgba(224, 242, 254, 0.28)'
-                : 'rgba(255, 255, 255, 0.14)';
+      : card.theme === 'citrus-pop'
+        ? '#1E2712'
+        : card.theme === 'rose-clay'
+          ? '#34201E'
+          : card.theme === 'festive-champagne'
+            ? '#2B2113'
+            : '#09090B'
+    : '#FAFAFA';
+
+  const secondaryText = isLight ? '#52525B' : '#A1A1AA';
+  const dividerColor = isLight ? 'rgba(24, 22, 19, 0.16)' : 'rgba(255, 255, 255, 0.16)';
   const accentColor =
-    card.theme === 'warm-paper'
-      ? '#3F3A34'
-      : card.theme === 'bold-monochrome'
-        ? '#09090B'
-        : card.theme === 'ocean-dusk'
-          ? '#67E8F9'
-          : card.theme === 'citrus-pop'
-            ? '#506B2A'
-            : card.theme === 'blueprint'
-              ? '#7DD3FC'
-              : card.theme === 'rose-clay'
-                ? '#8D5145'
-                : '#FAFAFA';
+    opts.brandAccentColor && /^#[0-9A-Fa-f]{6}$/.test(opts.brandAccentColor)
+      ? opts.brandAccentColor
+      : themeMeta.accentBarColor;
 
   ctx.save();
   ctx.font = `600 26px "JetBrains Mono", monospace`;
-  ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.05)' : 'rgba(255, 255, 255, 0.05)';
+  ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.045)' : 'rgba(255, 255, 255, 0.045)';
   ctx.translate(width / 2, height / 2);
   ctx.rotate(-Math.PI / 12);
   for (let y = -height; y <= height; y += 220) {
@@ -323,49 +523,149 @@ export async function renderCardToDataUrl(
   }
   ctx.restore();
 
-  const outerPad =
-    card.theme === 'glass-gradient' ? (isWide ? 128 : 136) : isWide ? 112 : 116;
+  const padBonus =
+    layout.paddingScale === 'airy' ? 32 : layout.paddingScale === 'compact' ? -24 : 0;
+  const minSide = Math.min(width, height);
+  const basePad =
+    card.theme === 'glass-gradient'
+      ? Math.round(minSide * 0.115)
+      : Math.round(minSide * 0.095);
+  const outerPad = Math.max(68, basePad + padBonus);
   const contentWidth = width - outerPad * 2;
-  const fontFamily = getCanvasFontFamily(card.font);
+  const fontFamily = getCanvasFontFamily(card.font, card.customFontFamily);
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
 
   const charCount = rawQuote.length;
-  let fontSize: number;
-  if (isWide) {
-    if (charCount <= 60) fontSize = card.font === 'mono' ? 52 : 62;
-    else if (charCount <= 120) fontSize = card.font === 'mono' ? 42 : 50;
-    else if (charCount <= 200) fontSize = card.font === 'mono' ? 34 : 40;
-    else fontSize = card.font === 'mono' ? 28 : 34;
-  } else {
-    if (charCount <= 60) fontSize = card.font === 'mono' ? 54 : 66;
-    else if (charCount <= 120) fontSize = card.font === 'mono' ? 44 : 54;
-    else if (charCount <= 200) fontSize = card.font === 'mono' ? 36 : 44;
-    else fontSize = card.font === 'mono' ? 30 : 36;
-  }
+  const isMono = card.font === 'mono' || card.font === 'ibm-mono';
+  let baseFontSize: number;
+  const scaleTo1200 = Math.min(1.2, Math.max(0.7, minSide / 1200));
+  if (charCount <= 60) baseFontSize = Math.round((isMono ? 52 : 62) * scaleTo1200);
+  else if (charCount <= 120) baseFontSize = Math.round((isMono ? 42 : 50) * scaleTo1200);
+  else if (charCount <= 200) baseFontSize = Math.round((isMono ? 34 : 40) * scaleTo1200);
+  else baseFontSize = Math.round((isMono ? 28 : 34) * scaleTo1200);
 
-  const fontWeight = card.font === 'serif' ? '600' : card.font === 'mono' ? '500' : '600';
+  const fontSize = Math.round(baseFontSize * layout.fontScale);
+  const fontWeight = isMono ? '500' : '600';
   ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
   const lines = wrapText(ctx, rawQuote, contentWidth);
   const lineHeight = Math.round(fontSize * 1.28);
 
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(outerPad, outerPad, 44, 5);
+  const textX =
+    layout.textAlign === 'center'
+      ? width / 2
+      : layout.textAlign === 'right'
+        ? width - outerPad
+        : outerPad;
+
+  // Header Logo, Accent & Mode Kicker
+  let headerCursorX = outerPad;
+  const activeLogoUrl = card.imageMedia?.logoImageUrl || opts.brandLogoUrl || '';
+  if (activeLogoUrl) {
+    const logoImg = await loadImageForCanvas(activeLogoUrl);
+    if (logoImg) {
+      const logoSize = 48;
+      ctx.save();
+      roundRectPath(ctx, headerCursorX, outerPad - 12, logoSize, logoSize, 10);
+      ctx.clip();
+      ctx.drawImage(logoImg, headerCursorX, outerPad - 12, logoSize, logoSize);
+      ctx.restore();
+      headerCursorX += logoSize + 18;
+    }
+  }
+
+  if (layout.accentStyle === 'bar') {
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(headerCursorX, outerPad + 8, 44, 5);
+    headerCursorX += 60;
+  } else if (layout.accentStyle === 'quotes') {
+    ctx.save();
+    ctx.font = `700 64px "Playfair Display", Georgia, serif`;
+    ctx.fillStyle = accentColor;
+    ctx.textAlign = 'left';
+    ctx.fillText('“', headerCursorX, outerPad + 36);
+    ctx.restore();
+    headerCursorX += 42;
+  }
+
+  const mode = card.mode || 'quote';
+  const modeMeta = card.modeMeta || {};
+  const modeTopKicker =
+    mode === 'greeting'
+      ? [
+          modeMeta.occasion?.trim() || 'Season Greetings',
+          modeMeta.recipient?.trim() ? `To: ${modeMeta.recipient.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : mode === 'announcement'
+        ? modeMeta.badge?.trim() || 'Announcement'
+        : mode === 'qotd'
+          ? `Quote of the Day · ${new Date().toLocaleDateString('en-US', {
+              month: 'short',
+              day: 'numeric',
+            })}`
+          : '';
+
+  if (modeTopKicker) {
+    ctx.save();
+    ctx.font = `600 20px "JetBrains Mono", monospace`;
+    ctx.fillStyle = accentColor;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(modeTopKicker.toUpperCase(), headerCursorX, outerPad + 10);
+    ctx.restore();
+  }
+
+  const customBrandLabel = (opts.customWatermark || opts.brandName || '').trim().slice(0, 48);
+  if (customBrandLabel) {
+    ctx.save();
+    ctx.font = `500 20px "JetBrains Mono", monospace`;
+    ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.58)' : 'rgba(255, 255, 255, 0.6)';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    ctx.fillText(customBrandLabel.toUpperCase(), width - outerPad, outerPad + 10);
+    ctx.restore();
+  }
 
   const footerHeight = 84;
-  const topSpace = outerPad + 48;
+  const topSpace = outerPad + 64;
   const bottomSpace = height - outerPad - footerHeight;
   const totalTextHeight = lines.length * lineHeight;
-  const startY = Math.max(
-    topSpace + fontSize,
-    topSpace + (bottomSpace - topSpace - totalTextHeight) / 2 + fontSize * 0.85
-  );
 
+  let startY: number;
+  if (layout.verticalAlign === 'top') {
+    startY = topSpace + fontSize;
+  } else if (layout.verticalAlign === 'bottom') {
+    startY = Math.max(topSpace + fontSize, bottomSpace - totalTextHeight + fontSize * 0.72);
+  } else {
+    startY = Math.max(
+      topSpace + fontSize,
+      topSpace + (bottomSpace - topSpace - totalTextHeight) / 2 + fontSize * 0.85
+    );
+  }
+
+  ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
   ctx.fillStyle = primaryText;
   ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = layout.textAlign;
   lines.forEach((line, index) => {
-    ctx.fillText(line, outerPad, startY + index * lineHeight);
+    ctx.fillText(line, textX, startY + index * lineHeight);
   });
 
+  if (mode === 'announcement' && modeMeta.ctaText?.trim()) {
+    ctx.save();
+    ctx.font = `500 22px "JetBrains Mono", monospace`;
+    ctx.fillStyle = accentColor;
+    ctx.textAlign = layout.textAlign;
+    ctx.fillText(
+      modeMeta.ctaText.trim(),
+      textX,
+      startY + lines.length * lineHeight + 18
+    );
+    ctx.restore();
+  }
+
+  ctx.textAlign = 'left';
   const dividerY = height - outerPad - 64;
   ctx.strokeStyle = dividerColor;
   ctx.lineWidth = 1.5;
@@ -374,39 +674,36 @@ export async function renderCardToDataUrl(
   ctx.lineTo(width - outerPad, dividerY);
   ctx.stroke();
 
-  const authorText = card.author.trim();
   const footerTextY = height - outerPad - 18;
+  const footerAuthor =
+    mode === 'greeting' && modeMeta.sender?.trim()
+      ? `From ${modeMeta.sender.trim()}`
+      : card.author.trim();
 
-  if (authorText) {
+  if (footerAuthor) {
     ctx.font = `500 26px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = primaryText;
-    ctx.fillText(authorText, outerPad, footerTextY);
+    ctx.fillText(footerAuthor, outerPad, footerTextY);
   } else {
     ctx.font = `500 24px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = secondaryText;
     ctx.fillText('Captured note', outerPad, footerTextY);
   }
 
-  if (card.showWatermark) {
-    const watermark =
-      customWatermark && customWatermark.trim()
-        ? customWatermark.trim().slice(0, 48)
-        : 'LogToCard · Kontyra';
-    ctx.font = `500 22px "JetBrains Mono", monospace`;
-    ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.55)' : 'rgba(255, 255, 255, 0.55)';
-    const wmWidth = ctx.measureText(watermark).width;
-    ctx.fillText(watermark, width - outerPad - wmWidth, footerTextY);
-
-  }
+  const permanentAttribution = 'LogToCard · Kontyra';
+  ctx.font = `500 21px "JetBrains Mono", monospace`;
+  ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.58)' : 'rgba(255, 255, 255, 0.58)';
+  const wmWidth = ctx.measureText(permanentAttribution).width;
+  ctx.fillText(permanentAttribution, width - outerPad - wmWidth, footerTextY);
 
   return canvas.toDataURL('image/png');
 }
 
 export async function exportCardToPng(
   card: CardState,
-  customWatermark?: string
+  customWatermarkOrOptions?: string | RenderCardOptions
 ): Promise<void> {
-  const dataUrl = await renderCardToDataUrl(card, customWatermark);
+  const dataUrl = await renderCardToDataUrl(card, customWatermarkOrOptions);
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
   const link = document.createElement('a');
   const slug = rawQuote

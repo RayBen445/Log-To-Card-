@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CardState, CARD_FONTS, CARD_THEMES } from '../types/card';
+import { CardState, CARD_FONTS, CARD_THEMES, resolveCardLayout } from '../types/card';
 
 interface CardSnapshotImageProps {
   imageUrl: string;
@@ -69,6 +69,7 @@ export const CardSnapshotImage: React.FC<CardSnapshotImageProps> = ({
   }, [imageUrl, getAuthToken]);
 
   const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
+  const layout = resolveCardLayout(card.layout);
 
   if (resolvedSrc && !failed) {
     return (
@@ -87,14 +88,17 @@ export const CardSnapshotImage: React.FC<CardSnapshotImageProps> = ({
     );
   }
 
-  // Crisp fallback live preview when PNG hasn't been uploaded to R2 yet
-  const fontClass =
-    card.font === 'serif' || card.font === 'book'
-      ? 'font-serif'
-      : card.font === 'mono'
-        ? 'font-mono'
-        : 'font-sans';
-  const fontFamily = CARD_FONTS.find((font) => font.id === card.font)?.cssFamily;
+  const fontConfig = CARD_FONTS.find((font) => font.id === card.font);
+  const fontFamily = card.customFontFamily?.trim()
+    ? `"${card.customFontFamily.replace(/"/g, '')}", "Plus Jakarta Sans", sans-serif`
+    : fontConfig?.cssFamily || '"Plus Jakarta Sans", sans-serif';
+
+  const textAlignClass =
+    layout.textAlign === 'center'
+      ? 'text-center'
+      : layout.textAlign === 'right'
+        ? 'text-right'
+        : 'text-left';
 
   return (
     <div
@@ -102,27 +106,49 @@ export const CardSnapshotImage: React.FC<CardSnapshotImageProps> = ({
         card.aspectRatio === '16:9' ? 'aspect-video' : 'aspect-square'
       }`}
     >
-      <div>
-        <div
-          className="h-1 w-6 rounded-full"
-          style={{ backgroundColor: theme.accentBarColor }}
-        />
+      <div
+        className={`flex ${
+          layout.textAlign === 'center'
+            ? 'justify-center'
+            : layout.textAlign === 'right'
+              ? 'justify-end'
+              : 'justify-start'
+        }`}
+      >
+        {layout.accentStyle === 'quotes' ? (
+          <span
+            aria-hidden="true"
+            className="font-serif text-2xl font-bold leading-none"
+            style={{ color: theme.accentBarColor }}
+          >
+            “
+          </span>
+        ) : layout.accentStyle !== 'none' ? (
+          <div
+            className="h-1 w-6 rounded-full"
+            style={{ backgroundColor: theme.accentBarColor }}
+          />
+        ) : null}
       </div>
       <p
-        className={`my-auto text-sm sm:text-base font-semibold leading-snug line-clamp-4 ${fontClass} ${theme.quoteTextClass}`}
-        style={card.font === 'condensed' || card.font === 'book' ? { fontFamily } : undefined}
+        className={`my-auto text-sm sm:text-base font-semibold leading-snug line-clamp-4 break-words [overflow-wrap:anywhere] ${textAlignClass} ${theme.quoteTextClass}`}
+        style={{ fontFamily }}
       >
         {card.quote}
       </p>
       <div
-        className={`flex items-center justify-between border-t pt-2.5 text-[11px] ${theme.dividerClass} ${theme.metaTextClass}`}
+        className={`flex items-center justify-between gap-2 border-t pt-2.5 text-[11px] ${theme.dividerClass} ${theme.metaTextClass}`}
       >
         <span className="truncate font-medium">
           {card.author || 'Captured note'}
         </span>
-        {card.showWatermark && (
-          <span className="font-mono opacity-60 shrink-0 ml-2">LogToCard</span>
-        )}
+        <span
+          className={`font-mono text-[10px] whitespace-nowrap shrink-0 ${
+            theme.isLight ? 'text-zinc-900/55' : 'text-white/55'
+          }`}
+        >
+          LogToCard · Kontyra
+        </span>
       </div>
     </div>
   );

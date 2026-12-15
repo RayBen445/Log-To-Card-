@@ -1,141 +1,44 @@
 import React from 'react';
 import {
-  ArrowUpRight,
-  Check,
   Chrome,
+  FolderKanban,
   Image as ImageIcon,
   Scaling,
   Stamp,
+  Users,
 } from 'lucide-react';
-import { CARD_THEME_LIST, CardThemeId } from '../types/card';
 
-interface StylesAndFeaturesSectionProps {
-  activeTheme: CardThemeId;
-  onSelectTheme: (themeId: CardThemeId) => void;
-}
-
-export const StylesAndFeaturesSection: React.FC<
-  StylesAndFeaturesSectionProps
-> = ({ activeTheme, onSelectTheme }) => {
+export const StylesAndFeaturesSection: React.FC = () => {
   return (
     <section
-      id="styles"
+      id="benefits"
       className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        {/* Part 1: Selectable Signature Styles */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-6 mb-7 sm:mb-10">
-          <div className="max-w-xl">
-            <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-              Card Styles
-            </p>
-            <h2
-              className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
-              style={{ textWrap: 'balance' }}
-            >
-              Sixteen surfaces across Core, Festive Season, and Pro Studio.
-            </h2>
-          </div>
-          <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-sm">
-            Tap any style below to preview it directly in the Studio above.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-14 sm:mb-24">
-          {CARD_THEME_LIST.map((theme) => {
-            const isSelected = activeTheme === theme.id;
-            const isLight = theme.isLight;
-            const isBoldMono = theme.id === 'bold-monochrome';
-
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                onClick={() => onSelectTheme(theme.id)}
-                className={`group text-left rounded-xl sm:rounded-2xl border p-2.5 sm:p-4 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white min-w-0 ${
-                  isSelected
-                    ? 'border-zinc-950 bg-zinc-100 dark:border-white dark:bg-[#18181D]'
-                    : 'border-zinc-200 bg-white hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#121215] dark:hover:border-zinc-600'
-                }`}
-              >
-                <div
-                  className={`relative mb-2.5 sm:mb-4 aspect-[4/3] w-full overflow-hidden p-2.5 sm:p-4 flex flex-col justify-between ${
-                    isBoldMono
-                      ? 'rounded-none border-2 border-zinc-950'
-                      : 'rounded-lg sm:rounded-xl border'
-                  } ${theme.previewBgClass} ${theme.previewBorderClass}`}
-                >
-                  <div
-                    className={`h-0.5 w-4 sm:w-5 ${isBoldMono ? '' : 'rounded-full'}`}
-                    style={{ backgroundColor: theme.accentBarColor }}
-                  />
-                  <p
-                    className={`text-[11px] sm:text-sm font-semibold leading-snug tracking-tight ${
-                      theme.id === 'warm-paper' ? 'font-serif' : 'font-sans'
-                    } ${theme.quoteTextClass}`}
-                  >
-                    Ship small, learn fast, write it down.
-                  </p>
-                  <div
-                    className={`flex items-center justify-between border-t pt-1.5 sm:pt-2 text-[9px] sm:text-[10px] ${theme.dividerClass} ${theme.metaTextClass}`}
-                  >
-                    <span className="truncate">@kontyra</span>
-                    <span className={`shrink-0 ${isLight ? 'text-zinc-600' : 'text-white/55'}`}>
-                      LogToCard · Kontyra
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-1.5">
-                  <h3 className="text-xs sm:text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA] truncate">
-                    {theme.shortName}
-                    {theme.collection === 'festive' ? ' · Festive' : theme.isPro ? ' · Pro' : ''}
-                  </h3>
-                  {isSelected ? (
-                    <span className="inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-medium text-zinc-950 dark:text-white shrink-0">
-                      <Check className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                      Active
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-0.5 text-[11px] sm:text-xs text-zinc-500 group-hover:text-zinc-950 dark:group-hover:text-white shrink-0 transition-colors">
-                      Use
-                      <ArrowUpRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] sm:text-xs leading-relaxed text-zinc-600 dark:text-zinc-400 line-clamp-2 sm:line-clamp-none">
-                  {theme.description}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Part 2: Asymmetric Features & Use Cases Bento Grid */}
         <div className="max-w-2xl mb-7 sm:mb-12">
           <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-            Capabilities & Use Cases
+            Key Benefits
           </p>
           <h2
             className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
-            Engineered for writers, founders, and developers shipping in public.
+            Engineered for writers, founders, and teams shipping in public.
           </h2>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-5">
-          {/* Feature 1 (Wide col-span-2): Web-to-Card Clipping */}
+          {/* Benefit 1 (Wide col-span-2): Web-to-Card Clipping */}
           <div className="lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="max-w-lg">
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <Chrome className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Web-to-Card Clipping
+                Web-to-Card Clipping &amp; Creation Modes
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Highlight any passage in an article, documentation page, or Substack essay. Clip it straight into LogToCard with author attribution automatically preserved.
+                Highlight any passage in an article or write directly inside Quote, Greeting Card, Release Announcement, or Quote of the Day modes with automatic attribution.
               </p>
             </div>
 
@@ -154,7 +57,7 @@ export const StylesAndFeaturesSection: React.FC<
             </div>
           </div>
 
-          {/* Feature 2 (col-span-1): Instant Typography Balancing */}
+          {/* Benefit 2 (col-span-1): Instant Typography Balancing */}
           <div className="lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
@@ -184,43 +87,43 @@ export const StylesAndFeaturesSection: React.FC<
             </div>
           </div>
 
-          {/* Feature 3 (col-span-1): Social-Ready Exports */}
+          {/* Benefit 3 (col-span-1): Multi-Ratio & Bulk ZIP Exports */}
           <div className="lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <ImageIcon className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Social-Ready Exports
+                Multi-Ratio &amp; Bulk PNG Exports
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Export crisp, uncompressed PNGs in Square 1:1 for feeds and Wide 16:9 for X link cards, Notion docs, and launch threads.
+                Export crisp PNGs in 1:1 Square, 16:9 Wide, 4:5 Portrait, 9:16 Story, or custom dimensions—plus batch ZIP downloads from your Dashboard.
               </p>
             </div>
 
             <div className="space-y-2 border-t border-zinc-200 dark:border-[#27272A] pt-4 sm:pt-5 font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
               <div className="flex items-center justify-between gap-2">
-                <span>Square 1:1</span>
-                <span className="text-zinc-950 dark:text-zinc-200">1200 × 1200 px</span>
+                <span>Square 1:1 / Portrait 4:5</span>
+                <span className="text-zinc-950 dark:text-zinc-200">1200 × 1500</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span>Wide 16:9</span>
-                <span className="text-zinc-950 dark:text-zinc-200">1600 × 900 px</span>
+                <span>Wide 16:9 / Story 9:16</span>
+                <span className="text-zinc-950 dark:text-zinc-200">1080 × 1920</span>
               </div>
             </div>
           </div>
 
-          {/* Feature 4 (Wide col-span-2): Watermark Customization */}
+          {/* Benefit 4 (Wide col-span-2): Brand Kits & Permanent Attribution */}
           <div className="lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="max-w-lg">
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <Stamp className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Brand Kits &amp; Permanent Attribution
+                Brand Kits, Photo Layers &amp; Permanent Attribution
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Every exported card preserves the permanent LogToCard · Kontyra attribution footer, while Pro creators add custom header watermarks, brand accent colors, and uploaded fonts.
+                Upload custom photo backdrops and brand logos directly to R2. Every card preserves the permanent LogToCard · Kontyra attribution footer while Pro unlocks custom header watermarks and uploaded fonts.
               </p>
             </div>
 
@@ -230,9 +133,39 @@ export const StylesAndFeaturesSection: React.FC<
                 <span className="font-mono text-xs text-zinc-700 dark:text-zinc-300 truncate">LogToCard · Kontyra</span>
               </div>
               <div className="rounded-xl border border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B] px-3.5 sm:px-4 py-3 sm:py-3.5 flex items-center justify-between gap-2">
-                <span className="text-xs opacity-75 shrink-0">Pro Custom</span>
+                <span className="text-xs opacity-75 shrink-0">Pro Brand Kit</span>
                 <span className="font-mono text-xs font-medium truncate">notes.acme.dev</span>
               </div>
+            </div>
+          </div>
+
+          {/* Benefit 5: Collections & Version History */}
+          <div className="lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
+            <div className="max-w-lg">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+                <FolderKanban className="h-4 w-4" />
+              </div>
+              <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                Folders, Duplication &amp; 15-Step Version History
+              </h3>
+              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Organize saved cards into collections, clone cards for rapid variants, restore any prior edit revision in one click, and publish templates for the community.
+              </p>
+            </div>
+          </div>
+
+          {/* Benefit 6: Team Workspaces & Community */}
+          <div className="lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
+            <div>
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+                <Users className="h-4 w-4" />
+              </div>
+              <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                Team Workspaces &amp; Remixing
+              </h3>
+              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Share Brand Kits, folders, and cards with your team, showcase work on public /@username creator profiles, and let others remix your public designs.
+              </p>
             </div>
           </div>
         </div>

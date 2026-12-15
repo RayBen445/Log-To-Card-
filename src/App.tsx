@@ -9,11 +9,13 @@ import {
   updateProfile,
   User,
 } from 'firebase/auth';
+import { LayoutTemplate } from 'lucide-react';
 import { CookieBanner } from './components/CookieBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import { HeroPlayground } from './components/HeroPlayground';
+import { LandingCtaBanner, LandingHeroSection } from './components/LandingHeroSection';
 import { Navbar } from './components/Navbar';
 import { PlanTier, PricingSection } from './components/PricingSection';
 import { StylesAndFeaturesSection } from './components/StylesAndFeaturesSection';
@@ -22,31 +24,42 @@ import { WorkflowSection } from './components/WorkflowSection';
 import { auth, googleProvider } from './lib/firebase';
 import { AccountPage } from './pages/AccountPage';
 import { AuthPage } from './pages/AuthPage';
+import { CreatorProfilePage } from './pages/CreatorProfilePage';
 import { DashboardPage } from './pages/DashboardPage';
-import { ExplorePage } from './pages/ExplorePage';
 import { DocsPage } from './pages/DocsPage';
+import { ExplorePage } from './pages/ExplorePage';
+import { FeedbackPage } from './pages/FeedbackPage';
+import { MarketplacePage } from './pages/MarketplacePage';
 import {
   apiChangePassword,
+  apiCreateFolder,
   apiDeleteCard,
+  apiDeleteFolder,
   apiDeleteMedia,
+  apiDuplicateCard,
   apiGetCards,
+  apiGetFolders,
   apiGetKontyraStatus,
   apiGetServerSession,
   apiGetStorageStatus,
+  apiGetTeams,
   apiKontyraLogout,
   apiPatchCard,
+  apiRestoreCardVersion,
   apiSaveCard,
   apiSignIn,
   apiSignUp,
+  apiSyncOAuthProfile,
   apiTrackCardEvent,
   apiUpdateAccount,
+  apiUpdateCard,
   apiUploadCardPng,
   attachFirestoreCardImage,
   deleteSavedCard,
-  apiSyncOAuthProfile,
   ensureUserWorkspace,
   saveCardToLibrary,
   SavedCardRecord,
+  ServerCard,
   ServerUser,
   setFirestoreCardArchived,
   setFirestoreCardVisibility,
@@ -58,18 +71,30 @@ import {
 import {
   BrandKitConfig,
   CardState,
-  CardThemeId,
   CardVisibility,
   DEFAULT_BRAND_KIT,
+  FolderRecord,
+  TeamWorkspace,
 } from './types/card';
-import { AppPage, DocPageId, parsePathname } from './types/routes';
+import { AppPage, DocPageId, ParsedRoute, parsePathname } from './types/routes';
 import { registerAllStoredCustomFonts } from './utils/customFonts';
 import { renderCardToDataUrl } from './utils/exportCardPng';
+
+const INITIAL_CARD_STATE: CardState = {
+  quote: 'Running a milestone beats jogging a few steps',
+  author: '',
+  theme: 'midnight-dark',
+  font: 'sans',
+  aspectRatio: '1:1',
+  showWatermark: true,
+  visibility: 'private',
+  mode: 'quote',
+};
 
 function MainApp() {
   const quoteInputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const [route, setRoute] = useState<{ page: AppPage; docSection: DocPageId }>(() => {
+  const [route, setRoute] = useState<ParsedRoute>(() => {
     if (typeof window === 'undefined') return { page: 'home', docSection: 'docs' };
     return parsePathname(window.location.pathname, window.location.search);
   });
@@ -85,15 +110,8 @@ function MainApp() {
     return window.localStorage.getItem('logtocard_cookie_notice') !== 'dismissed';
   });
 
-  const [card, setCard] = useState<CardState>({
-    quote: 'Running a milestone beats jogging a few steps',
-    author: '',
-    theme: 'midnight-dark',
-    font: 'sans',
-    aspectRatio: '1:1',
-    showWatermark: true,
-    visibility: 'private',
-  });
+  const [card, setCard] = useState<CardState>(INITIAL_CARD_STATE);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
 
   // Firebase Auth & Workspace state
   const [fbUser, setFbUser] = useState<User | null>(null);
@@ -104,12 +122,16 @@ function MainApp() {
   }>({ plan: 'starter', customWatermark: '', brandKit: DEFAULT_BRAND_KIT });
   const [authReady, setAuthReady] = useState(false);
 
-  // Server bearer auth state is restored from a validated browser-stored token.
+  // Server bearer auth state
   const [serverToken, setServerToken] = useState<string | null>(null);
   const [serverUser, setServerUser] = useState<ServerUser | null>(null);
   const [serverAuthReady, setServerAuthReady] = useState(false);
 
+  // Workspace Libraries, Folders & Teams
   const [savedCards, setSavedCards] = useState<SavedCardRecord[]>([]);
+  const [folders, setFolders] = useState<FolderRecord[]>([]);
+  const [teams, setTeams] = useState<TeamWorkspace[]>([]);
+  const [activeTeamId, setActiveTeamId] = useState<string | null>(null);
   const [storageStatus, setStorageStatus] = useState<StorageStatus>({
     r2Configured: false,
     publicUrlConfigured: false,
@@ -126,7 +148,6 @@ function MainApp() {
     void registerAllStoredCustomFonts();
   }, []);
 
-  // Listen for browser back/forward navigation
   useEffect(() => {
     const handlePopState = () => {
       setRoute(parsePathname(window.location.pathname, window.location.search));
@@ -136,14 +157,22 @@ function MainApp() {
   }, []);
 
   const navigate = useCallback(
-    (page: AppPage, options?: { docSection?: DocPageId; scrollToId?: string }) => {
+    (
+      page: AppPage,
+      options?: { docSection?: DocPageId; scrollToId?: string; username?: string }
+    ) => {
       let targetPath = '/';
-      if (page === 'signin') targetPath = '/signin';
+      if (page === 'studio') targetPath = '/studio';
+      else if (page === 'signin') targetPath = '/signin';
       else if (page === 'signup') targetPath = '/signup';
       else if (page === 'explore') targetPath = '/explore';
+      else if (page === 'marketplace') targetPath = '/marketplace';
+      else if (page === 'feedback') targetPath = '/feedback';
       else if (page === 'dashboard') targetPath = '/dashboard';
       else if (page === 'account') targetPath = '/account';
-      else if (page === 'docs') {
+      else if (page === 'profile' && options?.username) {
+        targetPath = `/@${options.username.replace(/^@/, '').toLowerCase()}`;
+      } else if (page === 'docs') {
         const sec = options?.docSection || 'docs';
         targetPath = sec === 'docs' ? '/docs' : `/docs?section=${sec}`;
       }
@@ -155,6 +184,7 @@ function MainApp() {
       setRoute({
         page,
         docSection: options?.docSection || 'docs',
+        profileUsername: options?.username?.replace(/^@/, '').toLowerCase(),
       });
 
       if (options?.scrollToId) {
@@ -170,7 +200,7 @@ function MainApp() {
     []
   );
 
-  // Restore server sessions before deciding whether the studio is available.
+  // Restore server sessions
   useEffect(() => {
     let active = true;
     const savedToken = window.localStorage.getItem('logtocard_server_token');
@@ -190,7 +220,7 @@ function MainApp() {
             try {
               window.localStorage.removeItem('logtocard_server_token');
             } catch {
-              // Ignore unavailable browser storage.
+              // Ignore unavailable storage
             }
             return null;
           })
@@ -206,7 +236,7 @@ function MainApp() {
           try {
             window.localStorage.setItem('logtocard_server_token', session.token);
           } catch {
-            // Ignore unavailable browser storage.
+            // Ignore unavailable storage
           }
         }
         setServerAuthReady(true);
@@ -256,23 +286,46 @@ function MainApp() {
     };
   }, []);
 
-  // Load saved cards from either Server Bearer session or Firestore
+  const refreshTeams = useCallback(async () => {
+    if (!serverToken || !serverUser) {
+      setTeams([]);
+      return;
+    }
+    try {
+      const list = await apiGetTeams(serverToken);
+      setTeams(list);
+    } catch {
+      setTeams([]);
+    }
+  }, [serverToken, serverUser]);
+
+  useEffect(() => {
+    void refreshTeams();
+  }, [refreshTeams]);
+
+  // Load saved cards & folders from server or Firestore
   const fbUid = fbUser?.emailVerified ? fbUser.uid : null;
   useEffect(() => {
     if (serverToken && serverUser) {
       let active = true;
-      void apiGetCards(serverToken)
-        .then((cards) => {
-          if (active) setSavedCards(cards);
+      void Promise.all([
+        apiGetCards(serverToken, activeTeamId),
+        apiGetFolders(serverToken, activeTeamId),
+      ])
+        .then(([loadedCards, loadedFolders]) => {
+          if (!active) return;
+          setSavedCards(loadedCards);
+          setFolders(loadedFolders);
         })
         .catch((err) => {
-          console.error('Failed to load saved cards:', err);
+          console.error('Failed to load workspace library:', err);
         });
       return () => {
         active = false;
       };
     }
 
+    setFolders([]);
     if (!authReady || !fbUid) {
       setSavedCards([]);
       return;
@@ -284,7 +337,7 @@ function MainApp() {
       (err) => console.error('Saved cards listener error:', err)
     );
     return unsubscribe;
-  }, [authReady, fbUid, serverToken, serverUser]);
+  }, [authReady, fbUid, serverToken, serverUser, activeTeamId]);
 
   const isSignedIn = Boolean((serverToken && serverUser) || fbUser);
   const accessReady = authReady && serverAuthReady;
@@ -302,12 +355,16 @@ function MainApp() {
       ? 'Google · Firestore'
       : null;
 
+  const activeTeam = teams.find((t) => t.id === activeTeamId) || null;
   const activePlan: PlanTier = serverUser ? serverUser.plan : fbWorkspace.plan;
-  const activeWatermark = serverUser
-    ? serverUser.customWatermark
-    : fbWorkspace.customWatermark;
-  const activeBrandKit: BrandKitConfig =
-    serverUser?.brandKit || fbWorkspace.brandKit || DEFAULT_BRAND_KIT;
+  const activeWatermark = activeTeam
+    ? activeTeam.brandKit.watermarkText
+    : serverUser
+      ? serverUser.customWatermark
+      : fbWorkspace.customWatermark;
+  const activeBrandKit: BrandKitConfig = activeTeam
+    ? activeTeam.brandKit
+    : serverUser?.brandKit || fbWorkspace.brandKit || DEFAULT_BRAND_KIT;
   const activeStorageLimit =
     serverUser?.storageLimit || (activePlan === 'pro' ? 500 : 25);
 
@@ -340,14 +397,68 @@ function MainApp() {
     setCard((prev) => ({ ...prev, ...patch }));
   };
 
-  const handleSelectStyleFromGallery = (themeId: CardThemeId) => {
-    setCard((prev) => ({ ...prev, theme: themeId }));
-    navigate('home', { scrollToId: 'top' });
+  const handleLoadSampleCard = (sample: Partial<CardState>) => {
+    setEditingCardId(null);
+    setCard((prev) => ({ ...prev, ...sample }));
+    if (isSignedIn) {
+      navigate('studio');
+    } else {
+      navigate('signup');
+    }
   };
 
-  const handleLoadSampleCard = (sample: Partial<CardState>) => {
-    setCard((prev) => ({ ...prev, ...sample }));
-    navigate('home', { scrollToId: 'top' });
+  const handleEditCardInStudio = (item: SavedCardRecord) => {
+    setEditingCardId(item.id);
+    setCard({
+      quote: item.quote,
+      author: item.author,
+      theme: item.theme,
+      font: item.font,
+      customFontFamily: item.customFontFamily,
+      aspectRatio: item.aspectRatio,
+      customDimensions: item.customDimensions,
+      mode: item.mode || 'quote',
+      modeMeta: item.modeMeta,
+      imageMedia: item.imageMedia,
+      showWatermark: true,
+      visibility: item.visibility || 'private',
+      layout: item.layout,
+      folderId: item.folderId,
+      teamId: item.teamId,
+    });
+    navigate('studio');
+  };
+
+  const handleRemixCard = (source: ServerCard) => {
+    setEditingCardId(null);
+    setCard({
+      quote: source.quote,
+      author: defaultAuthorHandle || source.author,
+      theme: source.theme,
+      font: source.font,
+      customFontFamily: source.customFontFamily,
+      aspectRatio: source.aspectRatio,
+      customDimensions: source.customDimensions,
+      mode: source.mode || 'quote',
+      modeMeta: source.modeMeta,
+      imageMedia: source.imageMedia,
+      showWatermark: true,
+      visibility: 'private',
+      layout: source.layout,
+      remixedFrom: source.id,
+    });
+    navigate('studio');
+  };
+
+  const handleUseMarketplaceTemplate = (tplCard: Partial<CardState>) => {
+    setEditingCardId(null);
+    setCard((prev) => ({
+      ...INITIAL_CARD_STATE,
+      author: defaultAuthorHandle || prev.author,
+      ...tplCard,
+      showWatermark: true,
+    }));
+    navigate('studio');
   };
 
   const handleDismissCookieBanner = () => {
@@ -417,46 +528,58 @@ function MainApp() {
     setServerToken(null);
     setServerUser(null);
     setSavedCards([]);
-    setCard({
-      quote: 'Running a milestone beats jogging a few steps',
-      author: '',
-      theme: 'midnight-dark',
-      font: 'sans',
-      aspectRatio: '1:1',
-      showWatermark: true,
-      visibility: 'private',
-    });
+    setFolders([]);
+    setTeams([]);
+    setActiveTeamId(null);
+    setEditingCardId(null);
+    setCard(INITIAL_CARD_STATE);
     if (fbUser) {
       await signOut(auth);
     }
     navigate('home');
   };
 
-  const handleSaveCardAndPng = async () => {
+  const handleSaveCardAndPng = async (options?: { saveAsNew?: boolean }) => {
     const mediaToken = await getMediaToken();
     if (!mediaToken) {
       navigate('signin');
       return;
     }
 
-    // 1. Render PNG and upload to Cloudflare R2 (or local fallback)
-    const pngBase64 = await renderCardToDataUrl(card, {
+    const cardToSave: CardState = {
+      ...card,
+      teamId: activeTeamId || card.teamId || undefined,
+    };
+
+    const pngBase64 = await renderCardToDataUrl(cardToSave, {
       customWatermark:
         activePlan === 'pro'
           ? activeBrandKit.watermarkText || activeWatermark
           : undefined,
       brandName: activePlan === 'pro' ? activeBrandKit.brandName : undefined,
       brandAccentColor: activePlan === 'pro' ? activeBrandKit.accentColor : undefined,
+      brandLogoUrl: activePlan === 'pro' ? activeBrandKit.logoUrl : undefined,
     });
     const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
 
-    // 2. Persist card metadata + R2 imageUrl to server store or Firestore
     if (serverToken && serverUser) {
-      const created = await apiSaveCard(serverToken, card, {
+      if (editingCardId && !options?.saveAsNew) {
+        const updated = await apiUpdateCard(serverToken, editingCardId, cardToSave, {
+          imageKey: uploaded.imageKey,
+          imageUrl: uploaded.imageUrl,
+        });
+        setSavedCards((prev) =>
+          prev.map((c) => (c.id === editingCardId ? updated : c))
+        );
+        return;
+      }
+
+      const created = await apiSaveCard(serverToken, cardToSave, {
         imageKey: uploaded.imageKey,
         imageUrl: uploaded.imageUrl,
       });
       setSavedCards((prev) => [created, ...prev]);
+      setEditingCardId(created.id);
       return;
     }
 
@@ -465,7 +588,7 @@ function MainApp() {
       throw new Error('Please verify your email address before saving cards.');
     }
     await ensureUserWorkspace(fbUser);
-    await saveCardToLibrary(fbUser.uid, card, {
+    await saveCardToLibrary(fbUser.uid, cardToSave, {
       imageKey: uploaded.imageKey,
       imageUrl: uploaded.imageUrl,
     });
@@ -482,6 +605,7 @@ function MainApp() {
           : undefined,
       brandName: activePlan === 'pro' ? activeBrandKit.brandName : undefined,
       brandAccentColor: activePlan === 'pro' ? activeBrandKit.accentColor : undefined,
+      brandLogoUrl: activePlan === 'pro' ? activeBrandKit.logoUrl : undefined,
     });
     const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
 
@@ -524,14 +648,14 @@ function MainApp() {
       const updated = await apiPatchCard(serverToken, cardId, {
         visibility: safeVisibility,
       });
-      setSavedCards((prev) => prev.map((card) => (card.id === cardId ? updated : card)));
+      setSavedCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
       return;
     }
     if (!fbUid) return;
     await setFirestoreCardVisibility(fbUid, cardId, safeVisibility);
     setSavedCards((prev) =>
-      prev.map((card) =>
-        card.id === cardId ? { ...card, visibility: safeVisibility } : card
+      prev.map((c) =>
+        c.id === cardId ? { ...c, visibility: safeVisibility } : c
       )
     );
   };
@@ -540,6 +664,7 @@ function MainApp() {
     if (serverToken && serverUser) {
       await apiDeleteCard(serverToken, item.id);
       setSavedCards((prev) => prev.filter((c) => c.id !== item.id));
+      if (editingCardId === item.id) setEditingCardId(null);
       return;
     }
     if (!fbUid) return;
@@ -550,7 +675,40 @@ function MainApp() {
       }
     }
     await deleteSavedCard(fbUid, item.id);
-    setSavedCards((prev) => prev.filter((card) => card.id !== item.id));
+    setSavedCards((prev) => prev.filter((c) => c.id !== item.id));
+  };
+
+  const handleCreateFolder = async (name: string) => {
+    if (!serverToken || !serverUser) return;
+    const created = await apiCreateFolder(serverToken, name, activeTeamId);
+    setFolders((prev) => [...prev, created]);
+  };
+
+  const handleDeleteFolder = async (folderId: string) => {
+    if (!serverToken || !serverUser) return;
+    await apiDeleteFolder(serverToken, folderId);
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    setSavedCards((prev) =>
+      prev.map((c) => (c.folderId === folderId ? { ...c, folderId: undefined } : c))
+    );
+  };
+
+  const handleAssignFolder = async (cardId: string, folderId: string | null) => {
+    if (!serverToken || !serverUser) return;
+    const updated = await apiPatchCard(serverToken, cardId, { folderId });
+    setSavedCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
+  };
+
+  const handleDuplicateCard = async (cardId: string) => {
+    if (!serverToken || !serverUser) return;
+    const duplicated = await apiDuplicateCard(serverToken, cardId);
+    setSavedCards((prev) => [duplicated, ...prev]);
+  };
+
+  const handleRestoreVersion = async (cardId: string, versionId: string) => {
+    if (!serverToken || !serverUser) return;
+    const restored = await apiRestoreCardVersion(serverToken, cardId, versionId);
+    setSavedCards((prev) => prev.map((c) => (c.id === cardId ? restored : c)));
   };
 
   const handleTrackExport = (cardId: string) => {
@@ -571,6 +729,7 @@ function MainApp() {
   const handleSaveProfileAndWorkspace = async (patch: {
     fullName: string;
     username?: string;
+    bio?: string;
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -652,10 +811,76 @@ function MainApp() {
         onSignOut={handleSignOut}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col pb-16 md:pb-0">
+      <div
+        className={`flex-1 min-w-0 flex flex-col ${
+          isSignedIn ? 'pb-16 md:pb-0' : ''
+        }`}
+      >
         <main className="flex-1 w-full min-w-0">
+          {/* Public Landing Page — Accessible Signed Out & Signed In */}
           {route.page === 'home' && (
             <>
+              <LandingHeroSection
+                isSignedIn={isSignedIn}
+                onNavigateStudio={() => navigate('studio')}
+                onNavigateDashboard={() => navigate('dashboard')}
+                onNavigateExplore={() => navigate('explore')}
+                onNavigateSignUp={() => navigate('signup')}
+                onNavigateSignIn={() => navigate('signin')}
+              />
+              <WorkflowSection />
+              <StylesAndFeaturesSection />
+              <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
+              <PricingSection
+                onSelectPlan={(p) => void handleSelectPlanFromPricing(p)}
+              />
+              <FaqSection />
+              <LandingCtaBanner
+                isSignedIn={isSignedIn}
+                onNavigateStudio={() => navigate('studio')}
+                onNavigateSignUp={() => navigate('signup')}
+                onNavigateSignIn={() => navigate('signin')}
+              />
+            </>
+          )}
+
+          {/* Authenticated Studio — Sign-in Required when Signed Out */}
+          {route.page === 'studio' &&
+            (!isSignedIn ? (
+              <section className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+                <div className="rounded-2xl border border-zinc-200 bg-white p-6 sm:p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
+                  <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
+                    <LayoutTemplate className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                    {accessReady
+                      ? 'Sign in to open the Card Studio'
+                      : 'Loading your Studio workspace...'}
+                  </h1>
+                  <p className="mt-2.5 text-sm text-zinc-600 dark:text-zinc-400">
+                    Access all Core, Festive Season, and Pro Studio collections, live style previews, typography pairings, creation modes, and PNG exports.
+                  </p>
+                  {accessReady && (
+                    <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => navigate('signin')}
+                        className="w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                      >
+                        Sign in
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('signup')}
+                        className="w-full sm:w-auto min-h-[44px] rounded-lg border border-zinc-300 bg-zinc-50 px-5 py-2.5 text-sm font-medium text-zinc-950 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer"
+                      >
+                        Create Account
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            ) : (
               <HeroPlayground
                 accessReady={accessReady}
                 card={card}
@@ -665,31 +890,26 @@ function MainApp() {
                 plan={activePlan}
                 customWatermark={activePlan === 'pro' ? activeWatermark : undefined}
                 brandKit={activeBrandKit}
+                serverToken={serverToken}
+                getMediaToken={getMediaToken}
+                editingCardId={editingCardId}
+                teams={teams}
+                activeTeamId={activeTeamId}
+                onChangeActiveTeam={setActiveTeamId}
+                onCancelEdit={() => setEditingCardId(null)}
                 onNavigateSignIn={() => navigate('signin')}
                 onNavigateAccount={() => navigate('account')}
+                onNavigateMarketplace={() => navigate('marketplace')}
                 onSaveCard={handleSaveCardAndPng}
               />
-              {!isSignedIn && (
-                <>
-                  <WorkflowSection />
-                  <StylesAndFeaturesSection
-                    activeTheme={card.theme}
-                    onSelectTheme={handleSelectStyleFromGallery}
-                  />
-                  <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
-                  <PricingSection onSelectPlan={(p) => void handleSelectPlanFromPricing(p)} />
-                  <FaqSection />
-                </>
-              )}
-            </>
-          )}
+            ))}
 
           {(route.page === 'signin' || route.page === 'signup') && (
             <AuthPage
               mode={route.page}
               onSwitchMode={(next) => navigate(next)}
               onNavigateHome={() => navigate('home')}
-              onAuthComplete={() => navigate('dashboard')}
+              onAuthComplete={() => navigate('studio')}
               onGoogleSignIn={handleGoogleSignIn}
               onEmailFirebaseFallbackSignIn={handleEmailFirebaseFallbackSignIn}
               onServerAuthSuccess={handleServerAuthSuccess}
@@ -698,7 +918,52 @@ function MainApp() {
             />
           )}
 
-          {route.page === 'explore' && <ExplorePage />}
+          {route.page === 'explore' && (
+            <ExplorePage
+              currentUserId={serverUser?.id || fbUid}
+              serverToken={serverToken}
+              isSignedIn={isSignedIn}
+              onRemixCard={handleRemixCard}
+              onOpenCreatorProfile={(username) =>
+                navigate('profile', { username })
+              }
+              onRequireSignIn={() => navigate('signin')}
+            />
+          )}
+
+          {route.page === 'marketplace' && (
+            <MarketplacePage
+              onUseTemplate={handleUseMarketplaceTemplate}
+              onOpenCreatorProfile={(username) =>
+                navigate('profile', { username })
+              }
+            />
+          )}
+
+          {route.page === 'feedback' && (
+            <FeedbackPage
+              currentUserId={serverUser?.id || fbUid}
+              serverToken={serverToken}
+              isSignedIn={isSignedIn}
+              isOwner={Boolean(serverUser?.isOwner)}
+              onRequireSignIn={() => navigate('signin')}
+              onOpenCreatorProfile={(username) =>
+                navigate('profile', { username })
+              }
+            />
+          )}
+
+          {route.page === 'profile' && route.profileUsername && (
+            <CreatorProfilePage
+              username={route.profileUsername}
+              currentUserId={serverUser?.id || fbUid}
+              serverToken={serverToken}
+              isSignedIn={isSignedIn}
+              onBackExplore={() => navigate('explore')}
+              onRemixCard={handleRemixCard}
+              onRequireSignIn={() => navigate('signin')}
+            />
+          )}
 
           {route.page === 'dashboard' && (
             <DashboardPage
@@ -711,12 +976,21 @@ function MainApp() {
               storageLimit={activeStorageLimit}
               cards={savedCards}
               storageStatus={storageStatus}
+              teams={teams}
+              activeTeamId={activeTeamId}
+              onChangeActiveTeam={setActiveTeamId}
+              folders={folders}
+              onCreateFolder={handleCreateFolder}
+              onDeleteFolder={handleDeleteFolder}
+              onAssignFolder={handleAssignFolder}
+              onDuplicateCard={handleDuplicateCard}
+              onRestoreVersion={handleRestoreVersion}
               getMediaToken={getMediaToken}
-              onNavigateStudio={() => navigate('home')}
+              onNavigateStudio={() => navigate('studio')}
               onNavigateAccount={() => navigate('account')}
               onNavigateSignIn={() => navigate('signin')}
               onNavigateSignUp={() => navigate('signup')}
-              onLoadCard={handleLoadSampleCard}
+              onEditCard={handleEditCardInStudio}
               onToggleArchive={handleToggleArchive}
               onSetVisibility={handleSetVisibility}
               onUploadCardImage={handleUploadCardImage}
@@ -735,6 +1009,7 @@ function MainApp() {
               email={serverUser ? serverUser.email : fbUser?.email || null}
               fullName={serverUser ? serverUser.fullName : fbUser?.displayName || ''}
               username={serverUser ? serverUser.username : ''}
+              bio={serverUser?.bio || ''}
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}
@@ -742,6 +1017,11 @@ function MainApp() {
               savedCardCount={savedCards.length}
               storageLimit={activeStorageLimit}
               storageStatus={storageStatus}
+              teams={teams}
+              onRefreshTeams={refreshTeams}
+              onNavigateCreatorProfile={(username) =>
+                navigate('profile', { username })
+              }
               onNavigateDashboard={() => navigate('dashboard')}
               onNavigateSignIn={() => navigate('signin')}
               onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
@@ -754,7 +1034,7 @@ function MainApp() {
             <DocsPage
               activeSection={route.docSection}
               onSelectSection={(sec) => navigate('docs', { docSection: sec })}
-              onNavigateHome={() => navigate('home')}
+              onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
             />
           )}
         </main>

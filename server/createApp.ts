@@ -20,8 +20,10 @@ import {
   ensureStorageFolderInitialized,
   getR2PublicMeta,
   isOwnedImageKey,
+  readCardAsset,
   readCardPng,
   sanitizeSegment,
+  uploadCardAsset,
   uploadCardPng,
   isR2Configured,
   readR2Json,
@@ -36,6 +38,12 @@ const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
 if (!STORE_PATH.startsWith(DATA_DIR + path.sep)) {
   throw new Error('Invalid data store path');
 }
+
+const OWNER_FEEDBACK_EMAIL = (
+  process.env['FEEDBACK_RECIPIENT_EMAIL'] || 'oladoyeheritage445@gmail.com'
+)
+  .trim()
+  .toLowerCase();
 
 const SESSION_SECRET: string = (() => {
   const explicit = (process.env['SESSION_SECRET'] || '').trim();
@@ -189,15 +197,26 @@ const STATE_COOKIE_BASE = {
   path: '/auth/callback',
 };
 
+export interface StoredBrandKit {
+  brandName: string;
+  watermarkText: string;
+  accentColor: string;
+  defaultTheme: StoredCardTheme;
+  defaultFont: StoredCardFont;
+  logoUrl?: string;
+}
+
 export interface StoredUser {
   id: string;
   username: string;
   fullName: string;
   email: string;
+  bio?: string;
   provider: 'local' | 'kontyra' | 'google';
   kontyraSub?: string;
   plan: 'starter' | 'pro';
   customWatermark: string;
+  brandKit?: StoredBrandKit;
   salt: string;
   passwordHash: string;
   createdAt: number;
@@ -211,30 +230,317 @@ export type StoredCardTheme =
   | 'ocean-dusk'
   | 'citrus-pop'
   | 'blueprint'
-  | 'rose-clay';
+  | 'rose-clay'
+  | 'festive-snowfall'
+  | 'festive-pine'
+  | 'festive-crimson'
+  | 'festive-champagne'
+  | 'pro-obsidian-brass'
+  | 'pro-nordic-frost'
+  | 'pro-emerald-atelier'
+  | 'pro-copper-slate';
 
-export type StoredCardFont = 'sans' | 'serif' | 'mono' | 'book' | 'condensed';
+export type StoredCardFont =
+  | 'sans'
+  | 'serif'
+  | 'mono'
+  | 'book'
+  | 'condensed'
+  | 'fraunces'
+  | 'cormorant'
+  | 'bricolage'
+  | 'ibm-mono';
 
-export interface StoredCard {
-  id: string;
-  ownerId: string;
+export type StoredCardAspectRatio = '1:1' | '16:9' | '4:5' | '9:16' | 'custom';
+export type StoredCardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
+
+export interface StoredCardModeMeta {
+  occasion?: string;
+  recipient?: string;
+  sender?: string;
+  badge?: string;
+  ctaText?: string;
+}
+
+export interface StoredCardMedia {
+  backgroundImageUrl?: string;
+  logoImageUrl?: string;
+  overlayOpacity?: number;
+}
+
+export interface StoredCardLayout {
+  textAlign: 'left' | 'center' | 'right';
+  verticalAlign: 'top' | 'center' | 'bottom';
+  paddingScale: 'compact' | 'balanced' | 'airy';
+  fontScale: number;
+  accentStyle: 'bar' | 'quotes' | 'frame' | 'none';
+  backdropStrength: number;
+  patternOverlay: 'auto' | 'snow' | 'sparkles' | 'grid' | 'none';
+}
+
+export interface StoredCardVersion {
+  versionId: string;
+  savedAtMs: number;
   quote: string;
   author: string;
   theme: StoredCardTheme;
   font: StoredCardFont;
-  aspectRatio: '1:1' | '16:9';
+  customFontFamily?: string;
+  aspectRatio: StoredCardAspectRatio;
+  customDimensions?: { width: number; height: number };
+  mode?: StoredCardMode;
+  modeMeta?: StoredCardModeMeta;
+  imageMedia?: StoredCardMedia;
+  layout?: StoredCardLayout;
+}
+
+export interface StoredCard {
+  id: string;
+  ownerId: string;
+  ownerUsername?: string;
+  teamId?: string;
+  folderId?: string;
+  quote: string;
+  author: string;
+  theme: StoredCardTheme;
+  font: StoredCardFont;
+  customFontFamily?: string;
+  aspectRatio: StoredCardAspectRatio;
+  customDimensions?: { width: number; height: number };
+  mode?: StoredCardMode;
+  modeMeta?: StoredCardModeMeta;
+  imageMedia?: StoredCardMedia;
   showWatermark: boolean;
   archived: boolean;
   visibility: 'private' | 'public';
   imageKey: string;
   imageUrl: string;
+  layout?: StoredCardLayout;
+  versions?: StoredCardVersion[];
+  likedBy?: string[];
+  bookmarkedBy?: string[];
+  remixCount?: number;
+  remixedFrom?: string;
+  exportCount: number;
+  viewCount: number;
+  lastExportedAtMs: number;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export interface StoredFolder {
+  id: string;
+  ownerId: string;
+  teamId?: string;
+  name: string;
+  createdAtMs: number;
+}
+
+export interface StoredTeamMember {
+  userId: string;
+  username: string;
+  fullName: string;
+  role: 'owner' | 'editor' | 'viewer';
+}
+
+export interface StoredTeam {
+  id: string;
+  name: string;
+  ownerId: string;
+  members: StoredTeamMember[];
+  brandKit: StoredBrandKit;
+  createdAtMs: number;
+}
+
+export interface StoredMarketplaceTemplate {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  name: string;
+  category: string;
+  description: string;
+  cardState: {
+    quote: string;
+    author: string;
+    theme: StoredCardTheme;
+    font: StoredCardFont;
+    aspectRatio: StoredCardAspectRatio;
+    customDimensions?: { width: number; height: number };
+    mode?: StoredCardMode;
+    modeMeta?: StoredCardModeMeta;
+    layout?: StoredCardLayout;
+  };
+  installCount: number;
+  createdAtMs: number;
+}
+
+export interface StoredFeedbackComment {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface StoredFeedback {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  title: string;
+  category: 'Feature' | 'Theme' | 'Improvement' | 'Bug';
+  description: string;
+  status: 'open' | 'planned' | 'shipped';
+  votes: string[];
+  comments: StoredFeedbackComment[];
+  createdAtMs: number;
+}
+
+export interface StoredOwnerMessage {
+  id: string;
+  recipientEmail: string;
+  feedbackId?: string;
+  source: 'feedback' | 'support' | 'direct';
+  category: string;
+  title: string;
+  body: string;
+  senderUserId?: string;
+  senderUsername: string;
+  senderEmail?: string;
+  status: 'unread' | 'read' | 'replied';
+  ownerReply?: string;
+  createdAtMs: number;
+  repliedAtMs?: number;
 }
 
 interface StoreData {
   users: StoredUser[];
   cards: StoredCard[];
+  folders: StoredFolder[];
+  teams: StoredTeam[];
+  templates: StoredMarketplaceTemplate[];
+  feedback: StoredFeedback[];
+  ownerMessages: StoredOwnerMessage[];
+}
+
+function normalizeLayout(raw: unknown): StoredCardLayout {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const fontScale =
+    typeof src['fontScale'] === 'number' && Number.isFinite(src['fontScale'])
+      ? Math.min(1.25, Math.max(0.85, src['fontScale']))
+      : 1;
+  const backdropStrength =
+    typeof src['backdropStrength'] === 'number' && Number.isFinite(src['backdropStrength'])
+      ? Math.min(100, Math.max(0, src['backdropStrength']))
+      : 50;
+  return {
+    textAlign:
+      src['textAlign'] === 'center' || src['textAlign'] === 'right'
+        ? src['textAlign']
+        : 'left',
+    verticalAlign:
+      src['verticalAlign'] === 'top' || src['verticalAlign'] === 'bottom'
+        ? src['verticalAlign']
+        : 'center',
+    paddingScale:
+      src['paddingScale'] === 'compact' || src['paddingScale'] === 'airy'
+        ? src['paddingScale']
+        : 'balanced',
+    fontScale,
+    accentStyle:
+      src['accentStyle'] === 'quotes' ||
+      src['accentStyle'] === 'frame' ||
+      src['accentStyle'] === 'none'
+        ? src['accentStyle']
+        : 'bar',
+    backdropStrength,
+    patternOverlay:
+      src['patternOverlay'] === 'snow' ||
+      src['patternOverlay'] === 'sparkles' ||
+      src['patternOverlay'] === 'grid' ||
+      src['patternOverlay'] === 'none'
+        ? src['patternOverlay']
+        : 'auto',
+  };
+}
+
+function normalizeBrandKit(raw: unknown, fallbackWatermark = ''): StoredBrandKit {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const accentRaw = typeof src['accentColor'] === 'string' ? src['accentColor'].trim() : '';
+  const accentColor = /^#[0-9A-Fa-f]{6}$/.test(accentRaw) ? accentRaw : '#D4AF37';
+  const defaultTheme =
+    typeof src['defaultTheme'] === 'string' && VALID_THEMES.has(src['defaultTheme'])
+      ? (src['defaultTheme'] as StoredCardTheme)
+      : 'midnight-dark';
+  const defaultFont =
+    typeof src['defaultFont'] === 'string' && VALID_FONTS.has(src['defaultFont'])
+      ? (src['defaultFont'] as StoredCardFont)
+      : 'sans';
+  const watermarkText =
+    typeof src['watermarkText'] === 'string'
+      ? src['watermarkText'].trim().slice(0, 48)
+      : fallbackWatermark.trim().slice(0, 48);
+  const logoRaw = typeof src['logoUrl'] === 'string' ? src['logoUrl'].trim().slice(0, 512) : '';
+  return {
+    brandName:
+      typeof src['brandName'] === 'string' ? src['brandName'].trim().slice(0, 48) : '',
+    watermarkText,
+    accentColor,
+    defaultTheme,
+    defaultFont,
+    logoUrl: isSafeImageUrl(logoRaw) ? logoRaw : '',
+  };
+}
+
+function normalizeModeMeta(raw: unknown): StoredCardModeMeta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const occasion = typeof src['occasion'] === 'string' ? src['occasion'].trim().slice(0, 48) : '';
+  const recipient = typeof src['recipient'] === 'string' ? src['recipient'].trim().slice(0, 48) : '';
+  const sender = typeof src['sender'] === 'string' ? src['sender'].trim().slice(0, 48) : '';
+  const badge = typeof src['badge'] === 'string' ? src['badge'].trim().slice(0, 40) : '';
+  const ctaText = typeof src['ctaText'] === 'string' ? src['ctaText'].trim().slice(0, 60) : '';
+  if (!occasion && !recipient && !sender && !badge && !ctaText) return undefined;
+  return { occasion, recipient, sender, badge, ctaText };
+}
+
+function normalizeImageMedia(raw: unknown): StoredCardMedia | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const bg =
+    typeof src['backgroundImageUrl'] === 'string'
+      ? src['backgroundImageUrl'].trim().slice(0, 512)
+      : '';
+  const logo =
+    typeof src['logoImageUrl'] === 'string'
+      ? src['logoImageUrl'].trim().slice(0, 512)
+      : '';
+  const safeBg = bg && isSafeImageUrl(bg) ? bg : '';
+  const safeLogo = logo && isSafeImageUrl(logo) ? logo : '';
+  const overlayOpacity =
+    typeof src['overlayOpacity'] === 'number' && Number.isFinite(src['overlayOpacity'])
+      ? Math.min(90, Math.max(0, Math.round(src['overlayOpacity'])))
+      : 55;
+  if (!safeBg && !safeLogo) return undefined;
+  return {
+    backgroundImageUrl: safeBg || undefined,
+    logoImageUrl: safeLogo || undefined,
+    overlayOpacity,
+  };
+}
+
+function normalizeCustomDimensions(
+  raw: unknown
+): { width: number; height: number } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const width = Math.min(2400, Math.max(600, Math.round(Number(src['width']) || 1200)));
+  const height = Math.min(2400, Math.max(600, Math.round(Number(src['height']) || 1200)));
+  return { width, height };
+}
+
+function normalizeMode(raw: unknown): StoredCardMode {
+  if (raw === 'greeting' || raw === 'announcement' || raw === 'qotd') return raw;
+  return 'quote';
 }
 
 function normalizeCard(raw: Partial<StoredCard>): StoredCard {
@@ -248,39 +554,121 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
       : 'sans';
   const aspectRatio =
     typeof raw.aspectRatio === 'string' && VALID_RATIOS.has(raw.aspectRatio)
-      ? (raw.aspectRatio as '1:1' | '16:9')
+      ? (raw.aspectRatio as StoredCardAspectRatio)
       : '1:1';
+  const versions = Array.isArray(raw.versions)
+    ? raw.versions
+        .slice(0, 15)
+        .map((v) => ({
+          versionId: String(v.versionId || ''),
+          savedAtMs: typeof v.savedAtMs === 'number' ? v.savedAtMs : Date.now(),
+          quote: String(v.quote || '').slice(0, 260),
+          author: String(v.author || '').slice(0, 48),
+          theme:
+            typeof v.theme === 'string' && VALID_THEMES.has(v.theme)
+              ? (v.theme as StoredCardTheme)
+              : 'midnight-dark',
+          font:
+            typeof v.font === 'string' && VALID_FONTS.has(v.font)
+              ? (v.font as StoredCardFont)
+              : 'sans',
+          customFontFamily:
+            typeof v.customFontFamily === 'string'
+              ? v.customFontFamily.trim().slice(0, 80)
+              : '',
+          aspectRatio:
+            typeof v.aspectRatio === 'string' && VALID_RATIOS.has(v.aspectRatio)
+              ? (v.aspectRatio as StoredCardAspectRatio)
+              : '1:1',
+          customDimensions: normalizeCustomDimensions(v.customDimensions),
+          mode: normalizeMode(v.mode),
+          modeMeta: normalizeModeMeta(v.modeMeta),
+          imageMedia: normalizeImageMedia(v.imageMedia),
+          layout: normalizeLayout(v.layout),
+        }))
+    : [];
+
   return {
     id: String(raw.id || ''),
     ownerId: String(raw.ownerId || ''),
+    ownerUsername: typeof raw.ownerUsername === 'string' ? raw.ownerUsername : undefined,
+    teamId: typeof raw.teamId === 'string' && raw.teamId ? raw.teamId.slice(0, 64) : undefined,
+    folderId:
+      typeof raw.folderId === 'string' && raw.folderId ? raw.folderId.slice(0, 64) : undefined,
     quote: String(raw.quote || ''),
     author: String(raw.author || ''),
     theme,
     font,
+    customFontFamily:
+      typeof raw.customFontFamily === 'string'
+        ? raw.customFontFamily.trim().slice(0, 80)
+        : '',
     aspectRatio,
-    showWatermark: Boolean(raw.showWatermark),
+    customDimensions:
+      aspectRatio === 'custom' ? normalizeCustomDimensions(raw.customDimensions) : undefined,
+    mode: normalizeMode(raw.mode),
+    modeMeta: normalizeModeMeta(raw.modeMeta),
+    imageMedia: normalizeImageMedia(raw.imageMedia),
+    showWatermark: true,
     archived: Boolean(raw.archived),
     visibility: raw.visibility === 'public' ? 'public' : 'private',
     imageKey: typeof raw.imageKey === 'string' ? raw.imageKey : '',
     imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
+    layout: normalizeLayout(raw.layout),
+    versions,
+    likedBy: Array.isArray(raw.likedBy)
+      ? raw.likedBy.filter((id): id is string => typeof id === 'string')
+      : [],
+    bookmarkedBy: Array.isArray(raw.bookmarkedBy)
+      ? raw.bookmarkedBy.filter((id): id is string => typeof id === 'string')
+      : [],
+    remixCount:
+      typeof raw.remixCount === 'number' && Number.isFinite(raw.remixCount)
+        ? Math.max(0, Math.floor(raw.remixCount))
+        : 0,
+    remixedFrom:
+      typeof raw.remixedFrom === 'string' && raw.remixedFrom
+        ? raw.remixedFrom.slice(0, 64)
+        : undefined,
+    exportCount:
+      typeof raw.exportCount === 'number' && Number.isFinite(raw.exportCount)
+        ? Math.max(0, Math.floor(raw.exportCount))
+        : 0,
+    viewCount:
+      typeof raw.viewCount === 'number' && Number.isFinite(raw.viewCount)
+        ? Math.max(0, Math.floor(raw.viewCount))
+        : 0,
+    lastExportedAtMs:
+      typeof raw.lastExportedAtMs === 'number' && Number.isFinite(raw.lastExportedAtMs)
+        ? raw.lastExportedAtMs
+        : 0,
     createdAtMs: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : Date.now(),
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
+  };
+}
+
+function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreData {
+  return {
+    users: Array.isArray(parsed?.users) ? parsed.users : [],
+    cards: Array.isArray(parsed?.cards) ? parsed.cards.map(normalizeCard) : [],
+    folders: Array.isArray(parsed?.folders) ? parsed.folders : [],
+    teams: Array.isArray(parsed?.teams) ? parsed.teams : [],
+    templates: Array.isArray(parsed?.templates) ? parsed.templates : [],
+    feedback: Array.isArray(parsed?.feedback) ? parsed.feedback : [],
+    ownerMessages: Array.isArray(parsed?.ownerMessages) ? parsed.ownerMessages : [],
   };
 }
 
 function readStore(): StoreData {
   try {
     if (!fs.existsSync(STORE_PATH)) {
-      return { users: [], cards: [] };
+      return normalizeStore(null);
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoreData>;
-    return {
-      users: Array.isArray(parsed.users) ? parsed.users : [],
-      cards: Array.isArray(parsed.cards) ? parsed.cards.map(normalizeCard) : [],
-    };
+    return normalizeStore(parsed);
   } catch {
-    return { users: [], cards: [] };
+    return normalizeStore(null);
   }
 }
 
@@ -301,10 +689,7 @@ async function readStoreAsync(): Promise<StoreData> {
   if (isR2Configured()) {
     const remote = await readR2Json<Partial<StoreData>>(R2_STORE_KEY);
     if (remote && Array.isArray(remote.users) && Array.isArray(remote.cards)) {
-      const normalized: StoreData = {
-        users: remote.users,
-        cards: remote.cards.map(normalizeCard),
-      };
+      const normalized = normalizeStore(remote);
       writeStore(normalized);
       return normalized;
     }
@@ -414,16 +799,72 @@ function hydrateUserFromToken(payload: TokenPayload): StoredUser {
   };
 }
 
+function isOwnerAccount(user?: StoredUser | null): boolean {
+  return Boolean(
+    user?.email && user.email.trim().toLowerCase() === OWNER_FEEDBACK_EMAIL
+  );
+}
+
+async function dispatchOwnerNotificationAsync(msg: StoredOwnerMessage): Promise<void> {
+  const resendKey = (process.env['RESEND_API_KEY'] || '').trim();
+  if (resendKey) {
+    try {
+      await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${resendKey}`,
+        },
+        body: JSON.stringify({
+          from:
+            (process.env['RESEND_FROM_EMAIL'] || '').trim() ||
+            'LogToCard Feedback <onboarding@resend.dev>',
+          to: [OWNER_FEEDBACK_EMAIL],
+          reply_to: msg.senderEmail || undefined,
+          subject: `[LogToCard ${msg.source.toUpperCase()}] ${msg.title}`,
+          text: [
+            `Recipient: ${OWNER_FEEDBACK_EMAIL}`,
+            `From: @${msg.senderUsername}${msg.senderEmail ? ` (${msg.senderEmail})` : ''}`,
+            `Category: ${msg.category}`,
+            '',
+            msg.body,
+          ].join('\n'),
+        }),
+      });
+    } catch {
+      // Best-effort email notification
+    }
+  }
+
+  const webhookUrl = (process.env['FEEDBACK_WEBHOOK_URL'] || '').trim();
+  if (webhookUrl && webhookUrl.startsWith('https://')) {
+    try {
+      await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(msg),
+      });
+    } catch {
+      // Best-effort webhook notification
+    }
+  }
+}
+
 function toPublicUser(user: StoredUser) {
+  const plan = user.plan === 'pro' ? 'pro' : 'starter';
   return {
     id: user.id,
     username: user.username,
     fullName: user.fullName,
     email: user.email,
+    bio: user.bio || '',
     provider: user.provider,
     hasPassword: Boolean(user.passwordHash),
-    plan: user.plan,
+    plan,
     customWatermark: user.customWatermark,
+    brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
+    storageLimit: plan === 'pro' ? 500 : 25,
+    isOwner: isOwnerAccount(user),
     createdAt: user.createdAt,
   };
 }
@@ -581,9 +1022,34 @@ const VALID_THEMES = new Set([
   'citrus-pop',
   'blueprint',
   'rose-clay',
+  'festive-snowfall',
+  'festive-pine',
+  'festive-crimson',
+  'festive-champagne',
+  'pro-obsidian-brass',
+  'pro-nordic-frost',
+  'pro-emerald-atelier',
+  'pro-copper-slate',
 ]);
-const VALID_FONTS = new Set(['sans', 'serif', 'mono', 'book', 'condensed']);
-const VALID_RATIOS = new Set(['1:1', '16:9']);
+const PRO_THEMES = new Set([
+  'pro-obsidian-brass',
+  'pro-nordic-frost',
+  'pro-emerald-atelier',
+  'pro-copper-slate',
+]);
+const VALID_FONTS = new Set([
+  'sans',
+  'serif',
+  'mono',
+  'book',
+  'condensed',
+  'fraunces',
+  'cormorant',
+  'bricolage',
+  'ibm-mono',
+]);
+const PRO_FONTS = new Set(['fraunces', 'cormorant', 'bricolage', 'ibm-mono']);
+const VALID_RATIOS = new Set(['1:1', '16:9', '4:5', '9:16', 'custom']);
 
 function normalizeUsernameCandidate(raw: string): string {
   const cleaned = raw
@@ -600,7 +1066,21 @@ function normalizeUsernameCandidate(raw: string): string {
 
 function isSafeImageUrl(url: string): boolean {
   if (!url) return true;
-  return url.startsWith('/api/media/') || url.startsWith('https://');
+  return (
+    url.startsWith('/api/media/') ||
+    url.startsWith('/api/assets/') ||
+    url.startsWith('https://')
+  );
+}
+
+function userCanEditCard(store: StoreData, card: StoredCard, userId: string): boolean {
+  if (card.ownerId === userId) return true;
+  if (!card.teamId) return false;
+  const team = store.teams.find((t) => t.id === card.teamId);
+  if (!team) return false;
+  return team.members.some(
+    (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
+  );
 }
 
 export function createApiApp(): Express {
@@ -610,6 +1090,7 @@ export function createApiApp(): Express {
 
   // Large JSON limit ONLY for R2 image uploads; strict 64kb everywhere else
   app.use('/api/media/upload', express.json({ limit: '5mb' }));
+  app.use('/api/media/upload-asset', express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '64kb' }));
 
   // --- Kontyra Identity Callback & Auth ---
@@ -1100,6 +1581,7 @@ export function createApiApp(): Express {
         typeof body['customWatermark'] === 'string'
           ? body['customWatermark'].trim().slice(0, 48)
           : req.authUser.customWatermark;
+      const brandKit = normalizeBrandKit(body['brandKit'] || req.authUser.brandKit, customWatermark);
 
       const store = await readStoreAsync();
       const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
@@ -1111,7 +1593,8 @@ export function createApiApp(): Express {
       store.users[idx] = {
         ...store.users[idx],
         plan,
-        customWatermark,
+        customWatermark: brandKit.watermarkText || customWatermark,
+        brandKit,
       };
       await writeStoreAsync(store);
       res.json({ user: toPublicUser(store.users[idx]) });
@@ -1166,17 +1649,26 @@ export function createApiApp(): Express {
         body['plan'] === 'pro' || body['plan'] === 'starter'
           ? body['plan']
           : current.plan;
+      const nextBio =
+        typeof body['bio'] === 'string'
+          ? body['bio'].trim().slice(0, 160)
+          : current.bio || '';
       const nextWatermark =
         typeof body['customWatermark'] === 'string'
           ? body['customWatermark'].trim().slice(0, 48)
           : current.customWatermark;
+      const nextBrandKit = body['brandKit']
+        ? normalizeBrandKit(body['brandKit'], nextWatermark)
+        : normalizeBrandKit(current.brandKit, nextWatermark);
 
       store.users[idx] = {
         ...current,
         username: nextUsername,
         fullName: nextFullName,
+        bio: nextBio,
         plan: nextPlan,
-        customWatermark: nextWatermark,
+        customWatermark: nextBrandKit.watermarkText || nextWatermark,
+        brandKit: nextBrandKit,
       };
       await writeStoreAsync(store);
       res.json({ user: toPublicUser(store.users[idx]) });
@@ -1337,13 +1829,89 @@ export function createApiApp(): Express {
     }
   );
 
+  app.post(
+    '/api/media/upload-asset',
+    (req, res, next) => void requireAnyAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authIdentity) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = req.body as Record<string, unknown>;
+      const rawDataUrl =
+        typeof body['imageBase64'] === 'string' ? body['imageBase64'].trim() : '';
+      if (!rawDataUrl) {
+        res.status(400).json({ error: 'Missing image payload.' });
+        return;
+      }
+
+      const cleanBase64 = rawDataUrl.replace(/^data:image\/[a-zA-Z+]+;base64,/i, '');
+      try {
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        if (buffer.length < 16 || buffer.length > 3.5 * 1024 * 1024) {
+          res.status(400).json({ error: 'Image must be between 16 bytes and 3.5 MB.' });
+          return;
+        }
+
+        const isPng = buffer
+          .subarray(0, 8)
+          .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+        const isJpg =
+          buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+        const isWebp =
+          buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+          buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+
+        if (!isPng && !isJpg && !isWebp) {
+          res.status(400).json({ error: 'Only PNG, JPEG, or WebP images are supported.' });
+          return;
+        }
+
+        const ext: 'png' | 'jpg' | 'webp' = isPng ? 'png' : isJpg ? 'jpg' : 'webp';
+        const result = await uploadCardAsset(req.authIdentity.uid, buffer, ext);
+        res.status(201).json(result);
+      } catch (err) {
+        console.error('Asset upload failed:', err);
+        res.status(500).json({ error: 'Could not upload card image asset.' });
+      }
+    }
+  );
+
+  app.get('/api/assets/:ownerId/:filename', async (req: Request, res: Response) => {
+    const ownerId = sanitizeSegment(String(req.params['ownerId'] || ''));
+    const filename = String(req.params['filename'] || '');
+    if (!ownerId || !filename) {
+      res.status(404).json({ error: 'Asset not found.' });
+      return;
+    }
+    const found = await readCardAsset(ownerId, filename);
+    if (!found) {
+      res.status(404).json({ error: 'Asset not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', found.contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(found.buffer);
+  });
+
   // --- Cards API ---
-  app.get('/api/explore', async (_req: Request, res: Response) => {
+  app.get('/api/explore', async (req: Request, res: Response) => {
     const store = await readStoreAsync();
+    const userById = new Map(store.users.map((u) => [u.id, u]));
     const cards = store.cards
       .filter((c) => c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-      .slice(0, 100);
+      .slice(0, 100)
+      .map((c) => {
+        const owner = userById.get(c.ownerId);
+        return {
+          ...c,
+          ownerUsername: c.ownerUsername || owner?.username || undefined,
+        };
+      });
+
+    void req;
     res.json({ cards });
   });
 
@@ -1355,11 +1923,31 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const teamId = typeof req.query['teamId'] === 'string' ? req.query['teamId'].trim() : '';
       const store = await readStoreAsync();
+
+      if (teamId) {
+        const team = store.teams.find(
+          (t) =>
+            t.id === teamId &&
+            t.members.some((m) => m.userId === req.authUser?.id)
+        );
+        if (!team) {
+          res.status(403).json({ error: 'You do not have access to this team workspace.' });
+          return;
+        }
+        const cards = store.cards
+          .filter((c) => c.teamId === teamId)
+          .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+          .slice(0, 500);
+        res.json({ cards });
+        return;
+      }
+
       const cards = store.cards
-        .filter((c) => c.ownerId === req.authUser?.id)
+        .filter((c) => c.ownerId === req.authUser?.id && !c.teamId)
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-        .slice(0, 100);
+        .slice(0, 500);
       res.json({ cards });
     }
   );
@@ -1385,13 +1973,36 @@ export function createApiApp(): Express {
         typeof body['font'] === 'string' && VALID_FONTS.has(body['font'])
           ? (body['font'] as StoredCard['font'])
           : 'sans';
+      const customFontFamily =
+        typeof body['customFontFamily'] === 'string'
+          ? body['customFontFamily'].trim().slice(0, 80)
+          : '';
       const aspectRatio =
         typeof body['aspectRatio'] === 'string' && VALID_RATIOS.has(body['aspectRatio'])
-          ? (body['aspectRatio'] as StoredCard['aspectRatio'])
+          ? (body['aspectRatio'] as StoredCardAspectRatio)
           : '1:1';
-      const showWatermark = Boolean(body['showWatermark']);
+      const customDimensions =
+        aspectRatio === 'custom'
+          ? normalizeCustomDimensions(body['customDimensions'])
+          : undefined;
+      const mode = normalizeMode(body['mode']);
+      const modeMeta = normalizeModeMeta(body['modeMeta']);
+      const imageMedia = normalizeImageMedia(body['imageMedia']);
       const archived = Boolean(body['archived']);
       const visibility = body['visibility'] === 'public' ? 'public' : 'private';
+      const layout = normalizeLayout(body['layout']);
+      const folderId =
+        typeof body['folderId'] === 'string' && body['folderId'].trim()
+          ? body['folderId'].trim().slice(0, 64)
+          : undefined;
+      const teamId =
+        typeof body['teamId'] === 'string' && body['teamId'].trim()
+          ? body['teamId'].trim().slice(0, 64)
+          : undefined;
+      const remixedFrom =
+        typeof body['remixedFrom'] === 'string' && body['remixedFrom'].trim()
+          ? body['remixedFrom'].trim().slice(0, 64)
+          : undefined;
       const imageKey =
         typeof body['imageKey'] === 'string' &&
         isOwnedImageKey(body['imageKey'], req.authUser.id)
@@ -1406,28 +2017,200 @@ export function createApiApp(): Express {
         return;
       }
 
+      const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
+      if (
+        userPlan !== 'pro' &&
+        (PRO_THEMES.has(theme) || PRO_FONTS.has(font) || Boolean(customFontFamily))
+      ) {
+        res.status(403).json({
+          error: 'Premium themes, fonts, and custom font uploads require a Pro workspace.',
+        });
+        return;
+      }
+
+      const store = await readStoreAsync();
+
+      if (teamId) {
+        const team = store.teams.find((t) => t.id === teamId);
+        const member = team?.members.find((m) => m.userId === req.authUser?.id);
+        if (!team || !member || member.role === 'viewer') {
+          res.status(403).json({ error: 'You cannot add cards to this team workspace.' });
+          return;
+        }
+      }
+
+      const userCardCount = store.cards.filter((c) => c.ownerId === req.authUser?.id).length;
+      const limit = userPlan === 'pro' ? 500 : 25;
+      if (!teamId && userCardCount >= limit) {
+        res.status(403).json({
+          error:
+            userPlan === 'pro'
+              ? 'You have reached the 500-card Pro storage limit.'
+              : 'Free Starter includes up to 25 saved cards. Upgrade to Pro for 500 saved cards or remove an older card.',
+        });
+        return;
+      }
+
+      if (remixedFrom) {
+        const srcIdx = store.cards.findIndex(
+          (c) => c.id === remixedFrom && c.visibility === 'public'
+        );
+        if (srcIdx !== -1) {
+          store.cards[srcIdx] = {
+            ...store.cards[srcIdx],
+            remixCount: (store.cards[srcIdx].remixCount || 0) + 1,
+          };
+        }
+      }
+
       const now = Date.now();
       const newCard: StoredCard = {
         id: `crd_${crypto.randomBytes(10).toString('hex')}`,
         ownerId: req.authUser.id,
+        ownerUsername: req.authUser.username,
+        teamId,
+        folderId,
         quote,
         author,
         theme,
         font,
+        customFontFamily,
         aspectRatio,
-        showWatermark,
+        customDimensions,
+        mode,
+        modeMeta,
+        imageMedia,
+        showWatermark: true,
         archived,
         visibility,
         imageKey,
         imageUrl,
+        layout,
+        versions: [],
+        likedBy: [],
+        bookmarkedBy: [],
+        remixCount: 0,
+        remixedFrom,
+        exportCount: 0,
+        viewCount: 0,
+        lastExportedAtMs: 0,
         createdAtMs: now,
         updatedAtMs: now,
       };
 
-      const store = await readStoreAsync();
       store.cards.unshift(newCard);
       await writeStoreAsync(store);
       res.status(201).json({ card: newCard });
+    }
+  );
+
+  app.put(
+    '/api/cards/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const idx = store.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1 || !userCanEditCard(store, store.cards[idx], req.authUser.id)) {
+        res.status(404).json({ error: 'Card not found or access denied.' });
+        return;
+      }
+
+      const current = store.cards[idx];
+      const body = req.body as Record<string, unknown>;
+      const quote =
+        typeof body['quote'] === 'string' && body['quote'].trim()
+          ? body['quote'].trim().slice(0, 260)
+          : current.quote;
+      const author =
+        typeof body['author'] === 'string'
+          ? body['author'].trim().slice(0, 48)
+          : current.author;
+      const theme =
+        typeof body['theme'] === 'string' && VALID_THEMES.has(body['theme'])
+          ? (body['theme'] as StoredCardTheme)
+          : current.theme;
+      const font =
+        typeof body['font'] === 'string' && VALID_FONTS.has(body['font'])
+          ? (body['font'] as StoredCardFont)
+          : current.font;
+      const customFontFamily =
+        typeof body['customFontFamily'] === 'string'
+          ? body['customFontFamily'].trim().slice(0, 80)
+          : current.customFontFamily || '';
+      const aspectRatio =
+        typeof body['aspectRatio'] === 'string' && VALID_RATIOS.has(body['aspectRatio'])
+          ? (body['aspectRatio'] as StoredCardAspectRatio)
+          : current.aspectRatio;
+      const customDimensions =
+        aspectRatio === 'custom'
+          ? normalizeCustomDimensions(body['customDimensions'] || current.customDimensions)
+          : undefined;
+      const mode = body['mode'] !== undefined ? normalizeMode(body['mode']) : current.mode;
+      const modeMeta =
+        body['modeMeta'] !== undefined ? normalizeModeMeta(body['modeMeta']) : current.modeMeta;
+      const imageMedia =
+        body['imageMedia'] !== undefined
+          ? normalizeImageMedia(body['imageMedia'])
+          : current.imageMedia;
+      const layout =
+        body['layout'] !== undefined ? normalizeLayout(body['layout']) : current.layout;
+      const visibility =
+        body['visibility'] === 'public' || body['visibility'] === 'private'
+          ? body['visibility']
+          : current.visibility;
+      const nextImageKey =
+        typeof body['imageKey'] === 'string' &&
+        (body['imageKey'] === '' || isOwnedImageKey(body['imageKey'], req.authUser.id))
+          ? body['imageKey'].slice(0, 200)
+          : current.imageKey;
+      const nextImageUrl =
+        typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
+          ? body['imageUrl'].trim().slice(0, 512)
+          : current.imageUrl;
+
+      const snapshot: StoredCardVersion = {
+        versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
+        savedAtMs: current.updatedAtMs || Date.now(),
+        quote: current.quote,
+        author: current.author,
+        theme: current.theme,
+        font: current.font,
+        customFontFamily: current.customFontFamily,
+        aspectRatio: current.aspectRatio,
+        customDimensions: current.customDimensions,
+        mode: current.mode,
+        modeMeta: current.modeMeta,
+        imageMedia: current.imageMedia,
+        layout: current.layout,
+      };
+
+      const nextVersions = [snapshot, ...(current.versions || [])].slice(0, 15);
+      store.cards[idx] = {
+        ...current,
+        quote,
+        author,
+        theme,
+        font,
+        customFontFamily,
+        aspectRatio,
+        customDimensions,
+        mode,
+        modeMeta,
+        imageMedia,
+        layout,
+        visibility,
+        imageKey: nextImageKey,
+        imageUrl: nextImageUrl,
+        versions: nextVersions,
+        updatedAtMs: Date.now(),
+      };
+      await writeStoreAsync(store);
+      res.json({ card: store.cards[idx] });
     }
   );
 
@@ -1442,10 +2225,8 @@ export function createApiApp(): Express {
       const cardId = String(req.params['id'] || '');
       const body = req.body as Record<string, unknown>;
       const store = await readStoreAsync();
-      const idx = store.cards.findIndex(
-        (c) => c.id === cardId && c.ownerId === req.authUser?.id
-      );
-      if (idx === -1) {
+      const idx = store.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1 || !userCanEditCard(store, store.cards[idx], req.authUser.id)) {
         res.status(404).json({ error: 'Card not found.' });
         return;
       }
@@ -1457,6 +2238,12 @@ export function createApiApp(): Express {
         body['visibility'] === 'public' || body['visibility'] === 'private'
           ? body['visibility']
           : current.visibility;
+      const nextFolderId =
+        body['folderId'] === null || body['folderId'] === ''
+          ? undefined
+          : typeof body['folderId'] === 'string'
+            ? body['folderId'].trim().slice(0, 64)
+            : current.folderId;
       const nextImageKey =
         typeof body['imageKey'] === 'string' &&
         (body['imageKey'] === '' ||
@@ -1472,8 +2259,124 @@ export function createApiApp(): Express {
         ...current,
         archived: nextArchived,
         visibility: nextVisibility,
+        folderId: nextFolderId,
         imageKey: nextImageKey,
         imageUrl: nextImageUrl,
+        updatedAtMs: Date.now(),
+      };
+      await writeStoreAsync(store);
+      res.json({ card: store.cards[idx] });
+    }
+  );
+
+  app.post(
+    '/api/cards/:id/duplicate',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const source = store.cards.find((c) => c.id === cardId);
+      if (!source || !userCanEditCard(store, source, req.authUser.id)) {
+        res.status(404).json({ error: 'Card not found.' });
+        return;
+      }
+
+      const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
+      const limit = userPlan === 'pro' ? 500 : 25;
+      const userCardCount = store.cards.filter((c) => c.ownerId === req.authUser?.id).length;
+      if (!source.teamId && userCardCount >= limit) {
+        res.status(403).json({
+          error: 'Storage limit reached. Remove an older card or upgrade to Pro.',
+        });
+        return;
+      }
+
+      const now = Date.now();
+      const clone: StoredCard = {
+        ...source,
+        id: `crd_${crypto.randomBytes(10).toString('hex')}`,
+        ownerId: req.authUser.id,
+        ownerUsername: req.authUser.username,
+        archived: false,
+        visibility: 'private',
+        imageKey: '',
+        imageUrl: '',
+        versions: [],
+        likedBy: [],
+        bookmarkedBy: [],
+        remixCount: 0,
+        exportCount: 0,
+        viewCount: 0,
+        lastExportedAtMs: 0,
+        createdAtMs: now,
+        updatedAtMs: now,
+      };
+      store.cards.unshift(clone);
+      await writeStoreAsync(store);
+      res.status(201).json({ card: clone });
+    }
+  );
+
+  app.post(
+    '/api/cards/:id/restore-version',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const versionId = typeof body['versionId'] === 'string' ? body['versionId'] : '';
+      const store = await readStoreAsync();
+      const idx = store.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1 || !userCanEditCard(store, store.cards[idx], req.authUser.id)) {
+        res.status(404).json({ error: 'Card not found.' });
+        return;
+      }
+
+      const current = store.cards[idx];
+      const targetVersion = (current.versions || []).find((v) => v.versionId === versionId);
+      if (!targetVersion) {
+        res.status(404).json({ error: 'Version snapshot not found.' });
+        return;
+      }
+
+      const prevSnapshot: StoredCardVersion = {
+        versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
+        savedAtMs: current.updatedAtMs || Date.now(),
+        quote: current.quote,
+        author: current.author,
+        theme: current.theme,
+        font: current.font,
+        customFontFamily: current.customFontFamily,
+        aspectRatio: current.aspectRatio,
+        customDimensions: current.customDimensions,
+        mode: current.mode,
+        modeMeta: current.modeMeta,
+        imageMedia: current.imageMedia,
+        layout: current.layout,
+      };
+
+      const remaining = (current.versions || []).filter((v) => v.versionId !== versionId);
+      store.cards[idx] = {
+        ...current,
+        quote: targetVersion.quote,
+        author: targetVersion.author,
+        theme: targetVersion.theme,
+        font: targetVersion.font,
+        customFontFamily: targetVersion.customFontFamily,
+        aspectRatio: targetVersion.aspectRatio,
+        customDimensions: targetVersion.customDimensions,
+        mode: targetVersion.mode,
+        modeMeta: targetVersion.modeMeta,
+        imageMedia: targetVersion.imageMedia,
+        layout: targetVersion.layout,
+        versions: [prevSnapshot, ...remaining].slice(0, 15),
         updatedAtMs: Date.now(),
       };
       await writeStoreAsync(store);
@@ -1491,17 +2394,13 @@ export function createApiApp(): Express {
       }
       const cardId = String(req.params['id'] || '');
       const store = await readStoreAsync();
-      const target = store.cards.find(
-        (c) => c.id === cardId && c.ownerId === req.authUser?.id
-      );
-      if (!target) {
+      const target = store.cards.find((c) => c.id === cardId);
+      if (!target || !userCanEditCard(store, target, req.authUser.id)) {
         res.status(404).json({ error: 'Card not found.' });
         return;
       }
 
-      store.cards = store.cards.filter(
-        (c) => !(c.id === cardId && c.ownerId === req.authUser?.id)
-      );
+      store.cards = store.cards.filter((c) => c.id !== cardId);
       await writeStoreAsync(store);
 
       if (target.imageKey) {
@@ -1513,6 +2412,870 @@ export function createApiApp(): Express {
       }
 
       res.json({ deleted: true });
+    }
+  );
+
+  app.post('/api/cards/:id/track', async (req: Request, res: Response) => {
+    const cardId = String(req.params['id'] || '');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const eventType =
+      body['type'] === 'export' ? 'export' : body['type'] === 'view' ? 'view' : null;
+    if (!cardId || !eventType) {
+      res.status(400).json({ error: 'Invalid analytics event.' });
+      return;
+    }
+
+    const store = await readStoreAsync();
+    const idx = store.cards.findIndex((c) => c.id === cardId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Card not found.' });
+      return;
+    }
+
+    const target = store.cards[idx];
+    if (target.visibility !== 'public') {
+      const header = req.headers.authorization;
+      const token = header && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+      const payload = token ? verifyToken(token) : null;
+      if (!payload || !userCanEditCard(store, target, payload.uid)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+    }
+
+    const now = Date.now();
+    store.cards[idx] = {
+      ...target,
+      exportCount: eventType === 'export' ? (target.exportCount || 0) + 1 : target.exportCount || 0,
+      viewCount: eventType === 'view' ? (target.viewCount || 0) + 1 : target.viewCount || 0,
+      lastExportedAtMs: eventType === 'export' ? now : target.lastExportedAtMs || 0,
+    };
+    await writeStoreAsync(store);
+    res.json({
+      ok: true,
+      exportCount: store.cards[idx].exportCount,
+      viewCount: store.cards[idx].viewCount,
+      lastExportedAtMs: store.cards[idx].lastExportedAtMs,
+    });
+  });
+
+  app.post(
+    '/api/cards/:id/like',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const idx = store.cards.findIndex(
+        (c) => c.id === cardId && c.visibility === 'public' && !c.archived
+      );
+      if (idx === -1) {
+        res.status(404).json({ error: 'Public card not found.' });
+        return;
+      }
+      const likes = new Set(store.cards[idx].likedBy || []);
+      if (likes.has(req.authUser.id)) {
+        likes.delete(req.authUser.id);
+      } else {
+        likes.add(req.authUser.id);
+      }
+      store.cards[idx] = {
+        ...store.cards[idx],
+        likedBy: Array.from(likes),
+      };
+      await writeStoreAsync(store);
+      res.json({ likedBy: store.cards[idx].likedBy });
+    }
+  );
+
+  app.post(
+    '/api/cards/:id/bookmark',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const cardId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const idx = store.cards.findIndex(
+        (c) => c.id === cardId && c.visibility === 'public' && !c.archived
+      );
+      if (idx === -1) {
+        res.status(404).json({ error: 'Public card not found.' });
+        return;
+      }
+      const bookmarks = new Set(store.cards[idx].bookmarkedBy || []);
+      if (bookmarks.has(req.authUser.id)) {
+        bookmarks.delete(req.authUser.id);
+      } else {
+        bookmarks.add(req.authUser.id);
+      }
+      store.cards[idx] = {
+        ...store.cards[idx],
+        bookmarkedBy: Array.from(bookmarks),
+      };
+      await writeStoreAsync(store);
+      res.json({ bookmarkedBy: store.cards[idx].bookmarkedBy });
+    }
+  );
+
+  app.post('/api/cards/:id/remix', async (req: Request, res: Response) => {
+    const cardId = String(req.params['id'] || '');
+    const store = await readStoreAsync();
+    const idx = store.cards.findIndex(
+      (c) => c.id === cardId && c.visibility === 'public' && !c.archived
+    );
+    if (idx === -1) {
+      res.status(404).json({ error: 'Public card not found.' });
+      return;
+    }
+    store.cards[idx] = {
+      ...store.cards[idx],
+      remixCount: (store.cards[idx].remixCount || 0) + 1,
+    };
+    await writeStoreAsync(store);
+    res.json({ remixCount: store.cards[idx].remixCount });
+  });
+
+  // --- Folders / Collections API ---
+  app.get(
+    '/api/folders',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const teamId = typeof req.query['teamId'] === 'string' ? req.query['teamId'].trim() : '';
+      const store = await readStoreAsync();
+      const folders = teamId
+        ? store.folders.filter((f) => f.teamId === teamId)
+        : store.folders.filter((f) => f.ownerId === req.authUser?.id && !f.teamId);
+      res.json({ folders });
+    }
+  );
+
+  app.post(
+    '/api/folders',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 40) : '';
+      const teamId =
+        typeof body['teamId'] === 'string' && body['teamId'].trim()
+          ? body['teamId'].trim().slice(0, 64)
+          : undefined;
+      if (!name) {
+        res.status(400).json({ error: 'Folder name is required.' });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      if (teamId) {
+        const team = store.teams.find((t) => t.id === teamId);
+        const member = team?.members.find((m) => m.userId === req.authUser?.id);
+        if (!team || !member || member.role === 'viewer') {
+          res.status(403).json({ error: 'Forbidden' });
+          return;
+        }
+      }
+
+      const folder: StoredFolder = {
+        id: `fld_${crypto.randomBytes(8).toString('hex')}`,
+        ownerId: req.authUser.id,
+        teamId,
+        name,
+        createdAtMs: Date.now(),
+      };
+      store.folders.push(folder);
+      await writeStoreAsync(store);
+      res.status(201).json({ folder });
+    }
+  );
+
+  app.delete(
+    '/api/folders/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const folderId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const target = store.folders.find((f) => f.id === folderId);
+      if (!target) {
+        res.status(404).json({ error: 'Folder not found.' });
+        return;
+      }
+      const canDelete =
+        target.ownerId === req.authUser.id ||
+        Boolean(
+          target.teamId &&
+            store.teams
+              .find((t) => t.id === target.teamId)
+              ?.members.some(
+                (m) => m.userId === req.authUser?.id && (m.role === 'owner' || m.role === 'editor')
+              )
+        );
+      if (!canDelete) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      store.folders = store.folders.filter((f) => f.id !== folderId);
+      store.cards = store.cards.map((c) =>
+        c.folderId === folderId ? { ...c, folderId: undefined } : c
+      );
+      await writeStoreAsync(store);
+      res.json({ deleted: true });
+    }
+  );
+
+  // --- Team Workspaces API ---
+  app.get(
+    '/api/teams',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const store = await readStoreAsync();
+      const teams = store.teams.filter((t) =>
+        t.members.some((m) => m.userId === req.authUser?.id)
+      );
+      res.json({ teams });
+    }
+  );
+
+  app.post(
+    '/api/teams',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 60) : '';
+      if (name.length < 2) {
+        res.status(400).json({ error: 'Team name must be at least 2 characters.' });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      const team: StoredTeam = {
+        id: `team_${crypto.randomBytes(8).toString('hex')}`,
+        name,
+        ownerId: req.authUser.id,
+        members: [
+          {
+            userId: req.authUser.id,
+            username: req.authUser.username,
+            fullName: req.authUser.fullName,
+            role: 'owner',
+          },
+        ],
+        brandKit: normalizeBrandKit({ brandName: name }, ''),
+        createdAtMs: Date.now(),
+      };
+      store.teams.push(team);
+      await writeStoreAsync(store);
+      res.status(201).json({ team });
+    }
+  );
+
+  app.post(
+    '/api/teams/:id/members',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const teamId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const identifier =
+        typeof body['identifier'] === 'string'
+          ? body['identifier'].trim().toLowerCase().replace(/^@/, '')
+          : '';
+      const role: 'editor' | 'viewer' = body['role'] === 'viewer' ? 'viewer' : 'editor';
+      if (!identifier) {
+        res.status(400).json({ error: 'Enter a member @username or email.' });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      const idx = store.teams.findIndex((t) => t.id === teamId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Team not found.' });
+        return;
+      }
+      const team = store.teams[idx];
+      const caller = team.members.find((m) => m.userId === req.authUser?.id);
+      if (!caller || caller.role !== 'owner') {
+        res.status(403).json({ error: 'Only team owners can invite members.' });
+        return;
+      }
+
+      const invited = store.users.find(
+        (u) => u.username === identifier || u.email === identifier
+      );
+      if (!invited) {
+        res.status(404).json({ error: `No account found for "${identifier}".` });
+        return;
+      }
+      if (team.members.some((m) => m.userId === invited.id)) {
+        res.status(409).json({ error: `@${invited.username} is already on this team.` });
+        return;
+      }
+
+      team.members.push({
+        userId: invited.id,
+        username: invited.username,
+        fullName: invited.fullName,
+        role,
+      });
+      await writeStoreAsync(store);
+      res.json({ team });
+    }
+  );
+
+  app.delete(
+    '/api/teams/:id/members/:memberId',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const teamId = String(req.params['id'] || '');
+      const memberId = String(req.params['memberId'] || '');
+      const store = await readStoreAsync();
+      const idx = store.teams.findIndex((t) => t.id === teamId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Team not found.' });
+        return;
+      }
+      const team = store.teams[idx];
+      if (team.ownerId !== req.authUser.id && memberId !== req.authUser.id) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      if (memberId === team.ownerId) {
+        res.status(400).json({ error: 'The workspace owner cannot be removed.' });
+        return;
+      }
+      team.members = team.members.filter((m) => m.userId !== memberId);
+      await writeStoreAsync(store);
+      res.json({ team });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:id/brand-kit',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const teamId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const idx = store.teams.findIndex((t) => t.id === teamId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Team not found.' });
+        return;
+      }
+      const team = store.teams[idx];
+      const caller = team.members.find((m) => m.userId === req.authUser?.id);
+      if (!caller || caller.role === 'viewer') {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      team.brandKit = normalizeBrandKit(body['brandKit'] || body, '');
+      await writeStoreAsync(store);
+      res.json({ team });
+    }
+  );
+
+  // --- Public Creator Profiles API ---
+  app.get('/api/creators/:username', async (req: Request, res: Response) => {
+    const clean = String(req.params['username'] || '')
+      .trim()
+      .replace(/^@/, '')
+      .toLowerCase();
+    if (!clean) {
+      res.status(400).json({ error: 'Username required.' });
+      return;
+    }
+
+    const store = await readStoreAsync();
+    const user = store.users.find((u) => u.username === clean);
+    if (!user) {
+      res.status(404).json({ error: 'Creator not found.' });
+      return;
+    }
+
+    const publicCards = store.cards
+      .filter((c) => c.ownerId === user.id && c.visibility === 'public' && !c.archived)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+      .map((c) => ({ ...c, ownerUsername: user.username }));
+
+    const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
+    const totalViews = publicCards.reduce((acc, c) => acc + (c.viewCount || 0), 0);
+    const totalRemixes = publicCards.reduce((acc, c) => acc + (c.remixCount || 0), 0);
+
+    res.json({
+      creator: {
+        username: user.username,
+        fullName: user.fullName,
+        bio: user.bio || '',
+        joinedAt: user.createdAt,
+        publicCount: publicCards.length,
+        totalLikes,
+        totalViews,
+        totalRemixes,
+      },
+      cards: publicCards,
+    });
+  });
+
+  // --- Community Template Marketplace API ---
+  app.get('/api/templates', async (_req: Request, res: Response) => {
+    const store = await readStoreAsync();
+    const templates = [...store.templates].sort((a, b) => b.createdAtMs - a.createdAtMs);
+    res.json({ templates });
+  });
+
+  app.post(
+    '/api/templates',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 48) : '';
+      const category =
+        typeof body['category'] === 'string' ? body['category'].trim().slice(0, 28) : 'Community';
+      const description =
+        typeof body['description'] === 'string'
+          ? body['description'].trim().slice(0, 140)
+          : '';
+      const rawCard = (body['cardState'] || {}) as Record<string, unknown>;
+      const quote =
+        typeof rawCard['quote'] === 'string' ? rawCard['quote'].trim().slice(0, 260) : '';
+      if (name.length < 2 || !quote) {
+        res.status(400).json({ error: 'Template name and quote sample are required.' });
+        return;
+      }
+
+      const theme =
+        typeof rawCard['theme'] === 'string' && VALID_THEMES.has(rawCard['theme'])
+          ? (rawCard['theme'] as StoredCardTheme)
+          : 'midnight-dark';
+      const font =
+        typeof rawCard['font'] === 'string' && VALID_FONTS.has(rawCard['font'])
+          ? (rawCard['font'] as StoredCardFont)
+          : 'sans';
+      const aspectRatio =
+        typeof rawCard['aspectRatio'] === 'string' && VALID_RATIOS.has(rawCard['aspectRatio'])
+          ? (rawCard['aspectRatio'] as StoredCardAspectRatio)
+          : '1:1';
+
+      const store = await readStoreAsync();
+      const tpl: StoredMarketplaceTemplate = {
+        id: `tpl_${crypto.randomBytes(8).toString('hex')}`,
+        authorId: req.authUser.id,
+        authorUsername: req.authUser.username,
+        name,
+        category: category || 'Community',
+        description,
+        cardState: {
+          quote,
+          author:
+            typeof rawCard['author'] === 'string'
+              ? rawCard['author'].trim().slice(0, 48)
+              : `@${req.authUser.username}`,
+          theme,
+          font,
+          aspectRatio,
+          customDimensions:
+            aspectRatio === 'custom'
+              ? normalizeCustomDimensions(rawCard['customDimensions'])
+              : undefined,
+          mode: normalizeMode(rawCard['mode']),
+          modeMeta: normalizeModeMeta(rawCard['modeMeta']),
+          layout: normalizeLayout(rawCard['layout']),
+        },
+        installCount: 0,
+        createdAtMs: Date.now(),
+      };
+      store.templates.unshift(tpl);
+      await writeStoreAsync(store);
+      res.status(201).json({ template: tpl });
+    }
+  );
+
+  app.post('/api/templates/:id/install', async (req: Request, res: Response) => {
+    const id = String(req.params['id'] || '');
+    const store = await readStoreAsync();
+    const idx = store.templates.findIndex((t) => t.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Template not found.' });
+      return;
+    }
+    store.templates[idx] = {
+      ...store.templates[idx],
+      installCount: (store.templates[idx].installCount || 0) + 1,
+    };
+    await writeStoreAsync(store);
+    res.json({ template: store.templates[idx] });
+  });
+
+  // --- Collective Feedback System API ---
+  app.get('/api/feedback', async (_req: Request, res: Response) => {
+    const store = await readStoreAsync();
+    const items = [...store.feedback].sort(
+      (a, b) => b.votes.length - a.votes.length || b.createdAtMs - a.createdAtMs
+    );
+    res.json({ feedback: items });
+  });
+
+  app.post(
+    '/api/feedback',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title = typeof body['title'] === 'string' ? body['title'].trim().slice(0, 80) : '';
+      const description =
+        typeof body['description'] === 'string'
+          ? body['description'].trim().slice(0, 400)
+          : '';
+      const rawCat = body['category'];
+      const category: StoredFeedback['category'] =
+        rawCat === 'Theme' || rawCat === 'Improvement' || rawCat === 'Bug'
+          ? rawCat
+          : 'Feature';
+
+      if (title.length < 4 || description.length < 8) {
+        res.status(400).json({
+          error: 'Please enter a short title (4+ chars) and description (8+ chars).',
+        });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      const item: StoredFeedback = {
+        id: `fb_${crypto.randomBytes(8).toString('hex')}`,
+        authorId: req.authUser.id,
+        authorUsername: req.authUser.username,
+        title,
+        category,
+        description,
+        status: 'open',
+        votes: [req.authUser.id],
+        comments: [],
+        createdAtMs: Date.now(),
+      };
+      store.feedback.unshift(item);
+
+      const ownerMessage: StoredOwnerMessage = {
+        id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+        recipientEmail: OWNER_FEEDBACK_EMAIL,
+        feedbackId: item.id,
+        source: 'feedback',
+        category,
+        title,
+        body: description,
+        senderUserId: req.authUser.id,
+        senderUsername: req.authUser.username,
+        senderEmail: req.authUser.email || undefined,
+        status: 'unread',
+        createdAtMs: item.createdAtMs,
+      };
+      store.ownerMessages.unshift(ownerMessage);
+      await writeStoreAsync(store);
+      void dispatchOwnerNotificationAsync(ownerMessage);
+
+      res.status(201).json({ item, deliveredTo: OWNER_FEEDBACK_EMAIL });
+    }
+  );
+
+  // Send a private direct message straight to founder inbox (oladoyeheritage445@gmail.com)
+  app.post(
+    '/api/feedback/direct',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title =
+        typeof body['title'] === 'string' ? body['title'].trim().slice(0, 100) : '';
+      const messageBody =
+        typeof body['description'] === 'string'
+          ? body['description'].trim().slice(0, 800)
+          : typeof body['message'] === 'string'
+            ? body['message'].trim().slice(0, 800)
+            : '';
+      const category =
+        typeof body['category'] === 'string' && body['category'].trim()
+          ? body['category'].trim().slice(0, 32)
+          : 'Direct';
+
+      if (title.length < 3 || messageBody.length < 6) {
+        res.status(400).json({
+          error: 'Please enter a short subject (3+ chars) and message (6+ chars).',
+        });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      const ownerMessage: StoredOwnerMessage = {
+        id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+        recipientEmail: OWNER_FEEDBACK_EMAIL,
+        source: 'direct',
+        category,
+        title,
+        body: messageBody,
+        senderUserId: req.authUser.id,
+        senderUsername: req.authUser.username,
+        senderEmail: req.authUser.email || undefined,
+        status: 'unread',
+        createdAtMs: Date.now(),
+      };
+      store.ownerMessages.unshift(ownerMessage);
+      await writeStoreAsync(store);
+      void dispatchOwnerNotificationAsync(ownerMessage);
+      res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
+    }
+  );
+
+  // Support inquiry endpoint -> routed directly to oladoyeheritage445@gmail.com inbox
+  app.post('/api/support', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const email =
+      typeof body['email'] === 'string' ? body['email'].trim().toLowerCase() : '';
+    const message =
+      typeof body['message'] === 'string' ? body['message'].trim().slice(0, 800) : '';
+
+    if (!EMAIL_RE.test(email) || email.length > 254 || message.length < 8) {
+      res.status(400).json({
+        error: 'Enter a valid email address and message (8+ characters).',
+      });
+      return;
+    }
+
+    const store = await readStoreAsync();
+    const ownerMessage: StoredOwnerMessage = {
+      id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+      recipientEmail: OWNER_FEEDBACK_EMAIL,
+      source: 'support',
+      category: 'Support',
+      title: `Support inquiry from ${email}`,
+      body: message,
+      senderUsername: email.split('@')[0] || 'guest',
+      senderEmail: email,
+      status: 'unread',
+      createdAtMs: Date.now(),
+    };
+    store.ownerMessages.unshift(ownerMessage);
+    await writeStoreAsync(store);
+    void dispatchOwnerNotificationAsync(ownerMessage);
+    res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
+  });
+
+  app.post(
+    '/api/feedback/:id/vote',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const id = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const idx = store.feedback.findIndex((f) => f.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Feedback item not found.' });
+        return;
+      }
+      const votes = new Set(store.feedback[idx].votes || []);
+      if (votes.has(req.authUser.id)) {
+        votes.delete(req.authUser.id);
+      } else {
+        votes.add(req.authUser.id);
+      }
+      store.feedback[idx] = {
+        ...store.feedback[idx],
+        votes: Array.from(votes),
+      };
+      await writeStoreAsync(store);
+      res.json({ item: store.feedback[idx] });
+    }
+  );
+
+  app.post(
+    '/api/feedback/:id/comments',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const id = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const text = typeof body['text'] === 'string' ? body['text'].trim().slice(0, 280) : '';
+      if (!text) {
+        res.status(400).json({ error: 'Comment text cannot be empty.' });
+        return;
+      }
+      const store = await readStoreAsync();
+      const idx = store.feedback.findIndex((f) => f.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Feedback item not found.' });
+        return;
+      }
+      store.feedback[idx].comments.push({
+        id: `fbc_${crypto.randomBytes(6).toString('hex')}`,
+        authorId: req.authUser.id,
+        authorUsername: req.authUser.username,
+        text,
+        createdAtMs: Date.now(),
+      });
+      await writeStoreAsync(store);
+      res.status(201).json({ item: store.feedback[idx] });
+    }
+  );
+
+  // --- Owner Inbox Endpoints (Strictly restricted to oladoyeheritage445@gmail.com) ---
+  app.get(
+    '/api/owner/messages',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser || !isOwnerAccount(req.authUser)) {
+        res.status(403).json({
+          error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
+        });
+        return;
+      }
+      const store = await readStoreAsync();
+      const messages = [...store.ownerMessages].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs
+      );
+      res.json({ messages, recipientEmail: OWNER_FEEDBACK_EMAIL });
+    }
+  );
+
+  app.patch(
+    '/api/owner/messages/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser || !isOwnerAccount(req.authUser)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const id = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const store = await readStoreAsync();
+      const idx = store.ownerMessages.findIndex((m) => m.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Message not found.' });
+        return;
+      }
+
+      const nextStatus =
+        body['status'] === 'unread' || body['status'] === 'read' || body['status'] === 'replied'
+          ? body['status']
+          : store.ownerMessages[idx].status;
+      store.ownerMessages[idx] = {
+        ...store.ownerMessages[idx],
+        status: nextStatus,
+      };
+
+      const linkedFeedbackId = store.ownerMessages[idx].feedbackId;
+      const fbStatus = body['feedbackStatus'];
+      if (
+        linkedFeedbackId &&
+        (fbStatus === 'open' || fbStatus === 'planned' || fbStatus === 'shipped')
+      ) {
+        const fbIdx = store.feedback.findIndex((f) => f.id === linkedFeedbackId);
+        if (fbIdx !== -1) {
+          store.feedback[fbIdx] = { ...store.feedback[fbIdx], status: fbStatus };
+        }
+      }
+
+      await writeStoreAsync(store);
+      res.json({ message: store.ownerMessages[idx] });
+    }
+  );
+
+  app.post(
+    '/api/owner/messages/:id/reply',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser || !isOwnerAccount(req.authUser)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const id = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const reply =
+        typeof body['reply'] === 'string' ? body['reply'].trim().slice(0, 500) : '';
+      if (!reply) {
+        res.status(400).json({ error: 'Reply text cannot be empty.' });
+        return;
+      }
+
+      const store = await readStoreAsync();
+      const idx = store.ownerMessages.findIndex((m) => m.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Message not found.' });
+        return;
+      }
+
+      store.ownerMessages[idx] = {
+        ...store.ownerMessages[idx],
+        status: 'replied',
+        ownerReply: reply,
+        repliedAtMs: Date.now(),
+      };
+
+      const linkedFeedbackId = store.ownerMessages[idx].feedbackId;
+      let updatedFeedback: StoredFeedback | undefined;
+      if (linkedFeedbackId) {
+        const fbIdx = store.feedback.findIndex((f) => f.id === linkedFeedbackId);
+        if (fbIdx !== -1) {
+          store.feedback[fbIdx].comments.push({
+            id: `fbc_${crypto.randomBytes(6).toString('hex')}`,
+            authorId: req.authUser.id,
+            authorUsername: req.authUser.username,
+            text: reply,
+            createdAtMs: Date.now(),
+          });
+          updatedFeedback = store.feedback[fbIdx];
+        }
+      }
+
+      await writeStoreAsync(store);
+      res.json({ message: store.ownerMessages[idx], feedbackItem: updatedFeedback });
     }
   );
 

@@ -3,26 +3,41 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUpRight,
+  BarChart3,
   Bookmark,
   Check,
   CloudUpload,
+  Copy,
   Download,
+  Folder,
+  FolderPlus,
+  Heart,
+  History,
   Image as ImageIcon,
+  Layers,
+  Loader2,
   Plus,
+  Repeat2,
+  RotateCcw,
   Search,
   Settings,
   Trash2,
+  Users,
+  X,
 } from 'lucide-react';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
 import {
+  BrandKitConfig,
   CARD_THEME_LIST,
   CARD_THEMES,
-  CardState,
   CardThemeId,
   CardVisibility,
+  FolderRecord,
+  TeamWorkspace,
 } from '../types/card';
-import { exportCardToPng } from '../utils/exportCardPng';
+import { exportCardToPng, renderCardToDataUrl } from '../utils/exportCardPng';
+import { buildZipBlob, dataUrlToUint8Array } from '../utils/zipExport';
 
 interface DashboardPageProps {
   isSignedIn: boolean;
@@ -30,18 +45,30 @@ interface DashboardPageProps {
   providerLabel: string | null;
   plan: 'starter' | 'pro';
   customWatermark: string;
+  brandKit?: BrandKitConfig;
+  storageLimit: number;
   cards: SavedCardRecord[];
   storageStatus: StorageStatus;
+  teams: TeamWorkspace[];
+  activeTeamId: string | null;
+  onChangeActiveTeam: (teamId: string | null) => void;
+  folders: FolderRecord[];
+  onCreateFolder: (name: string) => Promise<void>;
+  onDeleteFolder: (folderId: string) => Promise<void>;
+  onAssignFolder: (cardId: string, folderId: string | null) => Promise<void>;
+  onDuplicateCard: (cardId: string) => Promise<void>;
+  onRestoreVersion: (cardId: string, versionId: string) => Promise<void>;
   getMediaToken: () => Promise<string | null>;
   onNavigateStudio: () => void;
   onNavigateAccount: () => void;
   onNavigateSignIn: () => void;
   onNavigateSignUp: () => void;
-  onLoadCard: (card: Partial<CardState>) => void;
+  onEditCard: (card: SavedCardRecord) => void;
   onToggleArchive: (cardId: string, nextArchived: boolean) => Promise<void>;
   onSetVisibility: (cardId: string, visibility: CardVisibility) => Promise<void>;
   onUploadCardImage: (card: SavedCardRecord) => Promise<void>;
   onDeleteCard: (card: SavedCardRecord) => Promise<void>;
+  onTrackExport: (cardId: string) => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -50,36 +77,118 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   providerLabel,
   plan,
   customWatermark,
+  brandKit,
+  storageLimit,
   cards,
   storageStatus,
+  teams,
+  activeTeamId,
+  onChangeActiveTeam,
+  folders,
+  onCreateFolder,
+  onDeleteFolder,
+  onAssignFolder,
+  onDuplicateCard,
+  onRestoreVersion,
   getMediaToken,
   onNavigateStudio,
   onNavigateAccount,
   onNavigateSignIn,
   onNavigateSignUp,
-  onLoadCard,
+  onEditCard,
   onToggleArchive,
   onSetVisibility,
   onUploadCardImage,
   onDeleteCard,
+  onTrackExport,
 }) => {
   const [filterTab, setFilterTab] = useState<'active' | 'archived' | 'all'>('active');
+  const [activeFolderId, setActiveFolderId] = useState<'all' | 'unfiled' | string>('all');
   const [themeFilter, setThemeFilter] = useState<CardThemeId | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyCardId, setBusyCardId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
+  // Folder Creation UI
+  const [showNewFolderInput, setShowNewFolderInput] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [creatingFolder, setCreatingFolder] = useState(false);
+
+  // Bulk Export Selection
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkExporting, setBulkExporting] = useState(false);
+
+  // Version History Modal
+  const [historyCard, setHistoryCard] = useState<SavedCardRecord | null>(null);
+  const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+
+  const activeTeam = useMemo(
+    () => teams.find((t) => t.id === activeTeamId) || null,
+    [teams, activeTeamId]
+  );
+
+  const effectiveBrandKit = activeTeam ? activeTeam.brandKit : brandKit;
+
   const counts = useMemo(() => {
     let active = 0;
     let archived = 0;
     let withPng = 0;
+    let totalExports = 0;
+    let totalViews = 0;
+    let totalLikes = 0;
+    let totalRemixes = 0;
+    let publicCards = 0;
+    const themeTotals = new Map<string, number>();
+
     for (const c of cards) {
       if (c.archived) archived += 1;
       else active += 1;
       if (c.imageUrl) withPng += 1;
+      if (c.visibility === 'public' && !c.archived) publicCards += 1;
+      totalExports += c.exportCount || 0;
+      totalViews += c.viewCount || 0;
+      totalLikes += c.likedBy?.length || 0;
+      totalRemixes += c.remixCount || 0;
+      themeTotals.set(c.theme, (themeTotals.get(c.theme) || 0) + 1);
     }
-    return { active, archived, all: cards.length, withPng };
+
+    const themeDistribution = [...themeTotals.entries()]
+      .map(([themeId, count]) => ({
+        themeId,
+        label: CARD_THEMES[themeId as CardThemeId]?.shortName || themeId,
+        count,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    const topThemeName = themeDistribution[0]?.label || '—';
+
+    return {
+      active,
+      archived,
+      all: cards.length,
+      withPng,
+      totalExports,
+      totalViews,
+      totalLikes,
+      totalRemixes,
+      publicCards,
+      topThemeName,
+      themeDistribution,
+    };
+  }, [cards]);
+
+  const topPerformingCards = useMemo(() => {
+    return [...cards]
+      .sort(
+        (a, b) =>
+          (b.exportCount || 0) +
+          (b.viewCount || 0) +
+          (b.likedBy?.length || 0) * 2 -
+          ((a.exportCount || 0) + (a.viewCount || 0) + (a.likedBy?.length || 0) * 2)
+      )
+      .slice(0, 5);
   }, [cards]);
 
   const filteredCards = useMemo(() => {
@@ -87,6 +196,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return cards.filter((c) => {
       if (filterTab === 'active' && c.archived) return false;
       if (filterTab === 'archived' && !c.archived) return false;
+      if (activeFolderId === 'unfiled' && c.folderId) return false;
+      if (
+        activeFolderId !== 'all' &&
+        activeFolderId !== 'unfiled' &&
+        c.folderId !== activeFolderId
+      ) {
+        return false;
+      }
       if (themeFilter !== 'all' && c.theme !== themeFilter) return false;
       if (
         q &&
@@ -97,7 +214,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       }
       return true;
     });
-  }, [cards, filterTab, themeFilter, searchQuery]);
+  }, [cards, filterTab, activeFolderId, themeFilter, searchQuery]);
 
   if (!isSignedIn) {
     return (
@@ -110,7 +227,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             Sign in to open your Dashboard
           </h1>
           <p className="mt-2.5 text-sm text-zinc-600 dark:text-zinc-400">
-            View saved cards, archive past quotes, and sync PNG exports stored in Cloudflare R2.
+            Organize saved cards in folders, inspect version history, run bulk ZIP exports, and review export analytics.
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
@@ -150,9 +267,93 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
+  const handleCreateFolderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed) return;
+    setCreatingFolder(true);
+    setStatusNote(null);
+    try {
+      await onCreateFolder(trimmed);
+      setNewFolderName('');
+      setShowNewFolderInput(false);
+      setStatusNote(`Folder "${trimmed}" created.`);
+    } catch (err) {
+      setStatusNote(err instanceof Error ? err.message : 'Could not create folder.');
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
+
+  const toggleSelectCard = (cardId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) next.delete(cardId);
+      else next.add(cardId);
+      return next;
+    });
+  };
+
+  const handleBulkExportZip = async () => {
+    const targets = filteredCards.filter((c) => selectedIds.has(c.id));
+    if (targets.length === 0) return;
+
+    setBulkExporting(true);
+    setStatusNote(null);
+    try {
+      const entries: { filename: string; data: Uint8Array }[] = [];
+      for (let i = 0; i < targets.length; i += 1) {
+        const item = targets[i];
+        const dataUrl = await renderCardToDataUrl(item, {
+          customWatermark:
+            plan === 'pro'
+              ? effectiveBrandKit?.watermarkText || customWatermark
+              : undefined,
+          brandName: plan === 'pro' ? effectiveBrandKit?.brandName : undefined,
+          brandAccentColor: plan === 'pro' ? effectiveBrandKit?.accentColor : undefined,
+          brandLogoUrl: plan === 'pro' ? effectiveBrandKit?.logoUrl : undefined,
+          scale: plan === 'pro' ? 2 : 1,
+        });
+        const slug = item.quote
+          .slice(0, 28)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'card';
+        entries.push({
+          filename: `${String(i + 1).padStart(2, '0')}-${slug}.png`,
+          data: dataUrlToUint8Array(dataUrl),
+        });
+        onTrackExport(item.id);
+      }
+
+      const zipBlob = buildZipBlob(entries);
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `logtocard-bulk-${entries.length}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      setStatusNote(`Exported ${entries.length} cards to ZIP archive.`);
+      setSelectedIds(new Set());
+    } catch (err) {
+      setStatusNote(err instanceof Error ? err.message : 'Bulk export failed.');
+    } finally {
+      setBulkExporting(false);
+    }
+  };
+
+  const storagePercent = Math.min(
+    100,
+    Math.round((counts.all / Math.max(1, storageLimit)) * 100)
+  );
+  const maxThemeBar = Math.max(1, counts.themeDistribution[0]?.count || 1);
+
   return (
     <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
-      {/* Header */}
+      {/* Header + Workspace Switcher */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-200 pb-5 sm:pb-6 dark:border-[#27272A]">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
@@ -167,17 +368,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
             <span aria-hidden="true">·</span>
             <span className="font-mono uppercase">{plan}</span>
+            {activeTeam && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 font-medium text-zinc-900 dark:text-zinc-100">
+                  <Users className="h-3 w-3" />
+                  {activeTeam.name}
+                </span>
+              </>
+            )}
           </div>
           <h1 className="mt-1 text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Card Dashboard
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {teams.length > 0 && (
+            <select
+              aria-label="Active workspace"
+              value={activeTeamId || ''}
+              onChange={(e) => {
+                setActiveFolderId('all');
+                setSelectedIds(new Set());
+                onChangeActiveTeam(e.target.value || null);
+              }}
+              className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] cursor-pointer"
+            >
+              <option value="">Personal Workspace</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Team: {t.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={onNavigateAccount}
-            className="inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
           >
             <Settings className="h-4 w-4" />
             Account
@@ -185,7 +414,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <button
             type="button"
             onClick={onNavigateStudio}
-            className="inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             New Card
@@ -193,67 +422,353 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
-      {/* Stats Strip (3 compact columns on mobile too) */}
-      <div className="mt-5 sm:mt-6 grid grid-cols-3 gap-2 sm:gap-4">
-        <div className="rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
-          <div className="text-[11px] sm:text-xs text-zinc-500 truncate">
-            Active<span className="hidden sm:inline"> Cards</span>
-          </div>
+      {/* 4-Card Workspace Stats Strip */}
+      <div className="mt-5 sm:mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+          <div className="text-[11px] sm:text-xs text-zinc-500 truncate">Active Cards</div>
           <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.active}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
-          <div className="text-[11px] sm:text-xs text-zinc-500 truncate">
-            Archived<span className="hidden sm:inline"> Cards</span>
-          </div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+          <div className="text-[11px] sm:text-xs text-zinc-500 truncate">Archived Cards</div>
           <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.archived}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
           <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-zinc-500">
-            <span className="truncate">
-              <span className="sm:hidden">PNGs</span>
-              <span className="hidden sm:inline">Saved PNG Snapshots</span>
-            </span>
-            <span className="hidden sm:inline font-mono text-[11px] shrink-0">
-              {storageStatus.r2Configured ? 'Cloudflare R2' : 'Local R2 Cache'}
+            <span className="truncate">Saved PNGs</span>
+            <span className="hidden sm:inline font-mono text-[10px] shrink-0">
+              {storageStatus.r2Configured ? 'R2 Cloud' : 'Local Cache'}
             </span>
           </div>
           <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.withPng}
           </div>
         </div>
+        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+          <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-zinc-500">
+            <span className="truncate">Storage Used</span>
+            <span className="font-mono text-[10px] tabular-nums shrink-0">
+              {storagePercent}%
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline gap-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+            <span>{counts.all}</span>
+            <span className="text-xs font-normal text-zinc-500">/ {storageLimit}</span>
+          </div>
+          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div
+              className="h-full bg-zinc-900 dark:bg-white transition-all"
+              style={{ width: `${storagePercent}%` }}
+            />
+          </div>
+        </div>
       </div>
 
-      {/* Filters Toolbar */}
-      <div className="mt-5 sm:mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex w-full sm:w-auto rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] overflow-x-auto">
-          {(
-            [
-              { id: 'active', label: `Active (${counts.active})` },
-              { id: 'archived', label: `Archived (${counts.archived})` },
-              { id: 'all', label: `All (${counts.all})` },
-            ] as const
-          ).map((tab) => (
+      {/* Expanded Card Analytics */}
+      <div className="mt-5 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 pb-4 dark:border-[#27272A]">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="h-4 w-4 text-zinc-500" />
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+              Card Analytics &amp; Engagement
+            </h2>
+          </div>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+            {plan === 'pro'
+              ? 'Full per-card export, likes, and remix rankings active'
+              : 'Summary metrics active · Upgrade to Pro for full card rankings'}
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          <div>
+            <div className="text-[11px] text-zinc-500">Total Exports</div>
+            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+              {counts.totalExports}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500">Explore Views</div>
+            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+              {counts.totalViews}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500">Likes Received</div>
+            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+              {counts.totalLikes}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500">Total Remixes</div>
+            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+              {counts.totalRemixes}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500">Public Cards</div>
+            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+              {counts.publicCards}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500">Top Theme</div>
+            <div className="mt-1 text-lg font-bold truncate text-zinc-950 dark:text-[#FAFAFA]">
+              {counts.topThemeName}
+            </div>
+          </div>
+        </div>
+
+        {/* Theme Distribution CSS Horizontal Bars */}
+        {counts.themeDistribution.length > 0 && (
+          <div className="mt-5 border-t border-zinc-200 pt-4 dark:border-[#27272A]">
+            <div className="mb-2.5 text-[11px] font-medium text-zinc-500">
+              Library Theme Distribution
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
+              {counts.themeDistribution.map((row) => (
+                <div key={row.themeId} className="flex items-center gap-3 text-xs">
+                  <span className="w-28 truncate text-zinc-700 dark:text-zinc-300">
+                    {row.label}
+                  </span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                    <div
+                      className="h-full rounded-full bg-zinc-950 dark:bg-white"
+                      style={{ width: `${Math.round((row.count / maxThemeBar) * 100)}%` }}
+                    />
+                  </div>
+                  <span className="w-6 text-right font-mono tabular-nums text-zinc-500">
+                    {row.count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {plan === 'pro' && topPerformingCards.length > 0 && (
+          <div className="mt-5 overflow-x-auto border-t border-zinc-200 pt-4 dark:border-[#27272A]">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-zinc-500 border-b border-zinc-100 dark:border-[#27272A]">
+                  <th className="pb-2 font-medium">Card</th>
+                  <th className="pb-2 font-medium">Theme</th>
+                  <th className="pb-2 font-medium text-right">Views</th>
+                  <th className="pb-2 font-medium text-right">Likes</th>
+                  <th className="pb-2 font-medium text-right">Remixes</th>
+                  <th className="pb-2 font-medium text-right">Exports</th>
+                  <th className="pb-2 font-medium text-right">Last Exported</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-[#27272A]/60">
+                {topPerformingCards.map((item) => {
+                  const t = CARD_THEMES[item.theme] || CARD_THEMES['midnight-dark'];
+                  return (
+                    <tr key={item.id}>
+                      <td className="py-2.5 pr-3 max-w-[200px] truncate font-medium text-zinc-900 dark:text-zinc-200">
+                        {item.quote}
+                      </td>
+                      <td className="py-2.5 pr-3 text-zinc-500 whitespace-nowrap">
+                        {t.shortName}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                        {item.viewCount || 0}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                        {item.likedBy?.length || 0}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                        {item.remixCount || 0}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-zinc-950 dark:text-white font-semibold">
+                        {item.exportCount || 0}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-zinc-500 whitespace-nowrap">
+                        {item.lastExportedAtMs
+                          ? new Date(item.lastExportedAtMs).toLocaleDateString()
+                          : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Collections / Folders Strip */}
+      <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="flex items-center gap-1.5 px-1 text-xs font-medium text-zinc-500">
+          <Folder className="h-3.5 w-3.5" />
+          <span>Folders:</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveFolderId('all')}
+          className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+            activeFolderId === 'all'
+              ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+              : 'bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 dark:bg-[#09090B] dark:border-[#27272A] dark:text-zinc-300'
+          }`}
+        >
+          All ({cards.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveFolderId('unfiled')}
+          className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+            activeFolderId === 'unfiled'
+              ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+              : 'bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 dark:bg-[#09090B] dark:border-[#27272A] dark:text-zinc-300'
+          }`}
+        >
+          Unfiled ({cards.filter((c) => !c.folderId).length})
+        </button>
+
+        {folders.map((folder) => {
+          const isActive = activeFolderId === folder.id;
+          const folderCount = cards.filter((c) => c.folderId === folder.id).length;
+          return (
+            <div key={folder.id} className="inline-flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setActiveFolderId(folder.id)}
+                className={`min-h-[32px] rounded-l-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer tabular-nums ${
+                  isActive
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                    : 'bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 dark:bg-[#09090B] dark:border-[#27272A] dark:text-zinc-300'
+                }`}
+              >
+                {folder.name} ({folderCount})
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete folder ${folder.name}`}
+                onClick={() => {
+                  if (activeFolderId === folder.id) setActiveFolderId('all');
+                  void onDeleteFolder(folder.id);
+                }}
+                className="inline-flex h-[32px] w-7 items-center justify-center rounded-r-md border border-l-0 border-zinc-200 bg-white text-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          );
+        })}
+
+        {showNewFolderInput ? (
+          <form onSubmit={(e) => void handleCreateFolderSubmit(e)} className="inline-flex items-center gap-1.5">
+            <input
+              type="text"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Folder name..."
+              maxLength={40}
+              autoFocus
+              className="h-8 w-36 rounded-md border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+            />
             <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterTab(tab.id)}
-              className={`flex-1 sm:flex-initial min-h-[34px] rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
-                filterTab === tab.id
-                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
-              }`}
+              type="submit"
+              disabled={creatingFolder || !newFolderName.trim()}
+              className="h-8 rounded-md bg-zinc-950 px-2.5 text-xs font-medium text-white dark:bg-white dark:text-[#09090B] cursor-pointer disabled:opacity-50"
             >
-              {tab.label}
+              {creatingFolder ? '...' : 'Add'}
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewFolderInput(false);
+                setNewFolderName('');
+              }}
+              className="h-8 px-1.5 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+            >
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowNewFolderInput(true)}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-dashed border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-600 hover:border-zinc-500 hover:text-zinc-950 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+          >
+            <FolderPlus className="h-3.5 w-3.5" />
+            New Folder
+          </button>
+        )}
+      </div>
+
+      {/* Filters & Bulk Export Toolbar */}
+      <div className="mt-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] overflow-x-auto">
+            {(
+              [
+                { id: 'active', label: `Active (${counts.active})` },
+                { id: 'archived', label: `Archived (${counts.archived})` },
+                { id: 'all', label: `All (${counts.all})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterTab(tab.id)}
+                className={`min-h-[34px] rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer tabular-nums ${
+                  filterTab === tab.id
+                    ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredCards.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedIds.size === filteredCards.length) {
+                    setSelectedIds(new Set());
+                  } else {
+                    setSelectedIds(new Set(filteredCards.map((c) => c.id)));
+                  }
+                }}
+                className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+              >
+                {selectedIds.size === filteredCards.length && filteredCards.length > 0
+                  ? 'Clear Selection'
+                  : 'Select All'}
+              </button>
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  disabled={bulkExporting}
+                  onClick={() => void handleBulkExportZip()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {bulkExporting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Layers className="h-3.5 w-3.5" />
+                  )}
+                  {bulkExporting
+                    ? 'Packaging ZIP...'
+                    : `Bulk Export ZIP (${selectedIds.size})`}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <div className="relative flex-1 sm:w-64">
+          <div className="relative flex-1 sm:w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
             <input
               type="text"
@@ -271,7 +786,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             aria-label="Filter by theme"
             className="min-h-[40px] rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
           >
-            <option value="all">All themes</option>
+            <option value="all">All themes (16)</option>
             {CARD_THEME_LIST.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -301,7 +816,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <p className="mt-1.5 text-xs text-zinc-500">
             {filterTab === 'archived'
               ? 'Archive older cards from the Active tab to keep your workspace clean.'
-              : 'Create a card in the Studio and click Save Card & PNG.'}
+              : 'Create a card in the Studio and click Save to Account.'}
           </p>
           {cards.length === 0 && (
             <button
@@ -320,27 +835,59 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             const theme = CARD_THEMES[item.theme] || CARD_THEMES['midnight-dark'];
             const isBusy = busyCardId === item.id;
             const confirmingDelete = confirmDeleteId === item.id;
+            const isSelected = selectedIds.has(item.id);
+            const versionCount = item.versions?.length || 0;
 
             return (
               <article
                 key={item.id}
-                className="flex min-w-0 flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]"
+                className={`flex min-w-0 flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                  isSelected
+                    ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-[#16161B]'
+                    : 'border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215]'
+                }`}
               >
                 <div className="space-y-3 min-w-0">
-                  <CardSnapshotImage
-                    imageUrl={item.imageUrl}
-                    card={item}
-                    getAuthToken={getMediaToken}
-                  />
+                  <div className="relative">
+                    <label
+                      className="absolute top-2.5 left-2.5 z-10 inline-flex items-center justify-center rounded-md bg-white/90 p-1 shadow-sm border border-zinc-200 dark:bg-[#09090B]/90 dark:border-[#27272A] cursor-pointer"
+                      title="Select for Bulk ZIP Export"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectCard(item.id)}
+                        aria-label={`Select card "${item.quote.slice(0, 24)}" for bulk export`}
+                        className="h-3.5 w-3.5 accent-zinc-950 dark:accent-white cursor-pointer"
+                      />
+                    </label>
+
+                    <CardSnapshotImage
+                      imageUrl={item.imageUrl}
+                      card={item}
+                      getAuthToken={getMediaToken}
+                    />
+                  </div>
 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
                       <span className="truncate font-medium">
                         {theme.shortName} · {item.aspectRatio}
+                        {item.mode && item.mode !== 'quote' ? ` · ${item.mode.toUpperCase()}` : ''}
                       </span>
-                      <span className="inline-flex items-center gap-1 font-mono shrink-0">
-                        <ImageIcon className="h-3 w-3" />
-                        {item.imageUrl ? 'PNG Saved' : 'Draft Only'}
+                      <span className="inline-flex items-center gap-2 font-mono shrink-0 tabular-nums">
+                        <span className="inline-flex items-center gap-0.5">
+                          <Heart className="h-3 w-3" />
+                          {item.likedBy?.length || 0}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <Repeat2 className="h-3 w-3" />
+                          {item.remixCount || 0}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <ImageIcon className="h-3 w-3" />
+                          {item.exportCount || 0}
+                        </span>
                       </span>
                     </div>
                     <p className="mt-1.5 text-sm font-medium text-zinc-950 dark:text-[#FAFAFA] line-clamp-2">
@@ -352,32 +899,67 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <label
-                    htmlFor={`card-visibility-${item.id}`}
-                    className="text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    Visibility
-                  </label>
-                  <select
-                    id={`card-visibility-${item.id}`}
-                    value={item.visibility || 'private'}
-                    disabled={isBusy}
-                    onChange={(event) => {
-                      const visibility = event.target.value as CardVisibility;
-                      void handleAction(
-                        item.id,
-                        visibility === 'public'
-                          ? 'Card is now visible in Explore.'
-                          : 'Card is now private and hidden from Explore.',
-                        () => onSetVisibility(item.id, visibility)
-                      );
-                    }}
-                    className="min-h-[38px] rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white"
-                  >
-                    <option value="private">Private</option>
-                    <option value="public">Public</option>
-                  </select>
+                {/* Folder & Visibility Row */}
+                <div className="mt-3 space-y-2">
+                  {folders.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`card-folder-${item.id}`}
+                        className="text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                      >
+                        Folder
+                      </label>
+                      <select
+                        id={`card-folder-${item.id}`}
+                        value={item.folderId || ''}
+                        disabled={isBusy}
+                        onChange={(e) => {
+                          const folderId = e.target.value || null;
+                          void handleAction(
+                            item.id,
+                            folderId ? 'Moved card into folder.' : 'Removed from folder.',
+                            () => onAssignFolder(item.id, folderId)
+                          );
+                        }}
+                        className="min-h-[34px] max-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] cursor-pointer"
+                      >
+                        <option value="">Unfiled</option>
+                        {folders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-3">
+                    <label
+                      htmlFor={`card-visibility-${item.id}`}
+                      className="text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                    >
+                      Visibility
+                    </label>
+                    <select
+                      id={`card-visibility-${item.id}`}
+                      value={item.visibility || 'private'}
+                      disabled={isBusy}
+                      onChange={(event) => {
+                        const visibility = event.target.value as CardVisibility;
+                        void handleAction(
+                          item.id,
+                          visibility === 'public'
+                            ? 'Card is now visible in Explore.'
+                            : 'Card is now private and hidden from Explore.',
+                          () => onSetVisibility(item.id, visibility)
+                        );
+                      }}
+                      className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
+                    >
+                      <option value="private">Private</option>
+                      <option value="public">Public</option>
+                    </select>
+                  </div>
                 </div>
 
                 {/* Action Bar */}
@@ -385,19 +967,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => {
-                      onLoadCard({
-                        quote: item.quote,
-                        author: item.author,
-                        theme: item.theme,
-                        font: item.font,
-                        aspectRatio: item.aspectRatio,
-                        showWatermark: item.showWatermark,
-                        visibility: item.visibility || 'private',
-                      });
-                      onNavigateStudio();
-                    }}
-                    className="inline-flex flex-1 min-h-[40px] sm:min-h-[34px] items-center justify-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    onClick={() => onEditCard(item)}
+                    className="inline-flex flex-1 min-h-[36px] items-center justify-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
                     Edit
                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -406,17 +977,53 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <button
                     type="button"
                     disabled={isBusy}
-                    title="Export PNG"
+                    title="Duplicate card"
+                    aria-label="Duplicate card"
                     onClick={() =>
-                      void exportCardToPng(
-                        item,
-                        plan === 'pro' ? customWatermark : undefined
+                      void handleAction(item.id, 'Card duplicated.', () =>
+                        onDuplicateCard(item.id)
                       )
                     }
-                    className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+
+                  {versionCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      title="Version history"
+                      aria-label={`Version history (${versionCount})`}
+                      onClick={() => setHistoryCard(item)}
+                      className="inline-flex h-9 px-2 items-center justify-center gap-1 rounded-lg border border-zinc-200 text-[11px] font-mono tabular-nums text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    >
+                      <History className="h-3.5 w-3.5" />
+                      {versionCount}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    title="Export PNG"
+                    onClick={() => {
+                      void exportCardToPng(item, {
+                        customWatermark:
+                          plan === 'pro'
+                            ? effectiveBrandKit?.watermarkText || customWatermark
+                            : undefined,
+                        brandName: plan === 'pro' ? effectiveBrandKit?.brandName : undefined,
+                        brandAccentColor:
+                          plan === 'pro' ? effectiveBrandKit?.accentColor : undefined,
+                        brandLogoUrl: plan === 'pro' ? effectiveBrandKit?.logoUrl : undefined,
+                        scale: plan === 'pro' ? 2 : 1,
+                      }).then(() => onTrackExport(item.id));
+                    }}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label="Download PNG"
                   >
-                    <Download className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                    <Download className="h-3.5 w-3.5" />
                   </button>
 
                   <button
@@ -430,10 +1037,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         () => onUploadCardImage(item)
                       )
                     }
-                    className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label="Save PNG snapshot to R2"
                   >
-                    <CloudUpload className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                    <CloudUpload className="h-3.5 w-3.5" />
                   </button>
 
                   <button
@@ -447,13 +1054,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         () => onToggleArchive(item.id, !item.archived)
                       )
                     }
-                    className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label={item.archived ? 'Unarchive card' : 'Archive card'}
                   >
                     {item.archived ? (
-                      <ArchiveRestore className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                      <ArchiveRestore className="h-3.5 w-3.5" />
                     ) : (
-                      <Archive className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                      <Archive className="h-3.5 w-3.5" />
                     )}
                   </button>
 
@@ -467,7 +1074,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           onDeleteCard(item)
                         );
                       }}
-                      className="min-h-[40px] sm:min-h-[32px] rounded-lg bg-zinc-950 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer whitespace-nowrap"
+                      className="min-h-[36px] rounded-lg bg-zinc-950 px-2.5 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer whitespace-nowrap"
                     >
                       Confirm
                     </button>
@@ -476,17 +1083,100 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       type="button"
                       disabled={isBusy}
                       onClick={() => setConfirmDeleteId(item.id)}
-                      className="inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                       aria-label="Delete card"
                       title="Delete card"
                     >
-                      <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Version History Modal */}
+      {historyCard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Card version history"
+            className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 shadow-xl dark:border-[#27272A] dark:bg-[#121215]"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-zinc-200 pb-3 dark:border-[#27272A]">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-zinc-500" />
+                <h3 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Version History ({historyCard.versions?.length || 0})
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close version history"
+                onClick={() => setHistoryCard(null)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 hover:text-zinc-950 dark:border-[#27272A] dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 max-h-[60vh] space-y-2.5 overflow-y-auto pr-1">
+              {(historyCard.versions || []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-zinc-500">
+                  No previous revisions recorded yet. Edit and update this card in Studio to save snapshots.
+                </p>
+              ) : (
+                (historyCard.versions || []).map((v) => {
+                  const t = CARD_THEMES[v.theme] || CARD_THEMES['midnight-dark'];
+                  const isRestoring = restoringVersionId === v.versionId;
+                  return (
+                    <div
+                      key={v.versionId}
+                      className="flex items-start justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-[#27272A] dark:bg-[#09090B]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-500">
+                          <span>{new Date(v.savedAtMs).toLocaleString()}</span>
+                          <span>·</span>
+                          <span>{t.shortName}</span>
+                          <span>·</span>
+                          <span>{v.aspectRatio}</span>
+                        </div>
+                        <p className="mt-1 text-xs font-medium text-zinc-900 dark:text-zinc-200 line-clamp-2">
+                          {v.quote}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isRestoring}
+                        onClick={() => {
+                          setRestoringVersionId(v.versionId);
+                          void onRestoreVersion(historyCard.id, v.versionId)
+                            .then(() => {
+                              setStatusNote('Restored card revision.');
+                              setHistoryCard(null);
+                            })
+                            .catch((err) =>
+                              setStatusNote(
+                                err instanceof Error ? err.message : 'Restore failed.'
+                              )
+                            )
+                            .finally(() => setRestoringVersionId(null));
+                        }}
+                        className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {isRestoring ? '...' : 'Restore'}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       )}
     </section>

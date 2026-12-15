@@ -1,20 +1,24 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  Globe,
+  HelpCircle,
+  Home,
   Layers,
   LayoutDashboard,
-  Globe,
   LayoutTemplate,
   LogIn,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
   Sparkles,
+  Store,
   Sun,
   Tag,
   User,
-  X,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { AppPage } from '../types/routes';
 
@@ -50,6 +54,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navigateMobile = (page: AppPage) => {
     setMobileMenuOpen(false);
     onNavigatePage(page);
+  };
+
+  const navigateMobileSection = (sectionId?: string) => {
+    setMobileMenuOpen(false);
+    onNavigateHomeSection(sectionId);
   };
 
   const BrandLogo = (
@@ -101,6 +110,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     </button>
   );
 
+  const navBtnClass = (active: boolean) =>
+    `flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+      active
+        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
+    }`;
+
   return (
     <>
       {/* Desktop Static Left Sidebar */}
@@ -115,122 +131,203 @@ export const Navbar: React.FC<NavbarProps> = ({
             {ThemeButton}
           </div>
 
-          {/* Primary Workspace Pages */}
-          <div>
-            <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              Workspace
-            </div>
-            <nav className="space-y-1">
-              <button
-                type="button"
-                onClick={() => onNavigateHomeSection('top')}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPage === 'home'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
-                }`}
-              >
-                <LayoutTemplate className="h-4 w-4 shrink-0" />
-                <span className="truncate">Card Studio</span>
-              </button>
+          {isSignedIn ? (
+            <>
+              {/* Authenticated Workspace Experience */}
+              <div>
+                <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                  Workspace
+                </div>
+                <nav className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('studio')}
+                    className={navBtnClass(currentPage === 'studio')}
+                  >
+                    <LayoutTemplate className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Studio</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onNavigatePage('explore')}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPage === 'explore'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
-                }`}
-              >
-                <Globe className="h-4 w-4 shrink-0" />
-                <span className="truncate">Explore</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigatePage('dashboard')}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPage === 'dashboard'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <LayoutDashboard className="h-4 w-4 shrink-0" />
-                  <span className="truncate">Dashboard</span>
-                </span>
-                {isSignedIn && (
-                  <span
-                    className={`font-mono text-[11px] tabular-nums shrink-0 ${
-                      currentPage === 'dashboard' ? 'opacity-80' : 'text-zinc-400'
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('dashboard')}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                      currentPage === 'dashboard'
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
                     }`}
                   >
-                    {savedCount}
-                  </span>
-                )}
-              </button>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <LayoutDashboard className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Dashboard</span>
+                    </span>
+                    <span
+                      className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                        currentPage === 'dashboard' ? 'opacity-80' : 'text-zinc-400'
+                      }`}
+                    >
+                      {savedCount}
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onNavigatePage('account')}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPage === 'account'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
-                }`}
-              >
-                <User className="h-4 w-4 shrink-0" />
-                <span className="truncate">Account</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('explore')}
+                    className={navBtnClass(currentPage === 'explore' || currentPage === 'profile')}
+                  >
+                    <Globe className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Explore</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={onOpenDocs}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                  currentPage === 'docs'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
-                }`}
-              >
-                <BookOpen className="h-4 w-4 shrink-0" />
-                <span className="truncate">Docs &amp; Legal</span>
-              </button>
-            </nav>
-          </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('marketplace')}
+                    className={navBtnClass(currentPage === 'marketplace')}
+                  >
+                    <Store className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Marketplace</span>
+                  </button>
 
-          {/* Studio Sections */}
-          <div>
-            <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              Sections
-            </div>
-            <nav className="space-y-1">
-              <button
-                type="button"
-                onClick={() => onNavigateHomeSection('how-it-works')}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">How It Works</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateHomeSection('styles')}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
-              >
-                <Layers className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Card Styles</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateHomeSection('pricing')}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
-              >
-                <Tag className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Pricing</span>
-              </button>
-            </nav>
-          </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('feedback')}
+                    className={navBtnClass(currentPage === 'feedback')}
+                  >
+                    <MessageSquare className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Feedback</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('account')}
+                    className={navBtnClass(currentPage === 'account')}
+                  >
+                    <User className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Account</span>
+                  </button>
+                </nav>
+              </div>
+
+              <div>
+                <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                  Resources
+                </div>
+                <nav className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHomeSection('top')}
+                    className={navBtnClass(currentPage === 'home')}
+                  >
+                    <Home className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Landing Page</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenDocs}
+                    className={navBtnClass(currentPage === 'docs')}
+                  >
+                    <BookOpen className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Documentation</span>
+                  </button>
+                </nav>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Signed-Out Public Website Navigation */}
+              <div>
+                <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                  Discover
+                </div>
+                <nav className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHomeSection('top')}
+                    className={navBtnClass(currentPage === 'home')}
+                  >
+                    <Home className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Overview</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('explore')}
+                    className={navBtnClass(currentPage === 'explore' || currentPage === 'profile')}
+                  >
+                    <Globe className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Explore</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('marketplace')}
+                    className={navBtnClass(currentPage === 'marketplace')}
+                  >
+                    <Store className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Templates</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('feedback')}
+                    className={navBtnClass(currentPage === 'feedback')}
+                  >
+                    <MessageSquare className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Feedback</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenDocs}
+                    className={navBtnClass(currentPage === 'docs')}
+                  >
+                    <BookOpen className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Documentation</span>
+                  </button>
+                </nav>
+              </div>
+
+              <div>
+                <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                  Product Information
+                </div>
+                <nav className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHomeSection('how-it-works')}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">How It Works</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHomeSection('benefits')}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
+                  >
+                    <Layers className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Key Benefits</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHomeSection('pricing')}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
+                  >
+                    <Tag className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Pricing</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateHomeSection('faq')}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white cursor-pointer"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">FAQ</span>
+                  </button>
+                </nav>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Sidebar Bottom User / Auth Footer */}
@@ -293,7 +390,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </aside>
 
-      {/* Mobile Compact Top Brand Header (Scrolls naturally so only bottom bar stays pinned) */}
+      {/* Mobile Top Brand Header */}
       <header className="md:hidden flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
         {BrandLogo}
         <div className="flex items-center gap-2">
@@ -311,6 +408,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </header>
 
+      {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50">
           <button
@@ -324,7 +422,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Mobile navigation"
-            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#09090B]"
+            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#09090B] overflow-y-auto"
           >
             <div className="mb-6 flex items-center justify-between gap-3">
               {BrandLogo}
@@ -337,49 +435,129 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav aria-label="Mobile sidebar navigation" className="flex-1 space-y-1">
-              {([
-                { page: 'home', label: 'Card Studio', icon: LayoutTemplate },
-                { page: 'explore', label: 'Explore', icon: Globe },
-                { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-                { page: 'account', label: 'Account', icon: User },
-                { page: 'docs', label: 'Docs & Legal', icon: BookOpen },
-              ] as const).map(({ page, label, icon: Icon }) => (
+
+            {isSignedIn ? (
+              <nav aria-label="Mobile workspace navigation" className="flex-1 space-y-1">
+                {([
+                  { page: 'studio', label: 'Studio', icon: LayoutTemplate },
+                  { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                  { page: 'explore', label: 'Explore', icon: Globe },
+                  { page: 'marketplace', label: 'Marketplace', icon: Store },
+                  { page: 'feedback', label: 'Feedback', icon: MessageSquare },
+                  { page: 'account', label: 'Account', icon: User },
+                  { page: 'home', label: 'Landing Page', icon: Home },
+                  { page: 'docs', label: 'Documentation', icon: BookOpen },
+                ] as const).map(({ page, label, icon: Icon }) => (
+                  <button
+                    key={page}
+                    type="button"
+                    onClick={() => navigateMobile(page)}
+                    className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
+                      currentPage === page
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {label}
+                    {page === 'dashboard' && (
+                      <span className="ml-auto font-mono text-xs tabular-nums">{savedCount}</span>
+                    )}
+                  </button>
+                ))}
+                <div className="pt-3 mt-3 border-t border-zinc-200 dark:border-[#27272A]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void onSignOut();
+                    }}
+                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Sign out
+                  </button>
+                </div>
+              </nav>
+            ) : (
+              <nav aria-label="Mobile public navigation" className="flex-1 space-y-1">
                 <button
-                  key={page}
                   type="button"
-                  onClick={() => navigateMobile(page)}
+                  onClick={() => navigateMobile('home')}
                   className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
-                    currentPage === page
+                    currentPage === 'home'
                       ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
                       : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  {label}
-                  {page === 'dashboard' && isSignedIn && (
-                    <span className="ml-auto font-mono text-xs">{savedCount}</span>
-                  )}
+                  <Home className="h-4 w-4" />
+                  Overview
                 </button>
-              ))}
-              {isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => navigateMobile('explore')}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
+                    currentPage === 'explore'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
+                  }`}
+                >
+                  <Globe className="h-4 w-4" />
+                  Explore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMobileSection('how-it-works')}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Product Information
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMobileSection('benefits')}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                >
+                  <Layers className="h-4 w-4" />
+                  Key Benefits
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMobileSection('pricing')}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                >
+                  <Tag className="h-4 w-4" />
+                  Pricing
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    void onSignOut();
+                    onOpenDocs();
                   }}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
+                    currentPage === 'docs'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  Documentation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMobileSection('faq')}
                   className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
                 >
-                  <LogOut className="h-4 w-4" />
-                  Sign out
+                  <HelpCircle className="h-4 w-4" />
+                  FAQ
                 </button>
-              ) : (
-                <>
+
+                <div className="pt-3 mt-3 space-y-2 border-t border-zinc-200 dark:border-[#27272A]">
                   <button
                     type="button"
                     onClick={() => navigateMobile('signin')}
-                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-zinc-200 px-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#121215]"
                   >
                     <LogIn className="h-4 w-4" />
                     Sign in
@@ -387,97 +565,91 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     type="button"
                     onClick={() => navigateMobile('signup')}
-                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]"
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#09090B] px-3 text-sm font-semibold text-white dark:bg-white dark:text-[#09090B]"
                   >
                     <UserPlus className="h-4 w-4" />
                     Create account
                   </button>
-                </>
-              )}
-            </nav>
+                </div>
+              </nav>
+            )}
           </aside>
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar (Single compact pinned bar <= 10% viewport) */}
-      <nav
-        aria-label="Mobile bottom navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="grid grid-cols-4 h-14">
-          <button
-            type="button"
-            onClick={() => onNavigateHomeSection('top')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-              currentPage === 'home'
-                ? 'text-zinc-950 dark:text-white font-semibold'
-                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            {currentPage === 'home' && (
-              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
-            )}
-            <LayoutTemplate className="h-[18px] w-[18px] shrink-0" />
-            <span className="truncate">Studio</span>
-          </button>
+      {/* Mobile Fixed Bottom Navigation Bar — ONLY for Signed-In Workspace Experience */}
+      {isSignedIn && (
+        <nav
+          aria-label="Mobile bottom navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-4 h-14">
+            <button
+              type="button"
+              onClick={() => onNavigatePage('studio')}
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                currentPage === 'studio'
+                  ? 'text-zinc-950 dark:text-white font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              {currentPage === 'studio' && (
+                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+              )}
+              <LayoutTemplate className="h-[18px] w-[18px] shrink-0" />
+              <span className="truncate">Studio</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigatePage('dashboard')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-              currentPage === 'dashboard'
-                ? 'text-zinc-950 dark:text-white font-semibold'
-                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            {currentPage === 'dashboard' && (
-              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
-            )}
-            <LayoutDashboard className="h-[18px] w-[18px] shrink-0" />
-            <span className="truncate">Dashboard</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigatePage('dashboard')}
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                currentPage === 'dashboard'
+                  ? 'text-zinc-950 dark:text-white font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              {currentPage === 'dashboard' && (
+                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+              )}
+              <LayoutDashboard className="h-[18px] w-[18px] shrink-0" />
+              <span className="truncate">Dashboard</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigatePage('explore')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-              currentPage === 'explore'
-                ? 'text-zinc-950 dark:text-white font-semibold'
-                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            {currentPage === 'explore' && (
-              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
-            )}
-            <Globe className="h-[18px] w-[18px] shrink-0" />
-            <span className="truncate">Explore</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigatePage('explore')}
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                currentPage === 'explore' || currentPage === 'profile'
+                  ? 'text-zinc-950 dark:text-white font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              {(currentPage === 'explore' || currentPage === 'profile') && (
+                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+              )}
+              <Globe className="h-[18px] w-[18px] shrink-0" />
+              <span className="truncate">Explore</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigatePage(isSignedIn ? 'account' : 'signin')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-              currentPage === 'account' ||
-              currentPage === 'signin' ||
-              currentPage === 'signup'
-                ? 'text-zinc-950 dark:text-white font-semibold'
-                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-            }`}
-          >
-            {(currentPage === 'account' ||
-              currentPage === 'signin' ||
-              currentPage === 'signup') && (
-              <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
-            )}
-            {isSignedIn ? (
+            <button
+              type="button"
+              onClick={() => onNavigatePage('account')}
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                currentPage === 'account'
+                  ? 'text-zinc-950 dark:text-white font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              {currentPage === 'account' && (
+                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+              )}
               <User className="h-[18px] w-[18px] shrink-0" />
-            ) : (
-              <LogIn className="h-[18px] w-[18px] shrink-0" />
-            )}
-            <span className="truncate">{isSignedIn ? 'Account' : 'Sign in'}</span>
-          </button>
-        </div>
-      </nav>
+              <span className="truncate">Account</span>
+            </button>
+          </div>
+        </nav>
+      )}
     </>
   );
 };
