@@ -15,7 +15,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'What PNG resolutions and aspect ratios are supported?',
     answer:
-      'LogToCard exports uncompressed PNGs at 1200 × 1200 px for Square 1:1 posts and 1600 × 900 px for Wide 16:9 social cards and changelog embeds. Pro accounts also unlock 2× ultra-HD retina exports.',
+      'LogToCard exports lossless PNGs, with Pro export scales up to 4× the base size—for example, 4800 × 4800 px square cards and 6400 × 3600 px wide cards. Export sharpness for uploaded photos still depends on the source image resolution.',
   },
   {
     question: 'How does Web-to-Card clipping work?',

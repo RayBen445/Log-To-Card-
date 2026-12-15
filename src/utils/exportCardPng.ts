@@ -209,7 +209,7 @@ export interface RenderCardOptions {
   brandName?: string;
   brandAccentColor?: string;
   brandLogoUrl?: string;
-  scale?: 1 | 2 | 3;
+  scale?: 1 | 2 | 3 | 4;
 }
 
 export async function renderCardToDataUrl(
@@ -226,7 +226,7 @@ export async function renderCardToDataUrl(
     await document.fonts.ready;
   }
 
-  const scale = opts.scale === 3 ? 3 : opts.scale === 2 ? 2 : 1;
+  const scale = opts.scale === 4 ? 4 : opts.scale === 3 ? 3 : opts.scale === 2 ? 2 : 1;
   const dims = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
   const width = dims.width;
   const height = dims.height;

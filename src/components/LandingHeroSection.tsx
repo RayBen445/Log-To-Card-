@@ -160,7 +160,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               </div>
               <div>
                 <div className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
-                  Up to 3×
+                  Up to 4×
                 </div>
                 <div className="text-[11px] sm:text-xs text-zinc-500">
                   Lossless PNG export

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Globe,
@@ -55,6 +55,27 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSignOut,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [bottomNavVisible, setBottomNavVisible] = useState(true);
+  const lastScrollY = useRef(0);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      const scrollDelta = currentScrollY - lastScrollY.current;
+
+      if (currentScrollY < 24 || mobileMenuOpen) {
+        setBottomNavVisible(true);
+      } else if (Math.abs(scrollDelta) > 8) {
+        setBottomNavVisible(scrollDelta < 0);
+      }
+
+      lastScrollY.current = currentScrollY;
+    };
+
+    lastScrollY.current = window.scrollY;
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [mobileMenuOpen]);
 
   const navigateMobile = (page: AppPage) => {
     setMobileMenuOpen(false);
@@ -424,7 +445,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </aside>
 
       {/* Mobile Top Brand Header */}
-      <header className="md:hidden flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
+      <header className="md:hidden sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
         {BrandLogo}
         <div className="flex items-center gap-2">
           {ThemeButton}
@@ -622,7 +643,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       {isSignedIn && (
         <nav
           aria-label="Mobile bottom navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)]"
+          aria-hidden={!bottomNavVisible}
+          inert={!bottomNavVisible}
+          className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
+            bottomNavVisible || mobileMenuOpen
+              ? 'translate-y-0'
+              : 'translate-y-full pointer-events-none'
+          }`}
         >
           <div className="grid grid-cols-4 h-14">
             <button
