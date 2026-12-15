@@ -40,7 +40,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<
-    'recent' | 'liked' | 'remixed' | 'bookmarks'
+    'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks'
   >('recent');
   const [busyReactionId, setBusyReactionId] = useState<string | null>(null);
   const trackedViewsRef = useRef<Set<string>>(new Set());
@@ -62,7 +62,14 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
 
   const visibleCards = useMemo(() => {
     let list = [...cards];
-    if (filterMode === 'bookmarks') {
+    if (filterMode === 'releases') {
+      list = list.filter(
+        (c) =>
+          c.id.startsWith('card_changelog_') ||
+          c.ownerUsername === 'logtocard' ||
+          (c.mode === 'announcement' && c.modeMeta?.badge?.startsWith('RELEASE'))
+      );
+    } else if (filterMode === 'bookmarks') {
       if (!currentUserId) return [];
       list = list.filter((c) => (c.bookmarkedBy || []).includes(currentUserId));
     } else if (filterMode === 'liked') {
@@ -164,10 +171,14 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
           {(
             [
               { id: 'recent', label: 'Recent' },
+              { id: 'releases', label: 'Releases' },
               { id: 'liked', label: 'Most Liked' },
               { id: 'remixed', label: 'Most Remixed' },
               ...(isSignedIn ? [{ id: 'bookmarks' as const, label: 'Bookmarks' }] : []),
-            ] as { id: 'recent' | 'liked' | 'remixed' | 'bookmarks'; label: string }[]
+            ] as {
+              id: 'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
+              label: string;
+            }[]
           ).map((tab) => (
             <button
               key={tab.id}

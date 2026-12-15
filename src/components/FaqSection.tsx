@@ -25,7 +25,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Can I remove or customize the LogToCard watermark?',
     answer:
-      'Yes. You can toggle the attribution mark directly in the studio, and upgrading to LogToCard Pro ($8/month) lets you replace the signature with your own handle, studio name, or product domain.',
+      'The LogToCard · Kontyra attribution mark is permanent across all cards. Upgrading to LogToCard Pro ($8/month) lets you customize your Brand Kit with your own handle, studio name, custom header watermark, and brand logo.',
   },
 ];
 

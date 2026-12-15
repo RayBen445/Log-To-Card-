@@ -72,9 +72,9 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
       className="border-b border-zinc-200 dark:border-[#27272A] py-10 sm:py-16 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           {/* Left: Product Positioning & Primary CTAs */}
-          <div className="lg:col-span-6 space-y-6">
+          <div className="lg:col-span-6 min-w-0 space-y-6">
             <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
               <Sparkles className="h-3.5 w-3.5 text-zinc-950 dark:text-white shrink-0" />
               <span>LogToCard by Kontyra · Quote &amp; Note Card Studio</span>
@@ -170,20 +170,20 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
           </div>
 
           {/* Right: Editorial Specimen Showcase */}
-          <div className="lg:col-span-6 space-y-3">
-            <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-                  <Layers className="h-3.5 w-3.5" />
+          <div className="lg:col-span-6 min-w-0 space-y-3">
+            <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
+              <div className="mb-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 shrink-0">
+                  <Layers className="h-3.5 w-3.5 shrink-0" />
                   <span>Specimen Preview</span>
                 </div>
-                <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                <div className="grid w-full grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-white p-1 sm:inline-flex sm:w-auto sm:p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
                   {SHOWCASE_CARDS.map((item, idx) => (
                     <button
                       key={item.label}
                       type="button"
                       onClick={() => setActiveIndex(idx)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`flex min-h-[36px] sm:min-h-[28px] items-center justify-center rounded-md px-2 py-1 text-center text-[11px] font-medium leading-tight transition-colors cursor-pointer sm:whitespace-nowrap sm:px-2.5 ${
                         activeIndex === idx
                           ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
                           : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -198,15 +198,15 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               <CardPreview card={currentSample.card} pulseKey={activeIndex} />
 
               {!isSignedIn && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs text-zinc-500">
                   <span className="inline-flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5" />
-                    Sign in to unlock the interactive Card Studio editor
+                    <Lock className="h-3.5 w-3.5 shrink-0" />
+                    <span>Sign in to unlock the interactive Card Studio editor</span>
                   </span>
                   <button
                     type="button"
                     onClick={onNavigateSignUp}
-                    className="font-medium text-zinc-950 underline underline-offset-4 hover:opacity-80 dark:text-white cursor-pointer whitespace-nowrap"
+                    className="self-start sm:self-auto font-medium text-zinc-950 underline underline-offset-4 hover:opacity-80 dark:text-white cursor-pointer whitespace-nowrap"
                   >
                     Get free workspace →
                   </button>

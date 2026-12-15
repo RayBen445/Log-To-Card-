@@ -14,6 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { ChangelogRelease } from '../data/changelogs';
 import {
   BrandKitConfig,
   CardAspectRatio,
@@ -1026,6 +1027,56 @@ export async function apiReplyOwnerMessage(
     body: JSON.stringify({ reply }),
   });
   return parseApiResponse<{ message: OwnerMessage; feedbackItem?: FeedbackItem }>(res);
+}
+
+export async function apiMarkAllOwnerMessagesRead(
+  token: string
+): Promise<OwnerMessage[]> {
+  const res = await fetch('/api/owner/messages/mark-all-read', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ messages: OwnerMessage[] }>(res);
+  return data.messages || [];
+}
+
+export async function apiDeleteOwnerMessage(
+  token: string,
+  messageId: string
+): Promise<void> {
+  const res = await fetch(`/api/owner/messages/${encodeURIComponent(messageId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  await parseApiResponse<{ deleted: boolean }>(res);
+}
+
+export async function apiGetChangelogs(): Promise<ChangelogRelease[]> {
+  const res = await fetch('/api/changelogs');
+  const data = await parseApiResponse<{ changelogs: ChangelogRelease[] }>(res);
+  return data.changelogs || [];
+}
+
+export async function apiPublishChangelog(
+  token: string,
+  payload: {
+    version: string;
+    title: string;
+    summary: string;
+    cardQuote?: string;
+    theme?: CardThemeId;
+    font?: CardFontId;
+  }
+): Promise<{ release: ChangelogRelease; card?: ServerCard }> {
+  const res = await fetch('/api/owner/changelogs', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse<{ release: ChangelogRelease; card?: ServerCard }>(res);
 }
 
 export async function apiUpdateWorkspace(

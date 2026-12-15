@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { apiSendSupportMessage } from '../services/cardRepository';
+import { CHANGELOG_RELEASES, ChangelogRelease } from '../data/changelogs';
+import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
 import { DocPageId } from '../types/routes';
 
 interface DocsPageProps {
@@ -48,6 +49,18 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   const [supportMsg, setSupportMsg] = useState('');
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSent, setSupportSent] = useState(false);
+  const [changelogs, setChangelogs] = useState<ChangelogRelease[]>(CHANGELOG_RELEASES);
+
+  useEffect(() => {
+    if (activeSection !== 'changelog') return;
+    apiGetChangelogs()
+      .then((list) => {
+        if (list.length > 0) setChangelogs(list);
+      })
+      .catch(() => {
+        // Keep built-in CHANGELOG_RELEASES
+      });
+  }, [activeSection]);
 
   const handleSupportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,50 +296,31 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   Changelog
                 </h1>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Product updates shipped by the Kontyra engineering team.
+                  Product updates shipped by the Kontyra engineering team. Each release automatically generates an Announcement Card in public Explore.
                 </p>
               </div>
               <div className="space-y-6 border-t border-zinc-200 pt-6 dark:border-[#27272A]">
-                <div>
-                  <div className="text-xs font-mono text-zinc-500">v2.7 · December 2026 (Latest)</div>
-                  <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Authenticated Studio Architecture, Creation Modes, Image Layers, Teams, Marketplace &amp; Community
-                  </h2>
-                  <ul className="mt-2 list-disc pl-5 space-y-1 text-zinc-600 dark:text-zinc-400">
-                    <li>Separated the public discovery landing page (no mobile bottom bar when signed out) from the authenticated Studio, Dashboard, and Account workspace.</li>
-                    <li>Added Greeting Card, Announcement, and Quote of the Day creation modes alongside Standard Quote cards.</li>
-                    <li>Added 4:5 Portrait, 9:16 Vertical Story, custom pixel dimensions (600–2400 px), R2 photo backdrop uploads with scrim slider, brand logo badges, and multi-card Bulk ZIP export.</li>
-                    <li>Launched Dashboard Folders, one-click Card Duplication, and 15-step Version History snapshots with restore.</li>
-                    <li>Introduced Team Workspaces with shared folders and Brand Kits, public /@username creator profiles, Card Likes &amp; Bookmarks, Explore Remixing, Template Marketplace, and the Collective Feedback board.</li>
-                  </ul>
-                </div>
-                <div>
-                  <div className="text-xs font-mono text-zinc-500">v2.6 · December 2026</div>
-                  <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Festive Season &amp; Pro Studio Collections, Custom Fonts, Layering, Brand Kits &amp; 3× Exports
-                  </h2>
-                  <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
-                    Added 4 Festive Season surfaces, 4 Pro Studio themes, 4 new typographic families plus custom .woff2/.ttf/.otf font uploads, positioning &amp; layering inspector, Brand Kits, up to 3× print-grade PNG exports, expanded storage tiers (25 / 500 cards), per-card analytics, and the permanent LogToCard · Kontyra attribution mark.
-                  </p>
-                </div>
-                <div>
-                  <div className="text-xs font-mono text-zinc-500">v2.5 · December 2026</div>
-                  <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Dedicated Pages, Kontyra SSO, Archiving &amp; Cloudflare R2 Storage
-                  </h2>
-                  <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
-                    Added full-page Sign In, Sign Up, Dashboard, and Account views, integrated Kontyra OIDC single sign-on, enabled card archiving, and added Cloudflare R2 PNG snapshot storage.
-                  </p>
-                </div>
-                <div>
-                  <div className="text-xs font-mono text-zinc-500">v2.4 · December 2026</div>
-                  <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Stark Monochrome Interface &amp; Light Mode
-                  </h2>
-                  <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
-                    Refined studio UI in pure obsidian and white, added instant light/dark workspace switching, and introduced the Wall of Cards gallery.
-                  </p>
-                </div>
+                {changelogs.map((rel) => (
+                  <div key={rel.version}>
+                    <div className="text-xs font-mono text-zinc-500">
+                      {rel.version} · {rel.dateLabel}
+                    </div>
+                    <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      {rel.title}
+                    </h2>
+                    {rel.bullets && rel.bullets.length > 0 ? (
+                      <ul className="mt-2 list-disc pl-5 space-y-1 text-zinc-600 dark:text-zinc-400">
+                        {rel.bullets.map((b, i) => (
+                          <li key={i}>{b}</li>
+                        ))}
+                      </ul>
+                    ) : rel.summary ? (
+                      <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
+                        {rel.summary}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
               </div>
             </div>
           )}

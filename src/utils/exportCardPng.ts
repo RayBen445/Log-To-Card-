@@ -690,7 +690,7 @@ export async function renderCardToDataUrl(
     ctx.fillText('Captured note', outerPad, footerTextY);
   }
 
-  const permanentAttribution = 'LogToCard · Kontyra';
+  const permanentAttribution = card.customWatermark || 'LogToCard · Kontyra';
   ctx.font = `500 21px "JetBrains Mono", monospace`;
   ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.58)' : 'rgba(255, 255, 255, 0.58)';
   const wmWidth = ctx.measureText(permanentAttribution).width;

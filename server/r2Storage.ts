@@ -274,9 +274,7 @@ export async function uploadCardAsset(
         CacheControl: 'public, max-age=31536000, immutable',
       })
     );
-    const assetUrl = hasHttpsPublicUrl
-      ? `${publicUrl}/${assetKey}`
-      : `/api/assets/${safeOwner}/${fileId}`;
+    const assetUrl = `/api/assets/${safeOwner}/${fileId}`;
     return { assetKey, assetUrl, storage: 'r2' };
   }
 
@@ -294,9 +292,7 @@ export async function uploadCardAsset(
     if (!resp.ok) {
       throw new Error(`Cloudflare R2 asset upload failed (${resp.status})`);
     }
-    const assetUrl = hasHttpsPublicUrl
-      ? `${publicUrl}/${assetKey}`
-      : `/api/assets/${safeOwner}/${fileId}`;
+    const assetUrl = `/api/assets/${safeOwner}/${fileId}`;
     return { assetKey, assetUrl, storage: 'r2' };
   }
 
@@ -392,9 +388,7 @@ export async function uploadCardPng(
         CacheControl: 'public, max-age=31536000, immutable',
       })
     );
-    const imageUrl = hasHttpsPublicUrl
-      ? `${publicUrl}/${imageKey}`
-      : `/api/media/${safeOwner}/${fileId}`;
+    const imageUrl = `/api/media/${safeOwner}/${fileId}`;
     return { imageKey, imageUrl, storage: 'r2' };
   }
 
@@ -414,9 +408,7 @@ export async function uploadCardPng(
       const errText = await resp.text().catch(() => '');
       throw new Error(`Cloudflare R2 upload failed (${resp.status}): ${errText.slice(0, 140)}`);
     }
-    const imageUrl = hasHttpsPublicUrl
-      ? `${publicUrl}/${imageKey}`
-      : `/api/media/${safeOwner}/${fileId}`;
+    const imageUrl = `/api/media/${safeOwner}/${fileId}`;
     return { imageKey, imageUrl, storage: 'r2' };
   }
 
@@ -557,7 +549,7 @@ export async function readR2Json<T>(relativeKey: string): Promise<T | null> {
     try {
       const out = await r2.client.send(
         new GetObjectCommand({ Bucket: r2.bucketName, Key: key }),
-        { abortSignal: AbortSignal.timeout(3500) }
+        { abortSignal: AbortSignal.timeout(9000) }
       );
       if (!out.Body) return null;
       const text = await out.Body.transformToString();
@@ -572,7 +564,7 @@ export async function readR2Json<T>(relativeKey: string): Promise<T | null> {
       const restUrl = buildRestObjectUrl(accountId, bucketName, key);
       const resp = await fetch(restUrl, {
         headers: { Authorization: `Bearer ${apiToken}` },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(9000),
       });
       if (!resp.ok) return null;
       const text = await resp.text();
@@ -603,7 +595,7 @@ export async function writeR2Json(relativeKey: string, data: unknown): Promise<b
           Body: serialized,
           ContentType: 'application/json',
         }),
-        { abortSignal: AbortSignal.timeout(3500) }
+        { abortSignal: AbortSignal.timeout(9000) }
       );
       return true;
     } catch (err) {
@@ -622,7 +614,7 @@ export async function writeR2Json(relativeKey: string, data: unknown): Promise<b
           'Content-Type': 'application/json',
         },
         body: serialized,
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(9000),
       });
       return resp.ok;
     } catch (err) {

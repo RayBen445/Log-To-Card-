@@ -422,7 +422,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                   isLight ? 'text-zinc-900/60' : 'text-white/55'
                 }`}
               >
-                LogToCard · Kontyra
+                {card.customWatermark || 'LogToCard · Kontyra'}
               </span>
             </div>
           </div>

@@ -29,6 +29,7 @@ import {
   readR2Json,
   writeR2Json,
 } from './r2Storage.ts';
+import { CHANGELOG_RELEASES, ChangelogRelease } from '../src/data/changelogs.ts';
 
 const DATA_DIR = process.env['VERCEL']
   ? path.resolve(os.tmpdir(), 'logtocard-data')
@@ -412,6 +413,19 @@ export interface StoredOwnerMessage {
   repliedAtMs?: number;
 }
 
+export interface StoredChangelogRelease {
+  version: string;
+  dateLabel: string;
+  title: string;
+  summary?: string;
+  bullets?: string[];
+  cardQuote: string;
+  cardTheme: StoredCardTheme;
+  cardFont: StoredCardFont;
+  cardBadge: string;
+  releasedAtMs: number;
+}
+
 interface StoreData {
   users: StoredUser[];
   cards: StoredCard[];
@@ -420,6 +434,7 @@ interface StoreData {
   templates: StoredMarketplaceTemplate[];
   feedback: StoredFeedback[];
   ownerMessages: StoredOwnerMessage[];
+  customChangelogs: StoredChangelogRelease[];
 }
 
 function normalizeLayout(raw: unknown): StoredCardLayout {
@@ -656,7 +671,93 @@ function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreDat
     templates: Array.isArray(parsed?.templates) ? parsed.templates : [],
     feedback: Array.isArray(parsed?.feedback) ? parsed.feedback : [],
     ownerMessages: Array.isArray(parsed?.ownerMessages) ? parsed.ownerMessages : [],
+    customChangelogs: Array.isArray(parsed?.customChangelogs) ? parsed.customChangelogs : [],
   };
+}
+
+const OFFICIAL_CHANGELOG_USER_ID = 'usr_logtocard_official';
+const OFFICIAL_CHANGELOG_USERNAME = 'logtocard';
+
+function buildChangelogCardId(version: string): string {
+  const slug = version.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return `card_changelog_${slug || 'release'}`;
+}
+
+function getAllMergedChangelogs(store: StoreData): ChangelogRelease[] {
+  const byVersion = new Map<string, ChangelogRelease>();
+  for (const rel of CHANGELOG_RELEASES) {
+    byVersion.set(rel.version.toLowerCase(), rel);
+  }
+  for (const custom of store.customChangelogs || []) {
+    byVersion.set(custom.version.toLowerCase(), custom);
+  }
+  return Array.from(byVersion.values()).sort((a, b) => b.releasedAtMs - a.releasedAtMs);
+}
+
+function syncChangelogCardsIntoStore(store: StoreData): boolean {
+  let dirty = false;
+
+  if (!store.users.some((u) => u.id === OFFICIAL_CHANGELOG_USER_ID)) {
+    store.users.push({
+      id: OFFICIAL_CHANGELOG_USER_ID,
+      username: OFFICIAL_CHANGELOG_USERNAME,
+      fullName: 'LogToCard · Kontyra',
+      email: 'hello@kontyra.name.ng',
+      bio: 'Official LogToCard product changelogs, release announcements, and design system dispatches.',
+      provider: 'kontyra',
+      plan: 'pro',
+      customWatermark: 'LogToCard · Kontyra',
+      salt: '',
+      passwordHash: '',
+      createdAt: 1765430400000,
+    });
+    dirty = true;
+  }
+
+  const existingIds = new Set(store.cards.map((c) => c.id));
+  const releases = getAllMergedChangelogs(store);
+
+  for (const rel of releases) {
+    const cardId = buildChangelogCardId(rel.version);
+    if (existingIds.has(cardId)) continue;
+
+    const newCard = normalizeCard({
+      id: cardId,
+      ownerId: OFFICIAL_CHANGELOG_USER_ID,
+      ownerUsername: OFFICIAL_CHANGELOG_USERNAME,
+      quote: rel.cardQuote.slice(0, 260),
+      author: 'Kontyra Engineering',
+      theme: VALID_THEMES.has(rel.cardTheme) ? rel.cardTheme : 'pro-obsidian-brass',
+      font: VALID_FONTS.has(rel.cardFont) ? rel.cardFont : 'fraunces',
+      aspectRatio: '1:1',
+      mode: 'announcement',
+      modeMeta: {
+        badge: rel.cardBadge.slice(0, 40),
+        ctaText: 'Read Changelog',
+      },
+      showWatermark: true,
+      archived: false,
+      visibility: 'public',
+      imageKey: '',
+      imageUrl: '',
+      layout: {
+        textAlign: 'left',
+        verticalAlign: 'center',
+        paddingScale: 'balanced',
+        fontScale: 1,
+        accentStyle: 'bar',
+        backdropStrength: 55,
+        patternOverlay: 'auto',
+      },
+      createdAtMs: rel.releasedAtMs,
+      updatedAtMs: rel.releasedAtMs,
+    });
+    store.cards.push(newCard);
+    existingIds.add(cardId);
+    dirty = true;
+  }
+
+  return dirty;
 }
 
 function readStore(): StoreData {
@@ -805,51 +906,6 @@ function isOwnerAccount(user?: StoredUser | null): boolean {
   );
 }
 
-async function dispatchOwnerNotificationAsync(msg: StoredOwnerMessage): Promise<void> {
-  const resendKey = (process.env['RESEND_API_KEY'] || '').trim();
-  if (resendKey) {
-    try {
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${resendKey}`,
-        },
-        body: JSON.stringify({
-          from:
-            (process.env['RESEND_FROM_EMAIL'] || '').trim() ||
-            'LogToCard Feedback <onboarding@resend.dev>',
-          to: [OWNER_FEEDBACK_EMAIL],
-          reply_to: msg.senderEmail || undefined,
-          subject: `[LogToCard ${msg.source.toUpperCase()}] ${msg.title}`,
-          text: [
-            `Recipient: ${OWNER_FEEDBACK_EMAIL}`,
-            `From: @${msg.senderUsername}${msg.senderEmail ? ` (${msg.senderEmail})` : ''}`,
-            `Category: ${msg.category}`,
-            '',
-            msg.body,
-          ].join('\n'),
-        }),
-      });
-    } catch {
-      // Best-effort email notification
-    }
-  }
-
-  const webhookUrl = (process.env['FEEDBACK_WEBHOOK_URL'] || '').trim();
-  if (webhookUrl && webhookUrl.startsWith('https://')) {
-    try {
-      await fetch(webhookUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(msg),
-      });
-    } catch {
-      // Best-effort webhook notification
-    }
-  }
-}
-
 function toPublicUser(user: StoredUser) {
   const plan = user.plan === 'pro' ? 'pro' : 'starter';
   return {
@@ -952,6 +1008,80 @@ async function requireAnyAuth(
     res.status(401).json({ error: 'Invalid or expired authentication token.' });
   } catch (err) {
     console.error('AnyAuth middleware error:', err);
+    res.status(500).json({ error: 'Authentication check failed.' });
+  }
+}
+
+async function requireOwnerAuth(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const token = header.slice(7).trim();
+
+    // 1. Check server HMAC session token
+    const serverPayload = verifyToken(token);
+    if (serverPayload) {
+      const store = await readStoreAsync();
+      const user =
+        store.users.find((u) => u.id === serverPayload.uid) ||
+        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+      if (user) {
+        if (!isOwnerAccount(user)) {
+          res.status(403).json({
+            error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
+          });
+          return;
+        }
+        req.authUser = user;
+        req.authIdentity = { uid: user.id, kind: 'server' };
+        next();
+        return;
+      }
+    }
+
+    // 2. Check verified Firebase ID token for Google sign-in
+    const verified = await verifyFirebaseIdToken(token);
+    if (verified) {
+      if (!verified.emailVerified || verified.email !== OWNER_FEEDBACK_EMAIL) {
+        res.status(403).json({
+          error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
+        });
+        return;
+      }
+      const store = await readStoreAsync();
+      let ownerUser = store.users.find((u) => u.email === OWNER_FEEDBACK_EMAIL);
+      if (!ownerUser) {
+        ownerUser = {
+          id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
+          username: normalizeUsernameCandidate(
+            verified.email.split('@')[0] || verified.name || 'founder'
+          ),
+          fullName: verified.name || 'Founder',
+          email: OWNER_FEEDBACK_EMAIL,
+          provider: 'google',
+          plan: 'pro',
+          customWatermark: '',
+          salt: '',
+          passwordHash: '',
+          createdAt: Date.now(),
+        };
+      }
+      req.authUser = ownerUser;
+      req.authIdentity = { uid: verified.uid, kind: 'firebase' };
+      next();
+      return;
+    }
+
+    res.status(401).json({ error: 'Invalid or expired authentication token.' });
+  } catch (err) {
+    console.error('OwnerAuth middleware error:', err);
     res.status(500).json({ error: 'Authentication check failed.' });
   }
 }
@@ -1895,9 +2025,21 @@ export function createApiApp(): Express {
     res.send(found.buffer);
   });
 
+  // --- Changelogs API (Auto-synced to public Explore cards) ---
+  app.get('/api/changelogs', async (_req: Request, res: Response) => {
+    const store = await readStoreAsync();
+    if (syncChangelogCardsIntoStore(store)) {
+      await writeStoreAsync(store);
+    }
+    res.json({ changelogs: getAllMergedChangelogs(store) });
+  });
+
   // --- Cards API ---
   app.get('/api/explore', async (req: Request, res: Response) => {
     const store = await readStoreAsync();
+    if (syncChangelogCardsIntoStore(store)) {
+      await writeStoreAsync(store);
+    }
     const userById = new Map(store.users.map((u) => [u.id, u]));
     const cards = store.cards
       .filter((c) => c.visibility === 'public' && !c.archived)
@@ -1962,7 +2104,7 @@ export function createApiApp(): Express {
       }
       const body = req.body as Record<string, unknown>;
       const quote =
-        typeof body['quote'] === 'string' ? body['quote'].trim().slice(0, 260) : '';
+        typeof body['quote'] === 'string' ? body['quote'].trim().slice(0, 2400) : '';
       const author =
         typeof body['author'] === 'string' ? body['author'].trim().slice(0, 48) : '';
       const theme =
@@ -2124,7 +2266,7 @@ export function createApiApp(): Express {
       const body = req.body as Record<string, unknown>;
       const quote =
         typeof body['quote'] === 'string' && body['quote'].trim()
-          ? body['quote'].trim().slice(0, 260)
+          ? body['quote'].trim().slice(0, 2400)
           : current.quote;
       const author =
         typeof body['author'] === 'string'
@@ -2820,6 +2962,9 @@ export function createApiApp(): Express {
     }
 
     const store = await readStoreAsync();
+    if (clean === OFFICIAL_CHANGELOG_USERNAME && syncChangelogCardsIntoStore(store)) {
+      await writeStoreAsync(store);
+    }
     const user = store.users.find((u) => u.username === clean);
     if (!user) {
       res.status(404).json({ error: 'Creator not found.' });
@@ -3011,7 +3156,6 @@ export function createApiApp(): Express {
       };
       store.ownerMessages.unshift(ownerMessage);
       await writeStoreAsync(store);
-      void dispatchOwnerNotificationAsync(ownerMessage);
 
       res.status(201).json({ item, deliveredTo: OWNER_FEEDBACK_EMAIL });
     }
@@ -3063,12 +3207,11 @@ export function createApiApp(): Express {
       };
       store.ownerMessages.unshift(ownerMessage);
       await writeStoreAsync(store);
-      void dispatchOwnerNotificationAsync(ownerMessage);
       res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
     }
   );
 
-  // Support inquiry endpoint -> routed directly to oladoyeheritage445@gmail.com inbox
+  // Support inquiry endpoint -> routed directly to oladoyeheritage445@gmail.com in-app inbox
   app.post('/api/support', async (req: Request, res: Response) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const email =
@@ -3098,7 +3241,6 @@ export function createApiApp(): Express {
     };
     store.ownerMessages.unshift(ownerMessage);
     await writeStoreAsync(store);
-    void dispatchOwnerNotificationAsync(ownerMessage);
     res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
   });
 
@@ -3168,14 +3310,8 @@ export function createApiApp(): Express {
   // --- Owner Inbox Endpoints (Strictly restricted to oladoyeheritage445@gmail.com) ---
   app.get(
     '/api/owner/messages',
-    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
-    async (req: AuthedRequest, res: Response) => {
-      if (!req.authUser || !isOwnerAccount(req.authUser)) {
-        res.status(403).json({
-          error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
-        });
-        return;
-      }
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
       const messages = [...store.ownerMessages].sort(
         (a, b) => b.createdAtMs - a.createdAtMs
@@ -3184,14 +3320,33 @@ export function createApiApp(): Express {
     }
   );
 
+  app.post(
+    '/api/owner/messages/mark-all-read',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
+      const store = await readStoreAsync();
+      let changed = false;
+      store.ownerMessages = store.ownerMessages.map((m) => {
+        if (m.status === 'unread') {
+          changed = true;
+          return { ...m, status: 'read' as const };
+        }
+        return m;
+      });
+      if (changed) {
+        await writeStoreAsync(store);
+      }
+      const messages = [...store.ownerMessages].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs
+      );
+      res.json({ messages });
+    }
+  );
+
   app.patch(
     '/api/owner/messages/:id',
-    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
-      if (!req.authUser || !isOwnerAccount(req.authUser)) {
-        res.status(403).json({ error: 'Forbidden' });
-        return;
-      }
       const id = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
       const store = await readStoreAsync();
@@ -3229,10 +3384,10 @@ export function createApiApp(): Express {
 
   app.post(
     '/api/owner/messages/:id/reply',
-    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
-      if (!req.authUser || !isOwnerAccount(req.authUser)) {
-        res.status(403).json({ error: 'Forbidden' });
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
         return;
       }
       const id = String(req.params['id'] || '');
@@ -3276,6 +3431,92 @@ export function createApiApp(): Express {
 
       await writeStoreAsync(store);
       res.json({ message: store.ownerMessages[idx], feedbackItem: updatedFeedback });
+    }
+  );
+
+  app.delete(
+    '/api/owner/messages/:id',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const id = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const exists = store.ownerMessages.some((m) => m.id === id);
+      if (!exists) {
+        res.status(404).json({ error: 'Message not found.' });
+        return;
+      }
+      store.ownerMessages = store.ownerMessages.filter((m) => m.id !== id);
+      await writeStoreAsync(store);
+      res.json({ deleted: true });
+    }
+  );
+
+  // Publish a new Changelog release + automatically generate its public Explore Announcement Card
+  app.post(
+    '/api/owner/changelogs',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawVersion =
+        typeof body['version'] === 'string' ? body['version'].trim().slice(0, 20) : '';
+      const title =
+        typeof body['title'] === 'string' ? body['title'].trim().slice(0, 120) : '';
+      const summary =
+        typeof body['summary'] === 'string' ? body['summary'].trim().slice(0, 500) : '';
+      const cardQuoteInput =
+        typeof body['cardQuote'] === 'string' ? body['cardQuote'].trim().slice(0, 260) : '';
+      const themeRaw = typeof body['theme'] === 'string' ? body['theme'] : 'pro-obsidian-brass';
+      const fontRaw = typeof body['font'] === 'string' ? body['font'] : 'fraunces';
+
+      if (rawVersion.length < 2 || title.length < 4 || summary.length < 8) {
+        res.status(400).json({
+          error: 'Version (e.g. v2.9), title (4+ chars), and summary (8+ chars) are required.',
+        });
+        return;
+      }
+
+      const version = rawVersion.startsWith('v') || rawVersion.startsWith('V')
+        ? `v${rawVersion.slice(1)}`
+        : `v${rawVersion}`;
+      const cardTheme: StoredCardTheme = VALID_THEMES.has(themeRaw)
+        ? (themeRaw as StoredCardTheme)
+        : 'pro-obsidian-brass';
+      const cardFont: StoredCardFont = VALID_FONTS.has(fontRaw)
+        ? (fontRaw as StoredCardFont)
+        : 'fraunces';
+
+      const now = Date.now();
+      const dateLabel = new Date(now).toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      });
+      const release: StoredChangelogRelease = {
+        version,
+        dateLabel,
+        title,
+        summary,
+        cardQuote: (cardQuoteInput || `${title} — ${summary}`).slice(0, 260),
+        cardTheme,
+        cardFont,
+        cardBadge: `RELEASE ${version.toUpperCase()}`,
+        releasedAtMs: now,
+      };
+
+      const store = await readStoreAsync();
+      store.customChangelogs = [
+        release,
+        ...(store.customChangelogs || []).filter(
+          (c) => c.version.toLowerCase() !== version.toLowerCase()
+        ),
+      ];
+      // Replace card with updated content if republishing same version
+      const cardId = buildChangelogCardId(version);
+      store.cards = store.cards.filter((c) => c.id !== cardId);
+      syncChangelogCardsIntoStore(store);
+      await writeStoreAsync(store);
+
+      const publishedCard = store.cards.find((c) => c.id === cardId);
+      res.status(201).json({ release, card: publishedCard });
     }
   );
 

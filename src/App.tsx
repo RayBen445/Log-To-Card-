@@ -18,6 +18,7 @@ import { HeroPlayground } from './components/HeroPlayground';
 import { LandingCtaBanner, LandingHeroSection } from './components/LandingHeroSection';
 import { Navbar } from './components/Navbar';
 import { PlanTier, PricingSection } from './components/PricingSection';
+import { QuickClipModal } from './components/QuickClipModal';
 import { StylesAndFeaturesSection } from './components/StylesAndFeaturesSection';
 import { WallOfCardsSection } from './components/WallOfCardsSection';
 import { WorkflowSection } from './components/WorkflowSection';
@@ -30,6 +31,7 @@ import { DocsPage } from './pages/DocsPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MarketplacePage } from './pages/MarketplacePage';
+import { OwnerInboxPage } from './pages/OwnerInboxPage';
 import {
   apiChangePassword,
   apiCreateFolder,
@@ -40,6 +42,7 @@ import {
   apiGetCards,
   apiGetFolders,
   apiGetKontyraStatus,
+  apiGetOwnerMessages,
   apiGetServerSession,
   apiGetStorageStatus,
   apiGetTeams,
@@ -70,13 +73,17 @@ import {
 } from './services/cardRepository';
 import {
   BrandKitConfig,
+  CARD_THEMES,
+  CardMode,
   CardState,
+  CardThemeId,
   CardVisibility,
   DEFAULT_BRAND_KIT,
   FolderRecord,
+  resolveCardLayout,
   TeamWorkspace,
 } from './types/card';
-import { AppPage, DocPageId, ParsedRoute, parsePathname } from './types/routes';
+import { AppPage, ClipQueryParams, DocPageId, ParsedRoute, parsePathname } from './types/routes';
 import { registerAllStoredCustomFonts } from './utils/customFonts';
 import { renderCardToDataUrl } from './utils/exportCardPng';
 
@@ -112,6 +119,19 @@ function MainApp() {
 
   const [card, setCard] = useState<CardState>(INITIAL_CARD_STATE);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [quickClipOpen, setQuickClipOpen] = useState(false);
+  const [clipBanner, setClipBanner] = useState<string | null>(null);
+  const [pendingClip, setPendingClip] = useState<ClipQueryParams | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const initial = parsePathname(window.location.pathname, window.location.search);
+    if (initial.clipQuery) return initial.clipQuery;
+    try {
+      const raw = window.sessionStorage.getItem('logtocard_pending_clip');
+      return raw ? (JSON.parse(raw) as ClipQueryParams) : null;
+    } catch {
+      return null;
+    }
+  });
 
   // Firebase Auth & Workspace state
   const [fbUser, setFbUser] = useState<User | null>(null);
@@ -168,6 +188,7 @@ function MainApp() {
       else if (page === 'explore') targetPath = '/explore';
       else if (page === 'marketplace') targetPath = '/marketplace';
       else if (page === 'feedback') targetPath = '/feedback';
+      else if (page === 'inbox') targetPath = '/inbox';
       else if (page === 'dashboard') targetPath = '/dashboard';
       else if (page === 'account') targetPath = '/account';
       else if (page === 'profile' && options?.username) {
@@ -341,6 +362,14 @@ function MainApp() {
 
   const isSignedIn = Boolean((serverToken && serverUser) || fbUser);
   const accessReady = authReady && serverAuthReady;
+  const isOwner = Boolean(
+    serverUser?.isOwner ||
+      serverUser?.email?.trim().toLowerCase() === 'oladoyeheritage445@gmail.com' ||
+      (fbUser?.emailVerified &&
+        fbUser.email?.trim().toLowerCase() === 'oladoyeheritage445@gmail.com')
+  );
+  const [unreadOwnerCount, setUnreadOwnerCount] = useState(0);
+
   const userLabel = serverUser
     ? `@${serverUser.username}`
     : fbUser?.displayName || fbUser?.email || null;
@@ -392,6 +421,127 @@ function MainApp() {
     if (fbUser) return fbUser.getIdToken();
     return null;
   }, [serverToken, fbUser]);
+
+  const refreshOwnerUnreadCount = useCallback(async () => {
+    if (!isOwner || !isSignedIn) {
+      setUnreadOwnerCount(0);
+      return;
+    }
+    try {
+      const token = await getMediaToken();
+      if (!token) return;
+      const res = await apiGetOwnerMessages(token);
+      setUnreadOwnerCount(
+        res.messages.filter((m) => m.status === 'unread').length
+      );
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [getMediaToken, isOwner, isSignedIn]);
+
+  useEffect(() => {
+    void refreshOwnerUnreadCount();
+  }, [refreshOwnerUnreadCount]);
+
+  const applyClipToStudio = useCallback(
+    (clip: ClipQueryParams) => {
+      const clippedQuote = (clip.quote || '').trim().slice(0, 2400);
+      const safeTheme: CardThemeId | undefined =
+        clip.theme && clip.theme in CARD_THEMES
+          ? (clip.theme as CardThemeId)
+          : undefined;
+      const validModes: CardMode[] = ['quote', 'greeting', 'announcement', 'qotd'];
+      const safeMode: CardMode | undefined =
+        clip.mode && validModes.includes(clip.mode as CardMode)
+          ? (clip.mode as CardMode)
+          : undefined;
+
+      setEditingCardId(null);
+      setCard((prev) => ({
+        ...prev,
+        quote: clippedQuote || prev.quote,
+        author: clip.author
+          ? clip.author.slice(0, 48)
+          : defaultAuthorHandle || prev.author,
+        theme: safeTheme || prev.theme,
+        mode: safeMode || (clip.badge || clip.cta ? 'announcement' : prev.mode),
+        modeMeta:
+          clip.badge || clip.cta
+            ? {
+                ...prev.modeMeta,
+                badge: clip.badge || prev.modeMeta?.badge,
+                ctaText: clip.cta || prev.modeMeta?.ctaText,
+              }
+            : prev.modeMeta,
+      }));
+      setClipBanner(
+        clippedQuote.length > 220
+          ? 'Clipped passage loaded into Card Studio and auto-split into numbered cards.'
+          : 'Clipped passage loaded into Card Studio — style, export PNG, or share URL.'
+      );
+    },
+    [defaultAuthorHandle]
+  );
+
+  useEffect(() => {
+    if (!route.clipQuery) return;
+    setPendingClip(route.clipQuery);
+    try {
+      window.sessionStorage.setItem(
+        'logtocard_pending_clip',
+        JSON.stringify(route.clipQuery)
+      );
+    } catch {
+      // Ignore storage failures
+    }
+  }, [route.clipQuery]);
+
+  useEffect(() => {
+    if (!accessReady || !isSignedIn || !pendingClip) return;
+    applyClipToStudio(pendingClip);
+    setPendingClip(null);
+    try {
+      window.sessionStorage.removeItem('logtocard_pending_clip');
+    } catch {
+      // Ignore storage failures
+    }
+    if (route.page !== 'studio' || window.location.search.includes('quote=')) {
+      navigate('studio');
+    }
+  }, [accessReady, isSignedIn, pendingClip, applyClipToStudio, route.page, navigate]);
+
+  // Global in-app Web-to-Card shortcut: ⌘⇧L / Ctrl+Shift+L
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        const selection = window.getSelection?.()?.toString().trim() || '';
+        if (selection) {
+          const clip: ClipQueryParams = {
+            quote: selection.slice(0, 2400),
+            author: defaultAuthorHandle || 'LogToCard Clip',
+            isClip: true,
+          };
+          if (isSignedIn) {
+            applyClipToStudio(clip);
+            navigate('studio');
+          } else {
+            setPendingClip(clip);
+            try {
+              window.sessionStorage.setItem('logtocard_pending_clip', JSON.stringify(clip));
+            } catch {
+              // Ignore
+            }
+            navigate('signup');
+          }
+          return;
+        }
+        setQuickClipOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [applyClipToStudio, defaultAuthorHandle, isSignedIn, navigate]);
 
   const handleCardChange = (patch: Partial<CardState>) => {
     setCard((prev) => ({ ...prev, ...patch }));
@@ -801,6 +951,8 @@ function MainApp() {
         isDark={isDark}
         currentPage={route.page}
         isSignedIn={isSignedIn}
+        isOwner={isOwner}
+        unreadOwnerCount={unreadOwnerCount}
         userLabel={userLabel}
         providerLabel={providerLabel}
         savedCount={savedCards.length}
@@ -945,11 +1097,26 @@ function MainApp() {
               currentUserId={serverUser?.id || fbUid}
               serverToken={serverToken}
               isSignedIn={isSignedIn}
-              isOwner={Boolean(serverUser?.isOwner)}
               onRequireSignIn={() => navigate('signin')}
               onOpenCreatorProfile={(username) =>
                 navigate('profile', { username })
               }
+              onMessageDelivered={() => void refreshOwnerUnreadCount()}
+            />
+          )}
+
+          {route.page === 'inbox' && (
+            <OwnerInboxPage
+              isSignedIn={isSignedIn}
+              isOwner={isOwner}
+              getToken={getMediaToken}
+              onUnreadCountChange={setUnreadOwnerCount}
+              onOpenCreatorProfile={(username) =>
+                navigate('profile', { username })
+              }
+              onNavigateFeedback={() => navigate('feedback')}
+              onNavigateStudio={() => navigate('studio')}
+              onNavigateSignIn={() => navigate('signin')}
             />
           )}
 
@@ -1041,6 +1208,28 @@ function MainApp() {
 
         <Footer onOpenDoc={(sec) => navigate('docs', { docSection: sec })} />
       </div>
+
+      <QuickClipModal
+        open={quickClipOpen}
+        onClose={() => setQuickClipOpen(false)}
+        onOpenBookmarkletDocs={() => navigate('docs', { docSection: 'shortcuts' })}
+        onSubmitClip={(quote, author) => {
+          setQuickClipOpen(false);
+          const clip: ClipQueryParams = { quote, author, isClip: true };
+          if (isSignedIn) {
+            applyClipToStudio(clip);
+            navigate('studio');
+          } else {
+            setPendingClip(clip);
+            try {
+              window.sessionStorage.setItem('logtocard_pending_clip', JSON.stringify(clip));
+            } catch {
+              // Ignore
+            }
+            navigate('signup');
+          }
+        }}
+      />
 
       <CookieBanner
         visible={showCookieBanner}

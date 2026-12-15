@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronUp,
-  Inbox,
   Loader2,
   Mail,
   MessageSquare,
@@ -14,26 +13,22 @@ import {
   apiCommentFeedback,
   apiCreateFeedback,
   apiGetFeedback,
-  apiGetOwnerMessages,
-  apiReplyOwnerMessage,
   apiSendDirectFeedbackMessage,
-  apiUpdateOwnerMessage,
   apiVoteFeedback,
 } from '../services/cardRepository';
 import {
   FeedbackCategory,
   FeedbackItem,
   FeedbackStatus,
-  OwnerMessage,
 } from '../types/card';
 
 interface FeedbackPageProps {
   currentUserId?: string | null;
   serverToken?: string | null;
   isSignedIn: boolean;
-  isOwner?: boolean;
   onRequireSignIn: () => void;
   onOpenCreatorProfile: (username: string) => void;
+  onMessageDelivered?: () => void;
 }
 
 const CATEGORIES: FeedbackCategory[] = ['Feature', 'Theme', 'Improvement', 'Bug'];
@@ -43,9 +38,9 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
   currentUserId,
   serverToken,
   isSignedIn,
-  isOwner = false,
   onRequireSignIn,
   onOpenCreatorProfile,
+  onMessageDelivered,
 }) => {
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,43 +60,12 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [sentNotice, setSentNotice] = useState<string | null>(null);
 
-  // Owner Inbox state (oladoyeheritage445@gmail.com only)
-  const [ownerMessages, setOwnerMessages] = useState<OwnerMessage[]>([]);
-  const [ownerRecipient, setOwnerRecipient] = useState('oladoyeheritage445@gmail.com');
-  const [loadingInbox, setLoadingInbox] = useState(false);
-  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-  const [busyMessageId, setBusyMessageId] = useState<string | null>(null);
-
   useEffect(() => {
     apiGetFeedback()
       .then((list) => setItems(list))
       .catch(() => setItems([]))
       .finally(() => setLoading(false));
   }, []);
-
-  useEffect(() => {
-    if (!isOwner || !serverToken) {
-      setOwnerMessages([]);
-      return;
-    }
-    let active = true;
-    setLoadingInbox(true);
-    void apiGetOwnerMessages(serverToken)
-      .then((res) => {
-        if (!active) return;
-        setOwnerMessages(res.messages);
-        if (res.recipientEmail) setOwnerRecipient(res.recipientEmail);
-      })
-      .catch(() => {
-        if (active) setOwnerMessages([]);
-      })
-      .finally(() => {
-        if (active) setLoadingInbox(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOwner, serverToken]);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -110,11 +74,6 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
       return true;
     });
   }, [items, statusFilter, categoryFilter]);
-
-  const unreadOwnerCount = useMemo(
-    () => ownerMessages.filter((m) => m.status === 'unread').length,
-    [ownerMessages]
-  );
 
   const handleVote = async (itemId: string) => {
     if (!isSignedIn || !serverToken) {
@@ -144,14 +103,12 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
     setSentNotice(null);
     try {
       if (deliveryMode === 'direct') {
-        const res = await apiSendDirectFeedbackMessage(serverToken, {
+        await apiSendDirectFeedbackMessage(serverToken, {
           title: title.trim(),
           category,
           description: description.trim(),
         });
-        setSentNotice(
-          `Private message delivered to founder inbox (${res.deliveredTo}).`
-        );
+        setSentNotice('Private message delivered straight to the founder’s in-app inbox.');
       } else {
         const created = await apiCreateFeedback(serverToken, {
           title: title.trim(),
@@ -159,14 +116,9 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
           description: description.trim(),
         });
         setItems((prev) => [created, ...prev]);
-        setSentNotice(
-          'Posted to the community board and routed to oladoyeheritage445@gmail.com.'
-        );
+        setSentNotice('Posted to the community board and delivered to the founder inbox.');
       }
-      if (isOwner) {
-        const inbox = await apiGetOwnerMessages(serverToken);
-        setOwnerMessages(inbox.messages);
-      }
+      onMessageDelivered?.();
       setTitle('');
       setDescription('');
       setShowCreateForm(false);
@@ -193,65 +145,6 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
       setError(err instanceof Error ? err.message : 'Could not post comment.');
     } finally {
       setSubmittingComment(false);
-    }
-  };
-
-  const handleMarkMessageRead = async (msg: OwnerMessage) => {
-    if (!serverToken) return;
-    setBusyMessageId(msg.id);
-    try {
-      const updated = await apiUpdateOwnerMessage(serverToken, msg.id, {
-        status: msg.status === 'unread' ? 'read' : 'unread',
-      });
-      setOwnerMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-    } finally {
-      setBusyMessageId(null);
-    }
-  };
-
-  const handleUpdateLinkedStatus = async (
-    msg: OwnerMessage,
-    feedbackStatus: FeedbackStatus
-  ) => {
-    if (!serverToken) return;
-    setBusyMessageId(msg.id);
-    try {
-      const updated = await apiUpdateOwnerMessage(serverToken, msg.id, {
-        status: msg.status === 'unread' ? 'read' : msg.status,
-        feedbackStatus,
-      });
-      setOwnerMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-      if (msg.feedbackId) {
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === msg.feedbackId ? { ...it, status: feedbackStatus } : it
-          )
-        );
-      }
-    } finally {
-      setBusyMessageId(null);
-    }
-  };
-
-  const handleReplyToInboxMessage = async (e: React.FormEvent, msgId: string) => {
-    e.preventDefault();
-    if (!serverToken) return;
-    const reply = (replyDrafts[msgId] || '').trim();
-    if (!reply) return;
-    setBusyMessageId(msgId);
-    try {
-      const res = await apiReplyOwnerMessage(serverToken, msgId, reply);
-      setOwnerMessages((prev) =>
-        prev.map((m) => (m.id === res.message.id ? res.message : m))
-      );
-      if (res.feedbackItem) {
-        setItems((prev) =>
-          prev.map((it) => (it.id === res.feedbackItem!.id ? res.feedbackItem! : it))
-        );
-      }
-      setReplyDrafts((prev) => ({ ...prev, [msgId]: '' }));
-    } finally {
-      setBusyMessageId(null);
     }
   };
 
@@ -290,144 +183,6 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
           Send Feedback
         </button>
       </div>
-
-      {/* Founder Message Inbox — Unlocked strictly for oladoyeheritage445@gmail.com */}
-      {isOwner && (
-        <div className="mb-8 rounded-2xl border border-zinc-950/20 bg-zinc-50 p-4 sm:p-6 dark:border-white/20 dark:bg-[#121215]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3 dark:border-[#27272A]">
-            <div className="flex items-center gap-2">
-              <Inbox className="h-4 w-4 text-zinc-950 dark:text-white" />
-              <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                Founder Message Inbox ({ownerRecipient})
-              </h2>
-            </div>
-            <span className="font-mono text-xs tabular-nums text-zinc-600 dark:text-zinc-300">
-              {unreadOwnerCount} unread · {ownerMessages.length} total
-            </span>
-          </div>
-
-          {loadingInbox ? (
-            <div className="flex items-center gap-2 py-6 text-xs text-zinc-500">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Loading founder messages...
-            </div>
-          ) : ownerMessages.length === 0 ? (
-            <p className="py-6 text-center text-xs text-zinc-500">
-              No feedback, support, or direct messages received yet for {ownerRecipient}.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-3">
-              {ownerMessages.map((msg) => {
-                const linkedItem = msg.feedbackId
-                  ? items.find((i) => i.id === msg.feedbackId)
-                  : undefined;
-                const isBusy = busyMessageId === msg.id;
-
-                return (
-                  <div
-                    key={msg.id}
-                    className={`rounded-xl border p-4 space-y-2.5 ${
-                      msg.status === 'unread'
-                        ? 'border-zinc-950 bg-white dark:border-white/50 dark:bg-[#09090B]'
-                        : 'border-zinc-200 bg-white/70 dark:border-[#27272A] dark:bg-[#09090B]/70'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="uppercase font-semibold text-zinc-900 dark:text-zinc-100">
-                          {msg.source} · {msg.category}
-                        </span>
-                        <span>·</span>
-                        <span>@{msg.senderUsername}</span>
-                        {msg.senderEmail && (
-                          <>
-                            <span>·</span>
-                            <span>{msg.senderEmail}</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="uppercase">{msg.status}</span>
-                        <span>·</span>
-                        <span>{new Date(msg.createdAtMs).toLocaleString()}</span>
-                      </div>
-                    </div>
-
-                    <div className="text-sm font-semibold text-zinc-950 dark:text-white">
-                      {msg.title}
-                    </div>
-                    <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-                      {msg.body}
-                    </p>
-
-                    {msg.ownerReply && (
-                      <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200">
-                        <span className="font-semibold">Your Reply:</span> {msg.ownerReply}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleMarkMessageRead(msg)}
-                          className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer"
-                        >
-                          {msg.status === 'unread' ? 'Mark Read' : 'Mark Unread'}
-                        </button>
-                        {linkedItem && (
-                          <select
-                            aria-label="Roadmap status"
-                            disabled={isBusy}
-                            value={linkedItem.status}
-                            onChange={(e) =>
-                              void handleUpdateLinkedStatus(
-                                msg,
-                                e.target.value as FeedbackStatus
-                              )
-                            }
-                            className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-white cursor-pointer"
-                          >
-                            <option value="open">Status: Open</option>
-                            <option value="planned">Status: Planned</option>
-                            <option value="shipped">Status: Shipped</option>
-                          </select>
-                        )}
-                      </div>
-
-                      <form
-                        onSubmit={(e) => void handleReplyToInboxMessage(e, msg.id)}
-                        className="flex flex-1 min-w-[220px] max-w-md items-center gap-1.5"
-                      >
-                        <input
-                          type="text"
-                          value={replyDrafts[msg.id] || ''}
-                          onChange={(e) =>
-                            setReplyDrafts((prev) => ({
-                              ...prev,
-                              [msg.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Reply directly..."
-                          className="flex-1 h-8 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
-                        />
-                        <button
-                          type="submit"
-                          disabled={isBusy}
-                          className="h-8 rounded-md bg-zinc-950 px-2.5 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer"
-                        >
-                          Reply
-                        </button>
-                      </form>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
       {showCreateForm && (
         <form

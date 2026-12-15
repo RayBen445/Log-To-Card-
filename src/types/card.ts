@@ -127,6 +127,7 @@ export interface CardState {
   modeMeta?: CardModeMeta;
   imageMedia?: CardMediaConfig;
   showWatermark: boolean;
+  customWatermark?: string;
   visibility?: CardVisibility;
   layout?: Partial<CardLayoutConfig>;
   folderId?: string;

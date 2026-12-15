@@ -1,0 +1,91 @@
+import { CardFontId, CardThemeId } from '../types/card';
+
+export interface ChangelogRelease {
+  version: string;
+  dateLabel: string;
+  title: string;
+  summary?: string;
+  bullets?: string[];
+  cardQuote: string;
+  cardTheme: CardThemeId;
+  cardFont: CardFontId;
+  cardBadge: string;
+  releasedAtMs: number;
+}
+
+export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: 'v2.8',
+    dateLabel: 'December 2026 (Latest)',
+    title: 'Mobile Specimen Polish & Auto-Published Changelog Cards',
+    bullets: [
+      'Automatically converts every LogToCard Changelog release into a public Announcement Card published to Explore and @logtocard.',
+      'Refined the mobile Specimen Preview header and switcher tabs for crisp responsive framing across small viewports.',
+    ],
+    cardQuote:
+      'LogToCard v2.8 ships responsive mobile Specimen Previews and automatic Changelog-to-Explore Announcement Cards.',
+    cardTheme: 'pro-obsidian-brass',
+    cardFont: 'fraunces',
+    cardBadge: 'RELEASE v2.8',
+    releasedAtMs: 1765776000000,
+  },
+  {
+    version: 'v2.7',
+    dateLabel: 'December 2026',
+    title:
+      'Authenticated Studio Architecture, Creation Modes, Image Layers, Teams, Marketplace & Community',
+    bullets: [
+      'Separated the public discovery landing page (no mobile bottom bar when signed out) from the authenticated Studio, Dashboard, and Account workspace.',
+      'Added Greeting Card, Announcement, and Quote of the Day creation modes alongside Standard Quote cards.',
+      'Added 4:5 Portrait, 9:16 Vertical Story, custom pixel dimensions (600–2400 px), R2 photo backdrop uploads with scrim slider, brand logo badges, and multi-card Bulk ZIP export.',
+      'Launched Dashboard Folders, one-click Card Duplication, and 15-step Version History snapshots with restore.',
+      'Introduced Team Workspaces with shared folders and Brand Kits, public /@username creator profiles, Card Likes & Bookmarks, Explore Remixing, Template Marketplace, and the Collective Feedback board.',
+    ],
+    cardQuote:
+      'LogToCard v2.7 brings Greeting, Announcement & Quote of the Day modes, R2 image backdrops, Bulk ZIP exports, Folders, Version History, and Team Workspaces.',
+    cardTheme: 'midnight-dark',
+    cardFont: 'sans',
+    cardBadge: 'RELEASE v2.7',
+    releasedAtMs: 1765689600000,
+  },
+  {
+    version: 'v2.6',
+    dateLabel: 'December 2026',
+    title:
+      'Festive Season & Pro Studio Collections, Custom Fonts, Layering, Brand Kits & 3× Exports',
+    summary:
+      'Added 4 Festive Season surfaces, 4 Pro Studio themes, 4 new typographic families plus custom .woff2/.ttf/.otf font uploads, positioning & layering inspector, Brand Kits, up to 3× print-grade PNG exports, expanded storage tiers (25 / 500 cards), per-card analytics, and the permanent LogToCard · Kontyra attribution mark.',
+    cardQuote:
+      'LogToCard v2.6 introduces Festive Season & Pro Studio collections, custom font uploads, layering controls, Brand Kits, and 3× lossless PNG exports.',
+    cardTheme: 'pro-nordic-frost',
+    cardFont: 'cormorant',
+    cardBadge: 'RELEASE v2.6',
+    releasedAtMs: 1765603200000,
+  },
+  {
+    version: 'v2.5',
+    dateLabel: 'December 2026',
+    title: 'Dedicated Pages, Kontyra SSO, Archiving & Cloudflare R2 Storage',
+    summary:
+      'Added full-page Sign In, Sign Up, Dashboard, and Account views, integrated Kontyra OIDC single sign-on, enabled card archiving, and added Cloudflare R2 PNG snapshot storage.',
+    cardQuote:
+      'LogToCard v2.5 launches dedicated Dashboard & Account pages, Kontyra OIDC single sign-on, card archiving, and persistent Cloudflare R2 snapshot storage.',
+    cardTheme: 'warm-paper',
+    cardFont: 'serif',
+    cardBadge: 'RELEASE v2.5',
+    releasedAtMs: 1765516800000,
+  },
+  {
+    version: 'v2.4',
+    dateLabel: 'December 2026',
+    title: 'Stark Monochrome Interface & Light Mode',
+    summary:
+      'Refined studio UI in pure obsidian and white, added instant light/dark workspace switching, and introduced the Wall of Cards gallery.',
+    cardQuote:
+      'LogToCard v2.4 refines the studio in pure obsidian & white monochrome with instant light/dark switching and the Wall of Cards gallery.',
+    cardTheme: 'bold-monochrome',
+    cardFont: 'mono',
+    cardBadge: 'RELEASE v2.4',
+    releasedAtMs: 1765430400000,
+  },
+];

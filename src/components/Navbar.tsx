@@ -4,6 +4,7 @@ import {
   Globe,
   HelpCircle,
   Home,
+  Inbox,
   Layers,
   LayoutDashboard,
   LayoutTemplate,
@@ -26,6 +27,8 @@ interface NavbarProps {
   isDark: boolean;
   currentPage: AppPage;
   isSignedIn: boolean;
+  isOwner?: boolean;
+  unreadOwnerCount?: number;
   userLabel: string | null;
   providerLabel: string | null;
   savedCount: number;
@@ -40,6 +43,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDark,
   currentPage,
   isSignedIn,
+  isOwner = false,
+  unreadOwnerCount = 0,
   userLabel,
   providerLabel,
   savedCount,
@@ -196,6 +201,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <MessageSquare className="h-4 w-4 shrink-0" />
                     <span className="truncate">Feedback</span>
                   </button>
+
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigatePage('inbox')}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                        currentPage === 'inbox'
+                          ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                          : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Inbox className="h-4 w-4 shrink-0" />
+                        <span className="truncate">Founder Inbox</span>
+                      </span>
+                      {unreadOwnerCount > 0 && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0 ${
+                            currentPage === 'inbox'
+                              ? 'bg-white/20 text-white dark:bg-[#09090B]/15 dark:text-[#09090B]'
+                              : 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                          }`}
+                        >
+                          {unreadOwnerCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -444,6 +477,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   { page: 'explore', label: 'Explore', icon: Globe },
                   { page: 'marketplace', label: 'Marketplace', icon: Store },
                   { page: 'feedback', label: 'Feedback', icon: MessageSquare },
+                  ...(isOwner
+                    ? ([{ page: 'inbox', label: 'Founder Inbox', icon: Inbox }] as const)
+                    : []),
                   { page: 'account', label: 'Account', icon: User },
                   { page: 'home', label: 'Landing Page', icon: Home },
                   { page: 'docs', label: 'Documentation', icon: BookOpen },
@@ -462,6 +498,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {label}
                     {page === 'dashboard' && (
                       <span className="ml-auto font-mono text-xs tabular-nums">{savedCount}</span>
+                    )}
+                    {page === 'inbox' && unreadOwnerCount > 0 && (
+                      <span className="ml-auto font-mono text-xs font-bold tabular-nums">
+                        {unreadOwnerCount}
+                      </span>
                     )}
                   </button>
                 ))}
