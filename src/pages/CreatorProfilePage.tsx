@@ -62,6 +62,27 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   const [closeFriendMessage, setCloseFriendMessage] = useState<string | null>(null);
   const [candidateUsername, setCandidateUsername] = useState('');
 
+  const sortedCards = useMemo(() => {
+    if (!profile) return [];
+    const { cards, creator } = profile;
+    const featuredCardIds = creator.featuredCardIds || [];
+    return [...cards].sort((a, b) => {
+      const aFeaturedIndex = featuredCardIds.indexOf(a.id);
+      const bFeaturedIndex = featuredCardIds.indexOf(b.id);
+      if (aFeaturedIndex >= 0 || bFeaturedIndex >= 0) {
+        if (aFeaturedIndex < 0) return 1;
+        if (bFeaturedIndex < 0) return -1;
+        if (aFeaturedIndex !== bFeaturedIndex) return aFeaturedIndex - bFeaturedIndex;
+      }
+      if (sortBy === 'likes') {
+        return (b.likedBy?.length || 0) - (a.likedBy?.length || 0);
+      }
+      if (sortBy === 'views') return (b.viewCount || 0) - (a.viewCount || 0);
+      if (sortBy === 'remixes') return (b.remixCount || 0) - (a.remixCount || 0);
+      return 0;
+    });
+  }, [profile, sortBy]);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -233,25 +254,6 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   const { creator, cards } = profile;
   const featuredCardIds = creator.featuredCardIds || [];
   const totalExports = cards.reduce((total, card) => total + (card.exportCount || 0), 0);
-  const sortedCards = useMemo(
-    () =>
-      [...cards].sort((a, b) => {
-        const aFeaturedIndex = featuredCardIds.indexOf(a.id);
-        const bFeaturedIndex = featuredCardIds.indexOf(b.id);
-        if (aFeaturedIndex >= 0 || bFeaturedIndex >= 0) {
-          if (aFeaturedIndex < 0) return 1;
-          if (bFeaturedIndex < 0) return -1;
-          if (aFeaturedIndex !== bFeaturedIndex) return aFeaturedIndex - bFeaturedIndex;
-        }
-        if (sortBy === 'likes') {
-          return (b.likedBy?.length || 0) - (a.likedBy?.length || 0);
-        }
-        if (sortBy === 'views') return (b.viewCount || 0) - (a.viewCount || 0);
-        if (sortBy === 'remixes') return (b.remixCount || 0) - (a.remixCount || 0);
-        return 0;
-      }),
-    [cards, featuredCardIds, sortBy]
-  );
   const socialLinks = [
     creator.socialLinks?.website
       ? { href: creator.socialLinks.website, label: 'Website', Icon: Globe2 }
