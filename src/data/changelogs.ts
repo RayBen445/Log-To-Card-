@@ -15,8 +15,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
-    version: 'v2.8',
+    version: 'v2.9',
     dateLabel: 'December 2026 (Latest)',
+    title: 'Credit Economy, 30-Day Card Retention, Safe SVG Uploads & Workspace Hardening',
+    bullets: [
+      'Launched the auditable Credit Economy: new accounts receive 30 starter credits (2 credits per new or duplicated card, free edits and PNG exports), plus peer-to-peer credit transfers, voluntary credit removal, and promo code redemption.',
+      'Added automated Card Retention & Expiration: Free cards include 30-day cloud retention with 7-day, 3-day, and 24-hour expiration alerts, one-click +30-day credit renewals, automatic expired cleanup, and extended Pro retention.',
+      'Added sanitized SVG vector uploads for card backdrops, logos, and Brand Kit badges alongside PNG/JPEG/WebP, plus Studio keyboard shortcuts (⌘/Ctrl+Enter to Reframe and ⌘/Ctrl+E to Export PNG).',
+      'Strengthened workspace security and tier fidelity: strict Pro feature enforcement on card saves and duplicates, Viewer read-only enforcement in Team Workspaces, permanent LogToCard · Kontyra footer attribution, and structured JSON API error handling.',
+    ],
+    cardQuote:
+      'LogToCard v2.9 launches the Credit Economy, 30-day Card Retention & renewals, sanitized SVG vector uploads, Studio shortcuts, and stricter workspace security.',
+    cardTheme: 'pro-emerald-atelier',
+    cardFont: 'bricolage',
+    cardBadge: 'RELEASE v2.9',
+    releasedAtMs: 1765862400000,
+  },
+  {
+    version: 'v2.8',
+    dateLabel: 'December 2026',
     title: 'Mobile Specimen Polish & Auto-Published Changelog Cards',
     bullets: [
       'Automatically converts every LogToCard Changelog release into a public Announcement Card published to Explore and @logtocard.',
