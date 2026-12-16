@@ -177,6 +177,16 @@ export interface TeamWorkspace {
   createdAtMs: number;
 }
 
+export interface BackgroundLibraryItem {
+  id: string;
+  title: string;
+  altText: string;
+  imageUrl: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface CommunityTemplate {
   id: string;
   authorId: string;
@@ -670,6 +680,7 @@ export interface CardTemplate {
   aspectRatio: CardAspectRatio;
   mode?: CardMode;
   modeMeta?: CardModeMeta;
+  imageMedia?: CardMediaConfig;
   layout: Partial<CardLayoutConfig>;
 }
 

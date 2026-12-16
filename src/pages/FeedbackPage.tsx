@@ -193,9 +193,10 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
             <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
               Send Feedback or Direct Note
             </h2>
-            <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
+            <div role="group" aria-label="Feedback delivery option" className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
               <button
                 type="button"
+                aria-pressed={deliveryMode === 'public'}
                 onClick={() => setDeliveryMode('public')}
                 className={`rounded-md px-2.5 py-1 font-medium cursor-pointer ${
                   deliveryMode === 'public'
@@ -207,6 +208,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={deliveryMode === 'direct'}
                 onClick={() => setDeliveryMode('direct')}
                 className={`rounded-md px-2.5 py-1 font-medium cursor-pointer ${
                   deliveryMode === 'direct'
@@ -227,7 +229,9 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label htmlFor="feedback-title" className="sr-only">Feedback title</label>
             <input
+              id="feedback-title"
               type="text"
               maxLength={100}
               value={title}
@@ -248,7 +252,9 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
               ))}
             </select>
           </div>
+          <label htmlFor="feedback-description" className="sr-only">Feedback description</label>
           <textarea
+            id="feedback-description"
             rows={3}
             maxLength={500}
             value={description}
@@ -433,7 +439,9 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
                           onSubmit={(e) => void handleSubmitComment(e, item.id)}
                           className="flex items-center gap-2"
                         >
+                          <label htmlFor={`feedback-comment-${item.id}`} className="sr-only">Comment on {item.title}</label>
                           <input
+                            id={`feedback-comment-${item.id}`}
                             type="text"
                             maxLength={400}
                             value={commentText}

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Loader2, Sparkles, Store, User } from 'lucide-react';
+import { ArrowUpRight, Loader2, Sparkles, Store, Trash2, User } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
 import {
+  apiDeleteTemplate,
   apiGetMarketplaceTemplates,
   apiTrackTemplateInstall,
 } from '../services/cardRepository';
@@ -12,18 +13,45 @@ import {
   CommunityTemplate,
 } from '../types/card';
 
+const MARKETPLACE_CATEGORIES = [
+  'Community',
+  'Announcement',
+  'Greeting',
+  'Editorial',
+  'Engineering',
+  'Product',
+  'Milestone',
+  'Social',
+  'Education',
+  'Quote',
+  'Event',
+  'Minimal',
+  'Bold',
+  'Typography',
+  'Photographic',
+  'Editorial Style',
+  'Geometric',
+];
+
 interface MarketplacePageProps {
+  currentUserId?: string | null;
+  serverToken?: string | null;
   onUseTemplate: (templateCard: Partial<CardState>) => void;
   onOpenCreatorProfile: (username: string) => void;
 }
 
 export const MarketplacePage: React.FC<MarketplacePageProps> = ({
+  currentUserId,
+  serverToken,
   onUseTemplate,
   onOpenCreatorProfile,
 }) => {
   const [communityTemplates, setCommunityTemplates] = useState<CommunityTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState<string>('All');
+  const [actionNotice, setActionNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     apiGetMarketplaceTemplates()
@@ -33,7 +61,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
   }, []);
 
   const categories = useMemo(() => {
-    const set = new Set<string>(['All', 'Featured', 'Community']);
+    const set = new Set<string>(['All', 'Featured', ...MARKETPLACE_CATEGORIES]);
     CARD_TEMPLATES.forEach((t) => set.add(t.category));
     communityTemplates.forEach((t) => set.add(t.category));
     return Array.from(set);
@@ -60,6 +88,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
       aspectRatio: tpl.aspectRatio,
       mode: tpl.mode,
       modeMeta: tpl.modeMeta,
+      imageMedia: tpl.imageMedia,
       layout: tpl.layout,
     });
   };
@@ -82,8 +111,24 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
       customDimensions: tpl.cardState.customDimensions,
       mode: tpl.cardState.mode,
       modeMeta: tpl.cardState.modeMeta,
+      imageMedia: tpl.cardState.imageMedia,
       layout: tpl.cardState.layout,
     });
+  };
+
+  const handleDeleteTemplate = async (template: CommunityTemplate) => {
+    if (!serverToken || !window.confirm(`Delete “${template.name}” from the marketplace?`)) return;
+    setDeletingId(template.id);
+    setActionError('');
+    try {
+      await apiDeleteTemplate(serverToken, template.id);
+      setCommunityTemplates((current) => current.filter((item) => item.id !== template.id));
+      setActionNotice('Your marketplace template was deleted.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not delete template.');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
@@ -119,6 +164,9 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
           ))}
         </div>
       </div>
+
+      {actionError && <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-300">{actionError}</p>}
+      {actionNotice && <p role="status" className="mb-4 text-sm text-zinc-600 dark:text-zinc-300">{actionNotice}</p>}
 
       {/* Community Marketplace Section */}
       {category !== 'Featured' && (
@@ -159,6 +207,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                       customDimensions: tpl.cardState.customDimensions,
                       mode: tpl.cardState.mode,
                       modeMeta: tpl.cardState.modeMeta,
+                      imageMedia: tpl.cardState.imageMedia,
                       showWatermark: true,
                       layout: tpl.cardState.layout,
                     }}
@@ -186,14 +235,28 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                       >
                         <User className="h-3 w-3" />@{tpl.authorUsername}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleUseCommunity(tpl)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
-                      >
-                        Use in Studio
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {serverToken && currentUserId === tpl.authorId && (
+                          <button
+                            type="button"
+                            disabled={deletingId === tpl.id}
+                            onClick={() => void handleDeleteTemplate(tpl)}
+                            aria-label={`Delete your template ${tpl.name}`}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-200 px-2 text-[11px] font-medium text-zinc-600 hover:text-red-700 disabled:opacity-50 dark:border-[#27272A] dark:text-zinc-300 dark:hover:text-red-300"
+                          >
+                            <Trash2 className="size-3.5" />
+                            {deletingId === tpl.id ? 'Deleting' : 'Delete'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleUseCommunity(tpl)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                        >
+                          Use in Studio
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -229,6 +292,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                     aspectRatio: tpl.aspectRatio,
                     mode: tpl.mode,
                     modeMeta: tpl.modeMeta,
+                    imageMedia: tpl.imageMedia,
                     showWatermark: true,
                     layout: tpl.layout,
                   }}

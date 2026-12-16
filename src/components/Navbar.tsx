@@ -224,6 +224,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
 
                   {isOwner && (
+                    <>
+                    <button
+                      type="button"
+                      onClick={() => onNavigatePage('background-admin')}
+                      className={navBtnClass(currentPage === 'background-admin')}
+                    >
+                      <Layers className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Background Library</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => onNavigatePage('inbox')}
@@ -249,6 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </span>
                       )}
                     </button>
+                    </>
                   )}
 
                   <button
@@ -498,8 +508,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   { page: 'explore', label: 'Explore', icon: Globe },
                   { page: 'marketplace', label: 'Marketplace', icon: Store },
                   { page: 'feedback', label: 'Feedback', icon: MessageSquare },
-                  ...(isOwner
-                    ? ([{ page: 'inbox', label: 'Founder Inbox', icon: Inbox }] as const)
+                    ...(isOwner
+                      ? ([
+                          { page: 'background-admin', label: 'Background Library', icon: Layers },
+                          { page: 'inbox', label: 'Founder Inbox', icon: Inbox },
+                        ] as const)
+
                     : []),
                   { page: 'account', label: 'Account', icon: User },
                   { page: 'home', label: 'Landing Page', icon: Home },

@@ -1074,6 +1074,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <button
                     type="button"
+                    disabled={isBusy || item.visibility !== 'public' || item.archived}
+                    title={item.archived ? 'Restore this card before sharing' : item.visibility !== 'public' ? 'Make this card public to share it' : 'Copy card page link'}
+                    onClick={async () => {
+                      const cardLink = `${window.location.origin}/c/${encodeURIComponent(item.id)}`;
+                      try {
+                        await navigator.clipboard.writeText(cardLink);
+                        setStatusNote('Card page link copied to clipboard.');
+                      } catch {
+                        setStatusNote('Could not copy the card link. Check clipboard permissions.');
+                      }
+                    }}
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    aria-label="Copy card page link"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    Copy card link
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={isBusy}
                     title={item.archived ? 'Restore card' : 'Archive card'}
                     onClick={() =>
