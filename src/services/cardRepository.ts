@@ -16,6 +16,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ChangelogRelease } from '../data/changelogs';
 import {
+  BackgroundLibraryItem,
   BrandKitConfig,
   CardAspectRatio,
   CardFontId,
@@ -35,6 +36,17 @@ import {
   TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
+
+export interface LibraryBackground {
+  id: string;
+  title: string;
+  altText: string;
+  assetUrl: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
+  assetKey?: string;
+}
 
 export interface SavedCardRecord extends CardState {
   id: string;
@@ -875,6 +887,12 @@ export async function apiGetCreatorProfile(username: string): Promise<CreatorPro
   return parseApiResponse<CreatorProfileData>(res);
 }
 
+export async function apiGetPublicCard(cardId: string): Promise<ServerCard & { hasImageSnapshot: boolean }> {
+  const res = await fetch(`/api/public-cards/${encodeURIComponent(cardId)}`);
+  const data = await parseApiResponse<{ card: ServerCard & { hasImageSnapshot: boolean } }>(res);
+  return data.card;
+}
+
 // --- Template Marketplace ---
 export async function apiGetMarketplaceTemplates(): Promise<CommunityTemplate[]> {
   const res = await fetch('/api/templates');
@@ -909,6 +927,14 @@ export async function apiTrackTemplateInstall(templateId: string): Promise<Commu
   });
   const data = await parseApiResponse<{ template: CommunityTemplate }>(res);
   return data.template;
+}
+
+export async function apiDeleteTemplate(token: string, templateId: string): Promise<void> {
+  const res = await fetch(`/api/templates/${encodeURIComponent(templateId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  await parseApiResponse<{ deleted: boolean }>(res);
 }
 
 // --- Collective Feedback System ---
@@ -1141,6 +1167,69 @@ export async function apiDeleteMedia(
       Authorization: `Bearer ${bearerToken}`,
     },
     body: JSON.stringify({ imageKey }),
+  });
+  await parseApiResponse<{ deleted: boolean }>(res);
+}
+
+export async function apiGetBackgrounds(): Promise<BackgroundLibraryItem[]> {
+  const res = await fetch('/api/backgrounds');
+  const data = await parseApiResponse<{ backgrounds: BackgroundLibraryItem[] }>(res);
+  return data.backgrounds || [];
+}
+
+export async function apiGetAdminBackgrounds(token: string): Promise<BackgroundLibraryItem[]> {
+  const res = await fetch('/api/backgrounds/admin', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ backgrounds: BackgroundLibraryItem[] }>(res);
+  return data.backgrounds || [];
+}
+
+export async function apiCreateBackground(
+  token: string,
+  payload: { title: string; altText: string; imageBase64: string }
+): Promise<BackgroundLibraryItem> {
+  const res = await fetch('/api/backgrounds/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseApiResponse<{ background: BackgroundLibraryItem }>(res);
+  return data.background;
+}
+
+export async function apiUpdateBackground(
+  token: string,
+  id: string,
+  patch: { title?: string; altText?: string; published?: boolean }
+): Promise<BackgroundLibraryItem> {
+  const res = await fetch(`/api/backgrounds/admin/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(patch),
+  });
+  const data = await parseApiResponse<{ background: BackgroundLibraryItem }>(res);
+  return data.background;
+}
+
+export async function apiReplaceBackground(
+  token: string,
+  id: string,
+  imageBase64: string
+): Promise<BackgroundLibraryItem> {
+  const res = await fetch(`/api/backgrounds/admin/${encodeURIComponent(id)}/replace`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ imageBase64 }),
+  });
+  const data = await parseApiResponse<{ background: BackgroundLibraryItem }>(res);
+  return data.background;
+}
+
+export async function apiDeleteBackground(token: string, id: string): Promise<void> {
+  const res = await fetch(`/api/backgrounds/admin/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
   });
   await parseApiResponse<{ deleted: boolean }>(res);
 }

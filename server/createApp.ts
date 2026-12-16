@@ -17,6 +17,7 @@ import {
 } from './oauthHelpers.ts';
 import {
   deleteCardPng,
+  deleteCardAssetObject,
   ensureStorageFolderInitialized,
   getR2PublicMeta,
   isOwnedImageKey,
@@ -27,6 +28,7 @@ import {
   uploadCardPng,
   isR2Configured,
   readR2Json,
+  readR2JsonStrict,
   writeR2Json,
 } from './r2Storage.ts';
 import { CHANGELOG_RELEASES, ChangelogRelease } from '../src/data/changelogs.ts';
@@ -45,6 +47,8 @@ const OWNER_FEEDBACK_EMAIL = (
 )
   .trim()
   .toLowerCase();
+const BACKGROUND_LIBRARY_ADMIN_EMAIL = 'oladoyeheritage445@gmail.com';
+const BACKGROUND_LIBRARY_KEY = 'background-library/catalog.json';
 
 const SESSION_SECRET: string = (() => {
   const explicit = (process.env['SESSION_SECRET'] || '').trim();
@@ -369,6 +373,7 @@ export interface StoredMarketplaceTemplate {
     customDimensions?: { width: number; height: number };
     mode?: StoredCardMode;
     modeMeta?: StoredCardModeMeta;
+    imageMedia?: StoredCardMedia;
     layout?: StoredCardLayout;
   };
   installCount: number;
@@ -424,6 +429,17 @@ export interface StoredChangelogRelease {
   cardFont: StoredCardFont;
   cardBadge: string;
   releasedAtMs: number;
+}
+
+interface StoredLibraryBackground {
+  id: string;
+  title: string;
+  altText: string;
+  assetUrl: string;
+  assetKey: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 interface StoreData {
@@ -1012,6 +1028,49 @@ async function requireAnyAuth(
   }
 }
 
+async function requireBackgroundAdminAuth(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const token = header.slice(7).trim();
+    const serverPayload = verifyToken(token);
+    if (serverPayload) {
+      const store = await readStoreAsync();
+      const user = store.users.find((candidate) => candidate.id === serverPayload.uid) ||
+        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+      if (user?.email?.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+        req.authUser = user;
+        req.authIdentity = { uid: user.id, kind: 'server' };
+        next();
+        return;
+      }
+      res.status(403).json({ error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.` });
+      return;
+    }
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      return;
+    }
+    if (!verified.emailVerified || verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+      res.status(403).json({ error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.` });
+      return;
+    }
+    req.authIdentity = { uid: verified.uid, kind: 'firebase' };
+    next();
+  } catch (err) {
+    console.error('Background Library authorization failed:', err);
+    res.status(500).json({ error: 'Could not verify Background Library access.' });
+  }
+}
+
 async function requireOwnerAuth(
   req: AuthedRequest,
   res: Response,
@@ -1082,6 +1141,63 @@ async function requireOwnerAuth(
     res.status(401).json({ error: 'Invalid or expired authentication token.' });
   } catch (err) {
     console.error('OwnerAuth middleware error:', err);
+    res.status(500).json({ error: 'Authentication check failed.' });
+  }
+}
+
+async function requireBackgroundLibraryAdmin(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const token = header.slice(7).trim();
+    const serverPayload = verifyToken(token);
+    if (serverPayload) {
+      const store = await readStoreAsync();
+      const user =
+        store.users.find((candidate) => candidate.id === serverPayload.uid) ||
+        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+      if (!user) {
+        res.status(401).json({ error: 'Account not found.' });
+        return;
+      }
+      if (user.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+        res.status(403).json({ error: 'Background Library administration is restricted.' });
+        return;
+      }
+      req.authUser = user;
+      req.authIdentity = { uid: user.id, kind: 'server' };
+      next();
+      return;
+    }
+
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      return;
+    }
+    if (
+      !verified.emailVerified ||
+      verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL
+    ) {
+      res.status(403).json({ error: 'Background Library administration is restricted.' });
+      return;
+    }
+
+    const store = await readStoreAsync();
+    req.authUser = store.users.find(
+      (candidate) => candidate.email.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL
+    );
+    req.authIdentity = { uid: verified.uid, kind: 'firebase' };
+    next();
+  } catch (err) {
+    console.error('Background Library admin auth error:', err);
     res.status(500).json({ error: 'Authentication check failed.' });
   }
 }
@@ -1199,6 +1315,7 @@ function isSafeImageUrl(url: string): boolean {
   return (
     url.startsWith('/api/media/') ||
     url.startsWith('/api/assets/') ||
+    /^\/api\/backgrounds\/bg_[a-f0-9]{20}\/image$/.test(url) ||
     url.startsWith('https://')
   );
 }
@@ -1221,6 +1338,7 @@ export function createApiApp(): Express {
   // Large JSON limit ONLY for R2 image uploads; strict 64kb everywhere else
   app.use('/api/media/upload', express.json({ limit: '5mb' }));
   app.use('/api/media/upload-asset', express.json({ limit: '5mb' }));
+  app.use('/api/backgrounds/admin', express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '64kb' }));
 
   // --- Kontyra Identity Callback & Auth ---
@@ -1865,6 +1983,235 @@ export function createApiApp(): Express {
     res.json(getR2PublicMeta());
   });
 
+  const readBackgroundCatalog = async (): Promise<StoredLibraryBackground[]> => {
+    const catalog = await readR2JsonStrict<StoredLibraryBackground[]>(BACKGROUND_LIBRARY_KEY);
+    return Array.isArray(catalog) ? catalog : [];
+  };
+  const presentBackground = (item: StoredLibraryBackground) => ({
+    id: item.id,
+    title: item.title,
+    altText: item.altText,
+    imageUrl: `/api/backgrounds/${encodeURIComponent(item.id)}/image`,
+    published: item.published,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  });
+
+  app.get('/api/backgrounds', async (_req: Request, res: Response) => {
+    try {
+      const backgrounds = await readBackgroundCatalog();
+      res.json({ backgrounds: backgrounds.filter((item) => item.published).map(presentBackground) });
+    } catch (err) {
+      console.error('Background catalog read failed:', err);
+      res.status(503).json({ error: 'Background Library is temporarily unavailable.' });
+    }
+  });
+
+  app.get(
+    '/api/backgrounds/admin',
+    (req, res, next) => void requireBackgroundAdminAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        res.json({ backgrounds: (await readBackgroundCatalog()).map(presentBackground) });
+      } catch (err) {
+        console.error('Background catalog admin read failed:', err);
+        res.status(503).json({ error: 'Background Library is temporarily unavailable.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/backgrounds/admin',
+    (req, res, next) => void requireBackgroundAdminAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!isR2Configured()) {
+        res.status(503).json({ error: 'Cloudflare R2 is not configured.' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title = typeof body['title'] === 'string' ? body['title'].trim().slice(0, 72) : '';
+      const altText = typeof body['altText'] === 'string' ? body['altText'].trim().slice(0, 160) : '';
+      const raw = typeof body['imageBase64'] === 'string' ? body['imageBase64'].trim() : '';
+      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(raw);
+      if (title.length < 2 || !altText || !match) {
+        res.status(400).json({ error: 'Provide a title, descriptive alt text, and a PNG, JPEG, or WebP image.' });
+        return;
+      }
+      const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase() as 'png' | 'webp';
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length < 16 || buffer.length > 3.5 * 1024 * 1024) {
+        res.status(400).json({ error: 'Image must be between 16 bytes and 3.5 MB.' });
+        return;
+      }
+      const validImage = ext === 'png'
+        ? buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+        : ext === 'jpg'
+          ? buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
+          : buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+      if (!validImage) {
+        res.status(400).json({ error: 'Image data does not match its file type.' });
+        return;
+      }
+      let uploaded: Awaited<ReturnType<typeof uploadCardAsset>> | null = null;
+      try {
+        uploaded = await uploadCardAsset('background-library', buffer, ext);
+        if (uploaded.storage !== 'r2') throw new Error('Background images must be stored in Cloudflare R2.');
+        const backgrounds = await readBackgroundCatalog();
+        const background: StoredLibraryBackground = {
+          id: `bg_${crypto.randomBytes(10).toString('hex')}`,
+          title,
+          altText,
+          assetUrl: uploaded.assetUrl,
+          assetKey: uploaded.assetKey,
+          published: false,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        if (!(await writeR2Json(BACKGROUND_LIBRARY_KEY, [background, ...backgrounds]))) {
+          throw new Error('Could not save Background Library metadata.');
+        }
+        res.status(201).json({ background: presentBackground(background) });
+      } catch (err) {
+        if (uploaded?.storage === 'r2') await deleteCardAssetObject(uploaded.assetKey);
+        console.error('Background Library upload failed:', err);
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Could not upload background.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/backgrounds/admin/:id',
+    (req, res, next) => void requireBackgroundAdminAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const id = String(req.params['id'] || '');
+      const backgrounds = await readBackgroundCatalog();
+      const index = backgrounds.findIndex((item) => item.id === id);
+      if (index < 0) {
+        res.status(404).json({ error: 'Background not found.' });
+        return;
+      }
+      if (typeof body['title'] === 'string') {
+        const title = body['title'].trim();
+        if (title.length < 2 || title.length > 72) {
+          res.status(400).json({ error: 'Title must be 2–72 characters.' });
+          return;
+        }
+        backgrounds[index].title = title;
+      }
+      if (typeof body['altText'] === 'string') {
+        const altText = body['altText'].trim();
+        if (!altText || altText.length > 160) {
+          res.status(400).json({ error: 'Alt text must be 1–160 characters.' });
+          return;
+        }
+        backgrounds[index].altText = altText;
+      }
+      if (typeof body['published'] === 'boolean') backgrounds[index].published = body['published'];
+      backgrounds[index].updatedAt = Date.now();
+      if (!(await writeR2Json(BACKGROUND_LIBRARY_KEY, backgrounds))) {
+        res.status(503).json({ error: 'Could not save Background Library metadata.' });
+        return;
+      }
+      res.json({ background: presentBackground(backgrounds[index]) });
+    }
+  );
+
+  app.post(
+    '/api/backgrounds/admin/:id/replace',
+    (req, res, next) => void requireBackgroundAdminAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!isR2Configured()) {
+        res.status(503).json({ error: 'Cloudflare R2 is not configured.' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const raw = typeof body['imageBase64'] === 'string' ? body['imageBase64'].trim() : '';
+      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(raw);
+      if (!match) {
+        res.status(400).json({ error: 'Choose a PNG, JPEG, or WebP image.' });
+        return;
+      }
+      const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase() as 'png' | 'webp';
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length < 16 || buffer.length > 3.5 * 1024 * 1024) {
+        res.status(400).json({ error: 'Image must be between 16 bytes and 3.5 MB.' });
+        return;
+      }
+      const isPng = buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      const isJpg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+      const isWebp = buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+      if ((ext === 'png' && !isPng) || (ext === 'jpg' && !isJpg) || (ext === 'webp' && !isWebp)) {
+        res.status(400).json({ error: 'Image data does not match its file type.' });
+        return;
+      }
+      const backgrounds = await readBackgroundCatalog();
+      const index = backgrounds.findIndex((item) => item.id === String(req.params['id'] || ''));
+      if (index < 0) {
+        res.status(404).json({ error: 'Background not found.' });
+        return;
+      }
+      let uploaded: Awaited<ReturnType<typeof uploadCardAsset>> | null = null;
+      try {
+        uploaded = await uploadCardAsset('background-library', buffer, ext);
+        if (uploaded.storage !== 'r2') throw new Error('Background images must be stored in Cloudflare R2.');
+        const oldKey = backgrounds[index].assetKey;
+        backgrounds[index] = { ...backgrounds[index], assetUrl: uploaded.assetUrl, assetKey: uploaded.assetKey, updatedAt: Date.now() };
+        if (!(await writeR2Json(BACKGROUND_LIBRARY_KEY, backgrounds))) throw new Error('Could not save Background Library metadata.');
+        if (oldKey !== uploaded.assetKey) await deleteCardAssetObject(oldKey);
+        res.json({ background: presentBackground(backgrounds[index]) });
+      } catch (err) {
+        if (uploaded?.storage === 'r2') await deleteCardAssetObject(uploaded.assetKey);
+        console.error('Background replacement failed:', err);
+        res.status(503).json({ error: err instanceof Error ? err.message : 'Could not replace background.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/backgrounds/admin/:id',
+    (req, res, next) => void requireBackgroundAdminAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const id = String(req.params['id'] || '');
+      const backgrounds = await readBackgroundCatalog();
+      const background = backgrounds.find((item) => item.id === id);
+      if (!background) {
+        res.status(404).json({ error: 'Background not found.' });
+        return;
+      }
+      if (!(await writeR2Json(BACKGROUND_LIBRARY_KEY, backgrounds.filter((item) => item.id !== id)))) {
+        res.status(503).json({ error: 'Could not update Background Library metadata.' });
+        return;
+      }
+      await deleteCardAssetObject(background.assetKey);
+      res.json({ deleted: true });
+    }
+  );
+
+  app.get('/api/backgrounds/:id/image', async (req: Request, res: Response) => {
+    try {
+      const backgrounds = await readBackgroundCatalog();
+      const background = backgrounds.find((item) => item.id === String(req.params['id'] || '') && item.published);
+      if (!background) {
+        res.status(404).type('text/plain').send('Background not found.');
+        return;
+      }
+      const filename = background.assetKey.split('/').pop() || '';
+      const asset = await readCardAsset('background-library', filename);
+      if (!asset) {
+        res.status(404).type('text/plain').send('Background image not found.');
+        return;
+      }
+      res.setHeader('Content-Type', asset.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(asset.buffer);
+    } catch (err) {
+      console.error('Background image delivery failed:', err);
+      res.status(503).type('text/plain').send('Background Library is temporarily unavailable.');
+    }
+  });
+
   app.post(
     '/api/storage/init-folder',
     (req, res, next) => void requireAnyAuth(req as AuthedRequest, res, next),
@@ -1939,6 +2286,29 @@ export function createApiApp(): Express {
       res.send(buffer);
     }
   );
+
+  app.get('/image/:id', async (req: Request, res: Response) => {
+    const cardId = String(req.params['id'] || '').trim();
+    const store = await readStoreAsync();
+    const card = store.cards.find((candidate) => candidate.id === cardId);
+    if (!card || card.visibility !== 'public' || card.archived || !card.imageKey) {
+      res.status(404).type('text/plain').send('Image not found.');
+      return;
+    }
+
+    const filename = card.imageKey.split('/').pop() || '';
+    const buffer = await readCardPng(card.ownerId, filename);
+    if (!buffer) {
+      res.status(404).type('text/plain').send('Image not found.');
+      return;
+    }
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buffer);
+  });
 
   app.post(
     '/api/media/delete',
@@ -2055,6 +2425,36 @@ export function createApiApp(): Express {
 
     void req;
     res.json({ cards });
+  });
+
+  app.get('/api/public-cards/:id', async (req: Request, res: Response) => {
+    const id = String(req.params['id'] || '');
+    const store = await readStoreAsync();
+    const card = store.cards.find((item) => item.id === id && item.visibility === 'public' && !item.archived);
+    if (!card) {
+      res.status(404).json({ error: 'This card is private, archived, or unavailable.' });
+      return;
+    }
+    const owner = store.users.find((user) => user.id === card.ownerId);
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.json({ card: {
+      id: card.id,
+      ownerUsername: card.ownerUsername || owner?.username || '',
+      hasImageSnapshot: Boolean(card.imageKey),
+      quote: card.quote,
+      author: card.author,
+      theme: card.theme,
+      font: card.font,
+      customFontFamily: card.customFontFamily,
+      aspectRatio: card.aspectRatio,
+      customDimensions: card.customDimensions,
+      mode: card.mode,
+      modeMeta: card.modeMeta,
+      imageMedia: card.imageMedia,
+      layout: card.layout,
+      showWatermark: true,
+      visibility: 'public',
+    } });
   });
 
   app.get(
@@ -3062,6 +3462,7 @@ export function createApiApp(): Express {
               : undefined,
           mode: normalizeMode(rawCard['mode']),
           modeMeta: normalizeModeMeta(rawCard['modeMeta']),
+          imageMedia: normalizeImageMedia(rawCard['imageMedia']),
           layout: normalizeLayout(rawCard['layout']),
         },
         installCount: 0,
@@ -3070,6 +3471,31 @@ export function createApiApp(): Express {
       store.templates.unshift(tpl);
       await writeStoreAsync(store);
       res.status(201).json({ template: tpl });
+    }
+  );
+
+  app.delete(
+    '/api/templates/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const id = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const index = store.templates.findIndex((template) => template.id === id);
+      if (index === -1) {
+        res.status(404).json({ error: 'Template not found.' });
+        return;
+      }
+      if (store.templates[index].authorId !== req.authUser.id) {
+        res.status(403).json({ error: 'Only the template author can delete it.' });
+        return;
+      }
+      store.templates.splice(index, 1);
+      await writeStoreAsync(store);
+      res.json({ deleted: true });
     }
   );
 

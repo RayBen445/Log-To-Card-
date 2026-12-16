@@ -26,10 +26,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  apiGetBackgrounds,
   apiPublishTemplate,
   apiUploadCardAsset,
 } from '../services/cardRepository';
 import {
+  BackgroundLibraryItem,
   BrandKitConfig,
   CARD_FONTS,
   CARD_TEMPLATES,
@@ -144,6 +146,16 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const logoImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [pulseKey, setPulseKey] = useState(0);
+  const [mobileWorkspaceMode, setMobileWorkspaceMode] = useState<'edit' | 'preview'>('edit');
+  const [libraryBackgrounds, setLibraryBackgrounds] = useState<BackgroundLibraryItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void apiGetBackgrounds().then((items) => {
+      if (active) setLibraryBackgrounds(items);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [justCarded, setJustCarded] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
@@ -240,6 +252,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setActionError(null);
     try {
       await onSaveCard({ saveAsNew });
+      setMobileWorkspaceMode('edit');
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2200);
     } catch (err) {
@@ -424,6 +437,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       aspectRatio: tpl.aspectRatio,
       mode: tpl.mode || 'quote',
       modeMeta: tpl.modeMeta,
+      imageMedia: tpl.imageMedia,
       layout: tpl.layout,
     });
     setPulseKey((k) => k + 1);
@@ -717,11 +731,16 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           </div>
         )}
 
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 md:hidden dark:border-[#27272A] dark:bg-[#09090B]" role="group" aria-label="Studio mobile workspace view">
+          <button type="button" aria-pressed={mobileWorkspaceMode === 'edit'} onClick={() => setMobileWorkspaceMode('edit')} className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors ${mobileWorkspaceMode === 'edit' ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white' : 'text-zinc-500'}`}>Edit card</button>
+          <button type="button" aria-pressed={mobileWorkspaceMode === 'preview'} onClick={() => setMobileWorkspaceMode('preview')} className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors ${mobileWorkspaceMode === 'preview' ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white' : 'text-zinc-500'}`}>Preview</button>
+        </div>
+
         {/* Studio Workspace Surface */}
         <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#27272A] bg-white dark:bg-[#121215]">
           <div className="grid grid-cols-1 lg:grid-cols-12 lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 dark:divide-[#27272A]">
             {/* Primary Artboard Stage */}
-            <div className="lg:col-span-7 min-w-0 flex flex-col justify-between bg-zinc-50 dark:bg-[#0B0B0E]">
+            <div className={`lg:col-span-7 min-w-0 flex-col justify-between bg-zinc-50 dark:bg-[#0B0B0E] ${mobileWorkspaceMode === 'edit' ? 'hidden lg:flex' : 'flex'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-2.5 sm:py-3">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0 truncate">
                   <span className="hidden sm:inline font-medium text-zinc-900 dark:text-zinc-200">
@@ -989,7 +1008,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             </div>
 
             {/* Right Inspector Column */}
-            <div className="lg:col-span-5 min-w-0 flex flex-col divide-y divide-zinc-200 dark:divide-[#27272A] bg-white dark:bg-[#121215]">
+            <div className={`lg:col-span-5 min-w-0 flex-col divide-y divide-zinc-200 dark:divide-[#27272A] bg-white dark:bg-[#121215] ${mobileWorkspaceMode === 'preview' ? 'hidden lg:flex' : 'flex'}`}>
               {/* 1. Content & Mode-Specific Inputs */}
               <div className="p-4 sm:p-5 space-y-3.5">
                 {activeMode === 'greeting' && (
@@ -1148,6 +1167,34 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {libraryBackgrounds.length > 0 && (
+                    <div className="rounded-lg border border-zinc-200 p-2.5 dark:border-[#27272A]">
+                      <p className="mb-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Shared Background Library</p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {libraryBackgrounds.map((background) => {
+                          const active = card.imageMedia?.backgroundImageUrl === background.imageUrl;
+                          return (
+                            <button
+                              key={background.id}
+                              type="button"
+                              aria-label={`Use background: ${background.title}`}
+                              aria-pressed={active}
+                              onClick={() => onChange({ imageMedia: {
+                                ...card.imageMedia,
+                                backgroundImageUrl: background.imageUrl,
+                                overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
+                              } })}
+                              className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${active ? 'border-zinc-950 ring-1 ring-zinc-950 dark:border-white dark:ring-white' : 'border-zinc-200 dark:border-[#27272A]'}`}
+                            >
+                              <img src={background.imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
+                              <span className="block truncate px-2 py-1.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300">{background.title}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {(card.imageMedia?.backgroundImageUrl || card.imageMedia?.logoImageUrl) && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
@@ -1668,6 +1715,18 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <option value="Greeting">Greeting</option>
                   <option value="Editorial">Editorial</option>
                   <option value="Engineering">Engineering</option>
+                  <option value="Product">Product</option>
+                  <option value="Milestone">Milestone</option>
+                  <option value="Social">Social</option>
+                  <option value="Education">Education</option>
+                  <option value="Quote">Quote</option>
+                  <option value="Event">Event</option>
+                  <option value="Minimal">Minimal</option>
+                  <option value="Bold">Bold</option>
+                  <option value="Typography">Typography</option>
+                  <option value="Photographic">Photographic</option>
+                  <option value="Editorial Style">Editorial Style</option>
+                  <option value="Geometric">Geometric</option>
                 </select>
               </div>
               <div>

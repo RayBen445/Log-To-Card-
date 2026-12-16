@@ -24,6 +24,7 @@ import { WallOfCardsSection } from './components/WallOfCardsSection';
 import { WorkflowSection } from './components/WorkflowSection';
 import { auth, googleProvider } from './lib/firebase';
 import { AccountPage } from './pages/AccountPage';
+import { BackgroundLibraryAdminPage } from './pages/BackgroundLibraryAdminPage';
 import { AuthPage } from './pages/AuthPage';
 import { CreatorProfilePage } from './pages/CreatorProfilePage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -32,6 +33,7 @@ import { ExplorePage } from './pages/ExplorePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MarketplacePage } from './pages/MarketplacePage';
 import { OwnerInboxPage } from './pages/OwnerInboxPage';
+import { SharedCardPage } from './pages/SharedCardPage';
 import {
   apiChangePassword,
   apiCreateFolder,
@@ -996,6 +998,10 @@ function MainApp() {
             </>
           )}
 
+          {route.page === 'shared-card' && route.shareCardId && (
+            <SharedCardPage cardId={route.shareCardId} />
+          )}
+
           {/* Authenticated Studio — Sign-in Required when Signed Out */}
           {route.page === 'studio' &&
             (!isSignedIn ? (
@@ -1085,6 +1091,8 @@ function MainApp() {
 
           {route.page === 'marketplace' && (
             <MarketplacePage
+              currentUserId={serverUser?.id}
+              serverToken={serverToken}
               onUseTemplate={handleUseMarketplaceTemplate}
               onOpenCreatorProfile={(username) =>
                 navigate('profile', { username })
@@ -1103,6 +1111,17 @@ function MainApp() {
               }
               onMessageDelivered={() => void refreshOwnerUnreadCount()}
             />
+          )}
+
+          {route.page === 'background-admin' && (
+            isOwner ? (
+              <BackgroundLibraryAdminPage getToken={getMediaToken} />
+            ) : (
+              <section className="mx-auto w-full max-w-2xl px-4 py-12 text-center">
+                <h1 className="text-xl font-semibold text-zinc-950 dark:text-white">Administrator access required</h1>
+                <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">The Background Library is restricted to the designated administrator account.</p>
+              </section>
+            )
           )}
 
           {route.page === 'inbox' && (

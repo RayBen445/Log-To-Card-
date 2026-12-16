@@ -10,6 +10,8 @@ export type AppPage =
   | 'signup'
   | 'dashboard'
   | 'account'
+  | 'background-admin'
+  | 'shared-card'
   | 'docs';
 
 export type DocPageId =
@@ -37,6 +39,7 @@ export interface ParsedRoute {
   page: AppPage;
   docSection: DocPageId;
   profileUsername?: string;
+  shareCardId?: string;
   clipQuery?: ClipQueryParams;
 }
 
@@ -95,6 +98,11 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/signup') return { page: 'signup', docSection: 'docs', clipQuery };
   if (clean === '/dashboard') return { page: 'dashboard', docSection: 'docs', clipQuery };
   if (clean === '/account') return { page: 'account', docSection: 'docs', clipQuery };
+  if (clean.startsWith('/c/') && clean.length > 3) {
+    const cardId = clean.slice(3).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+    if (cardId) return { page: 'shared-card', docSection: 'docs', shareCardId: cardId, clipQuery };
+  }
+  if (clean === '/background-admin') return { page: 'background-admin', docSection: 'docs', clipQuery };
 
   if (clean.startsWith('/@') && clean.length > 2) {
     const username = clean.slice(2).toLowerCase().replace(/[^a-z0-9_]/g, '');
