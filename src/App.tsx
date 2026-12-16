@@ -12,6 +12,7 @@ import {
 import { LayoutTemplate } from 'lucide-react';
 import { CookieBanner } from './components/CookieBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FeedbackNudge } from './components/FeedbackNudge';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import { HeroPlayground } from './components/HeroPlayground';
@@ -171,6 +172,30 @@ function MainApp() {
   });
   const [creditSummary, setCreditSummary] = useState<CreditSummary | null>(null);
   const [loadingCredits, setLoadingCredits] = useState(false);
+  const [showFeedbackNudge, setShowFeedbackNudge] = useState(false);
+
+  const promptForFeedback = useCallback(() => {
+    const now = Date.now();
+    try {
+      const lastPromptAt = Number(
+        window.localStorage.getItem('logtocard_feedback_prompt_last_shown')
+      );
+      if (Number.isFinite(lastPromptAt) && lastPromptAt > 0 && now - lastPromptAt < 7 * 24 * 60 * 60 * 1000) {
+        return;
+      }
+      window.localStorage.setItem(
+        'logtocard_feedback_prompt_last_shown',
+        String(now)
+      );
+    } catch {
+      // Continue if local storage is unavailable.
+    }
+    setShowFeedbackNudge(true);
+  }, []);
+
+  useEffect(() => {
+    setShowFeedbackNudge(false);
+  }, [route.page, route.docSection]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -1197,7 +1222,10 @@ function MainApp() {
           )}
 
           {route.page === 'shared-card' && route.shareCardId && (
-            <SharedCardPage cardId={route.shareCardId} />
+            <SharedCardPage
+              cardId={route.shareCardId}
+              onPromptFeedback={promptForFeedback}
+            />
           )}
 
           {/* Authenticated Studio — Sign-in Required when Signed Out */}
@@ -1257,6 +1285,7 @@ function MainApp() {
                 onNavigateSignIn={() => navigate('signin')}
                 onNavigateAccount={() => navigate('account')}
                 onNavigateCredits={() => navigate('credits')}
+                onPromptFeedback={promptForFeedback}
                 onNavigateMarketplace={() => navigate('marketplace')}
                 onSaveCard={handleSaveCardAndPng}
                 creditBalance={
@@ -1293,6 +1322,7 @@ function MainApp() {
                 navigate('profile', { username })
               }
               onRequireSignIn={() => navigate('signin')}
+              onPromptFeedback={promptForFeedback}
             />
           )}
 
@@ -1347,6 +1377,7 @@ function MainApp() {
               onBackExplore={() => navigate('explore')}
               onRemixCard={handleRemixCard}
               onRequireSignIn={() => navigate('signin')}
+              onPromptFeedback={promptForFeedback}
             />
           )}
 
@@ -1384,6 +1415,7 @@ function MainApp() {
               onUploadCardImage={handleUploadCardImage}
               onDeleteCard={handleDeleteSavedCard}
               onTrackExport={handleTrackExport}
+              onPromptFeedback={promptForFeedback}
               serverToken={serverToken}
               creditSummary={creditSummary}
               loadingCredits={loadingCredits}
@@ -1473,6 +1505,7 @@ function MainApp() {
               onOpenChangelogRelease={(version) =>
                 navigate('changelog', { changelogVersion: version })
               }
+              onOpenFeedback={() => navigate('feedback')}
               onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
             />
           )}
@@ -1485,6 +1518,21 @@ function MainApp() {
               : navigate('docs', { docSection: sec })
           }
         />
+        {showFeedbackNudge && (
+          <FeedbackNudge
+            onDismiss={() => setShowFeedbackNudge(false)}
+            onOpenFeedback={() => {
+              setShowFeedbackNudge(false);
+              navigate(isSignedIn ? 'feedback' : 'docs', {
+                docSection: isSignedIn ? 'docs' : 'support',
+              });
+            }}
+            onOpenSupport={() => {
+              setShowFeedbackNudge(false);
+              navigate('docs', { docSection: 'support' });
+            }}
+          />
+        )}
       </div>
 
       <QuickClipModal

@@ -29,6 +29,7 @@ interface CreatorProfilePageProps {
   onBackExplore: () => void;
   onRemixCard: (card: ServerCard) => void;
   onRequireSignIn: () => void;
+  onPromptFeedback: () => void;
 }
 
 export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
@@ -39,6 +40,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   onBackExplore,
   onRemixCard,
   onRequireSignIn,
+  onPromptFeedback,
 }) => {
   const [profile, setProfile] = useState<CreatorProfileData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -121,6 +123,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         layout: card.layout,
       });
       void apiTrackCardEvent(card.id, 'export');
+      onPromptFeedback();
     } finally {
       setDownloadingId(null);
     }

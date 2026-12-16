@@ -26,6 +26,7 @@ interface ExplorePageProps {
   onRemixCard: (card: ServerCard) => void;
   onOpenCreatorProfile: (username: string) => void;
   onRequireSignIn: () => void;
+  onPromptFeedback: () => void;
 }
 
 export const ExplorePage: React.FC<ExplorePageProps> = ({
@@ -35,6 +36,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
   onRemixCard,
   onOpenCreatorProfile,
   onRequireSignIn,
+  onPromptFeedback,
 }) => {
   const [cards, setCards] = useState<ServerCard[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,6 +148,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
         layout: card.layout,
       });
       void apiTrackCardEvent(card.id, 'export');
+      onPromptFeedback();
     } finally {
       setDownloadingId(null);
     }

@@ -77,6 +77,7 @@ interface DashboardPageProps {
   onUploadCardImage: (card: SavedCardRecord) => Promise<void>;
   onDeleteCard: (card: SavedCardRecord) => Promise<void>;
   onTrackExport: (cardId: string) => void;
+  onPromptFeedback?: () => void;
   serverToken: string | null;
   creditSummary: CreditSummary | null;
   loadingCredits?: boolean;
@@ -162,6 +163,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onUploadCardImage,
   onDeleteCard,
   onTrackExport,
+  onPromptFeedback,
   serverToken,
   creditSummary,
   loadingCredits = false,
@@ -421,6 +423,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       URL.revokeObjectURL(url);
 
       setStatusNote(`Exported ${entries.length} cards to ZIP archive.`);
+      onPromptFeedback?.();
       setSelectedIds(new Set());
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : 'Bulk export failed.');
@@ -1238,7 +1241,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           plan === 'pro' ? effectiveBrandKit?.accentColor : undefined,
                         brandLogoUrl: plan === 'pro' ? effectiveBrandKit?.logoUrl : undefined,
                         scale: plan === 'pro' ? 2 : 1,
-                      }).then(() => onTrackExport(item.id));
+                      })
+                        .then(() => {
+                          onTrackExport(item.id);
+                          onPromptFeedback?.();
+                        })
+                        .catch(() => {
+                          setStatusNote('Unable to export this card in your browser.');
+                          onPromptFeedback?.();
+                        });
                     }}
                     className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                     aria-label="Download PNG"
@@ -1286,6 +1297,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       try {
                         await navigator.clipboard.writeText(imageLink);
                         setStatusNote('Image link copied to clipboard.');
+                        onPromptFeedback?.();
                       } catch {
                         setStatusNote('Could not copy the image link. Check clipboard permissions.');
                       }
@@ -1306,6 +1318,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       try {
                         await navigator.clipboard.writeText(cardLink);
                         setStatusNote('Card page link copied to clipboard.');
+                        onPromptFeedback?.();
                       } catch {
                         setStatusNote('Could not copy the card link. Check clipboard permissions.');
                       }

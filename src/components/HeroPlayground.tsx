@@ -85,6 +85,7 @@ interface HeroPlaygroundProps {
   onNavigateSignIn: () => void;
   onNavigateAccount: () => void;
   onNavigateCredits: () => void;
+  onPromptFeedback: () => void;
   onNavigateMarketplace?: () => void;
   onSaveCard: (options?: { saveAsNew?: boolean; idempotencyKey?: string }) => Promise<void>;
   creditBalance?: number | null;
@@ -157,6 +158,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   onNavigateSignIn,
   onNavigateAccount,
   onNavigateCredits,
+  onPromptFeedback,
   onNavigateMarketplace,
   onSaveCard,
   creditBalance = null,
@@ -269,8 +271,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       });
       setExportSuccess(true);
       setTimeout(() => setExportSuccess(false), 2000);
+      onPromptFeedback();
     } catch {
       setActionError('Unable to export PNG in this browser.');
+      onPromptFeedback();
     } finally {
       setIsExporting(false);
     }

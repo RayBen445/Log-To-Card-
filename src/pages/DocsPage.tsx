@@ -8,6 +8,7 @@ interface DocsPageProps {
   activeSection: DocPageId;
   onSelectSection: (section: DocPageId) => void;
   onOpenChangelogRelease: (version: string) => void;
+  onOpenFeedback: () => void;
   onNavigateHome: () => void;
 }
 
@@ -45,6 +46,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   activeSection,
   onSelectSection,
   onOpenChangelogRelease,
+  onOpenFeedback,
   onNavigateHome,
 }) => {
   const [supportEmail, setSupportEmail] = useState('');
@@ -475,8 +477,15 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 Contact Support
               </h1>
               <p className="text-zinc-600 dark:text-zinc-400">
-                Have a question about Pro custom branding, Kontyra SSO, or Cloudflare R2 storage? Send a note to Kontyra support.
+                For private bugs, account questions, or other issues, send us a support message. For feature ideas, visit the Collective Feedback board.
               </p>
+              <button
+                type="button"
+                onClick={onOpenFeedback}
+                className="text-sm font-medium text-zinc-900 underline underline-offset-4 hover:text-zinc-600 dark:text-zinc-200 dark:hover:text-white"
+              >
+                Browse the Collective Feedback board
+              </button>
               {supportSent ? (
                 <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-[#27272A] dark:bg-[#09090B]">
                   <div className="flex items-center gap-2 font-medium text-zinc-950 dark:text-white">
