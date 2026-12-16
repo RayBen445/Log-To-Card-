@@ -15,6 +15,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
+import { ProBadge } from '../components/ProBadge';
 import {
   apiGetCreatorProfile,
   apiGetCloseFriendStatus,
@@ -297,7 +298,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                 {creator.fullName}
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">@{creator.username}</span>
+                <span className="inline-flex items-center gap-1.5 font-mono font-medium text-zinc-700 dark:text-zinc-300">
+                  @{creator.username}
+                  {creator.isPro && <ProBadge />}
+                </span>
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
                   Joined {new Date(creator.joinedAt).toLocaleDateString()}

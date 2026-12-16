@@ -465,6 +465,45 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
     }
   );
 
+  app.delete(
+    '/api/owner/redeem-codes',
+    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const deleteAll = body['all'] === true;
+      const rawIds = body['ids'];
+      if (
+        (deleteAll && rawIds !== undefined) ||
+        (!deleteAll &&
+          (!Array.isArray(rawIds) ||
+            rawIds.length === 0 ||
+            rawIds.length > 5000 ||
+            rawIds.some((id) => typeof id !== 'string' || !id.trim())))
+      ) {
+        res.status(400).json({ error: 'Specify all: true or a non-empty list of code IDs.' });
+        return;
+      }
+
+      const ids = deleteAll ? null : Array.from(new Set(rawIds as string[]));
+      const result = await deps.withStoreLock((store) => {
+        if (ids && ids.some((id) => !store.redeemCodes.some((code) => code.id === id))) {
+          return null;
+        }
+        const beforeCount = store.redeemCodes.length;
+        store.redeemCodes = deleteAll
+          ? []
+          : store.redeemCodes.filter((code) => !ids?.includes(code.id));
+        return beforeCount - store.redeemCodes.length;
+      });
+
+      if (result === null) {
+        res.status(404).json({ error: 'One or more redeem codes were not found.' });
+        return;
+      }
+      res.json({ deletedCount: result });
+    }
+  );
+
   app.post(
     '/api/owner/announcements',
     (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
@@ -756,6 +795,24 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
     (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
     async (req: AuthedReq, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
+      if (
+        body['starterSavedCardLimit'] !== undefined &&
+        (!Number.isInteger(Number(body['starterSavedCardLimit'])) ||
+          Number(body['starterSavedCardLimit']) < 1 ||
+          Number(body['starterSavedCardLimit']) > 10000)
+      ) {
+        res.status(400).json({ error: 'Starter card limit must be a whole number between 1 and 10000.' });
+        return;
+      }
+      if (
+        body['cardCreateCost'] !== undefined &&
+        (!Number.isInteger(Number(body['cardCreateCost'])) ||
+          Number(body['cardCreateCost']) < 0 ||
+          Number(body['cardCreateCost']) > 100000)
+      ) {
+        res.status(400).json({ error: 'New card credit cost must be a whole number between 0 and 100000.' });
+        return;
+      }
       const updated = await deps.withStoreLock((store) => {
         const current = normalizePlatformConfig(store.platformConfig);
         const nextConfig = normalizePlatformConfig({
@@ -777,6 +834,14 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             body['proStorageLimit'] !== undefined
               ? Number(body['proStorageLimit'])
               : current.proStorageLimit,
+          starterSavedCardLimit:
+            body['starterSavedCardLimit'] !== undefined
+              ? Number(body['starterSavedCardLimit'])
+              : current.starterSavedCardLimit,
+          cardCreateCost:
+            body['cardCreateCost'] !== undefined
+              ? Number(body['cardCreateCost'])
+              : current.cardCreateCost,
           proCreditAllocation:
             body['proCreditAllocation'] === null
               ? null

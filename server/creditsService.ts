@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { STARTER_SAVED_CARD_LIMIT } from '../src/types/credits.ts';
 import type {
   CreditTransactionType,
   StoreData,
@@ -33,6 +34,7 @@ export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig
     cardRenewCost: CARD_RENEW_COST,
     freeRetentionDays: 30,
     proRetentionDays: null,
+    starterSavedCardLimit: STARTER_SAVED_CARD_LIMIT,
     retentionWarningDays: [...DEFAULT_RETENTION_WARNING_DAYS],
     autoDeleteExpiredCards: true,
     proStorageLimit: 500,
@@ -80,6 +82,18 @@ export function normalizePlatformConfig(
     raw.proStorageLimit >= 25
       ? Math.min(10000, Math.round(raw.proStorageLimit))
       : defaults.proStorageLimit;
+  const starterSavedCardLimit =
+    typeof raw.starterSavedCardLimit === 'number' &&
+    Number.isFinite(raw.starterSavedCardLimit) &&
+    raw.starterSavedCardLimit >= 1
+      ? Math.min(10000, Math.round(raw.starterSavedCardLimit))
+      : defaults.starterSavedCardLimit;
+  const cardCreateCost =
+    typeof raw.cardCreateCost === 'number' &&
+    Number.isFinite(raw.cardCreateCost) &&
+    raw.cardCreateCost >= 0
+      ? Math.min(100000, Math.round(raw.cardCreateCost))
+      : defaults.cardCreateCost;
   const globalProTrialExpiresAtMs =
     typeof raw.globalProTrialExpiresAtMs === 'number' &&
     Number.isFinite(raw.globalProTrialExpiresAtMs) &&
@@ -89,10 +103,11 @@ export function normalizePlatformConfig(
 
   return {
     freeInitialCredits: INITIAL_FREE_CREDITS,
-    cardCreateCost: CARD_CREATE_COST,
+    cardCreateCost,
     cardRenewCost: CARD_RENEW_COST,
     freeRetentionDays: 30,
     proRetentionDays,
+    starterSavedCardLimit,
     retentionWarningDays:
       retentionWarningDays.length > 0
         ? retentionWarningDays

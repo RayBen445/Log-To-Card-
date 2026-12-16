@@ -240,6 +240,21 @@ export async function apiOwnerToggleRedeemCode(
   return parseCreditResponse(res);
 }
 
+export async function apiOwnerDeleteRedeemCodes(
+  token: string,
+  payload: { ids: string[] } | { all: true }
+): Promise<{ deletedCount: number }> {
+  const res = await fetch('/api/owner/redeem-codes', {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
 export async function apiOwnerAdjustCredits(
   token: string,
   payload: {
@@ -347,6 +362,8 @@ export async function apiOwnerUpdatePlatformConfig(
       | 'retentionWarningDays'
       | 'autoDeleteExpiredCards'
       | 'proStorageLimit'
+      | 'starterSavedCardLimit'
+      | 'cardCreateCost'
       | 'proCreditAllocation'
       | 'creditPurchasesEnabled'
     >

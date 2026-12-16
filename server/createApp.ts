@@ -961,7 +961,11 @@ function isOwnerAccount(user?: StoredUser | null): boolean {
   return isOwnerUser(user);
 }
 
-function toPublicUser(user: StoredUser, proStorageLimit = 500) {
+function toPublicUser(
+  user: StoredUser,
+  proStorageLimit = 500,
+  starterStorageLimit = STARTER_SAVED_CARD_LIMIT
+) {
   const plan = getEffectiveUserPlan(user);
   return {
     id: user.id,
@@ -978,7 +982,7 @@ function toPublicUser(user: StoredUser, proStorageLimit = 500) {
     basePlan: user.plan,
     customWatermark: user.customWatermark,
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
-    storageLimit: plan === 'pro' ? proStorageLimit : STARTER_SAVED_CARD_LIMIT,
+    storageLimit: plan === 'pro' ? proStorageLimit : starterStorageLimit,
     proTrialExpiresAtMs: user.proTrialExpiresAtMs,
     creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
     totalCreditsReceived:
@@ -1852,7 +1856,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
 
-    const { user, proStorageLimit } = await withStoreLock((store) => {
+    const { user, proStorageLimit, starterStorageLimit } = await withStoreLock((store) => {
       let existing = store.users.find((u) => u.id === session.userId);
       if (!existing) {
         existing = {
@@ -1871,14 +1875,18 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       ensureUserCreditsInitialized(store, existing);
       const cfg = normalizePlatformConfig(store.platformConfig);
-      return { user: existing, proStorageLimit: cfg.proStorageLimit };
+      return {
+        user: existing,
+        proStorageLimit: cfg.proStorageLimit,
+        starterStorageLimit: cfg.starterSavedCardLimit,
+      };
     });
 
     const token = signToken(user);
     res.json({
       connected: true,
       token,
-      user: toPublicUser(user, proStorageLimit),
+      user: toPublicUser(user, proStorageLimit, starterStorageLimit),
     });
   });
 
@@ -1998,7 +2006,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       store.users.push(created);
       ensureUserCreditsInitialized(store, created);
       const cfg = normalizePlatformConfig(store.platformConfig);
-      return { user: created, proStorageLimit: cfg.proStorageLimit } as const;
+      return {
+        user: created,
+        proStorageLimit: cfg.proStorageLimit,
+        starterStorageLimit: cfg.starterSavedCardLimit,
+      } as const;
     });
 
     if ('error' in signupResult) {
@@ -2009,7 +2021,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const token = signToken(signupResult.user);
     res.status(201).json({
       token,
-      user: toPublicUser(signupResult.user, signupResult.proStorageLimit),
+      user: toPublicUser(
+        signupResult.user,
+        signupResult.proStorageLimit,
+        signupResult.starterStorageLimit
+      ),
     });
   });
 
@@ -2055,7 +2071,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
 
       const targetId = user.id;
-      let proStorageLimit = normalizePlatformConfig(store.platformConfig).proStorageLimit;
+      const currentConfig = normalizePlatformConfig(store.platformConfig);
+      let proStorageLimit = currentConfig.proStorageLimit;
+      let starterStorageLimit = currentConfig.starterSavedCardLimit;
       if (typeof user.creditsInitializedAt !== 'number') {
         const synced = await withStoreLock((lockedStore) => {
           const matched = lockedStore.users.find((u) => u.id === targetId);
@@ -2065,14 +2083,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return {
             user: matched,
             proStorageLimit: normalizePlatformConfig(lockedStore.platformConfig).proStorageLimit,
+            starterStorageLimit: normalizePlatformConfig(lockedStore.platformConfig).starterSavedCardLimit,
           };
         });
         if (synced.user) user = synced.user;
         proStorageLimit = synced.proStorageLimit;
+        starterStorageLimit = synced.starterStorageLimit;
       }
 
       const token = signToken(user);
-      res.json({ token, user: toPublicUser(user, proStorageLimit) });
+      res.json({ token, user: toPublicUser(user, proStorageLimit, starterStorageLimit) });
     } catch (err) {
       console.error('Signin error:', err);
       res.status(500).json({
@@ -2110,7 +2130,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const existing = store.users.find((u) => u.email === email);
         if (existing) {
           ensureUserCreditsInitialized(store, existing);
-          return { user: existing, proStorageLimit: cfg.proStorageLimit } as const;
+          return {
+            user: existing,
+            proStorageLimit: cfg.proStorageLimit,
+            starterStorageLimit: cfg.starterSavedCardLimit,
+          } as const;
         }
 
         let resolvedUsername = '';
@@ -2148,7 +2172,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         };
         store.users.push(newUser);
         ensureUserCreditsInitialized(store, newUser);
-        return { user: newUser, proStorageLimit: cfg.proStorageLimit } as const;
+        return {
+          user: newUser,
+          proStorageLimit: cfg.proStorageLimit,
+          starterStorageLimit: cfg.starterSavedCardLimit,
+        } as const;
       });
 
       if ('error' in oauthResult) {
@@ -2160,7 +2188,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       res.json({
         needsUsername: false,
         token,
-        user: toPublicUser(oauthResult.user, oauthResult.proStorageLimit),
+        user: toPublicUser(
+          oauthResult.user,
+          oauthResult.proStorageLimit,
+          oauthResult.starterStorageLimit
+        ),
       });
     } catch (err) {
       console.error('OAuth profile sync error:', err);
@@ -2179,7 +2211,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const store = await readStoreAsync();
       const cfg = normalizePlatformConfig(store.platformConfig);
       const freshUser = store.users.find((u) => u.id === req.authUser?.id) || req.authUser;
-      res.json({ user: toPublicUser(freshUser, cfg.proStorageLimit) });
+      res.json({
+        user: toPublicUser(freshUser, cfg.proStorageLimit, cfg.starterSavedCardLimit),
+      });
     }
   );
 
@@ -2216,13 +2250,19 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         syncUserCardsRetentionOnPlanChange(store, store.users[idx]);
         maybeGrantProCreditAllocation(store, store.users[idx]);
         const cfg = normalizePlatformConfig(store.platformConfig);
-        return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
+        return {
+          user: store.users[idx],
+          proStorageLimit: cfg.proStorageLimit,
+          starterStorageLimit: cfg.starterSavedCardLimit,
+        } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      res.json({ user: toPublicUser(result.user, result.proStorageLimit) });
+      res.json({
+        user: toPublicUser(result.user, result.proStorageLimit, result.starterStorageLimit),
+      });
     }
   );
 
@@ -2388,13 +2428,19 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
         maybeGrantProCreditAllocation(store, store.users[idx]);
         const cfg = normalizePlatformConfig(store.platformConfig);
-        return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
+        return {
+          user: store.users[idx],
+          proStorageLimit: cfg.proStorageLimit,
+          starterStorageLimit: cfg.starterSavedCardLimit,
+        } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      res.json({ user: toPublicUser(result.user, result.proStorageLimit) });
+      res.json({
+        user: toPublicUser(result.user, result.proStorageLimit, result.starterStorageLimit),
+      });
     }
   );
 
@@ -2448,13 +2494,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           passwordHash: hash,
         };
         const cfg = normalizePlatformConfig(store.platformConfig);
-        return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
+        return {
+          user: store.users[idx],
+          proStorageLimit: cfg.proStorageLimit,
+          starterStorageLimit: cfg.starterSavedCardLimit,
+        } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      res.json({ ok: true, user: toPublicUser(result.user, result.proStorageLimit) });
+      res.json({
+        ok: true,
+        user: toPublicUser(result.user, result.proStorageLimit, result.starterStorageLimit),
+      });
     }
   );
 
@@ -2954,6 +3007,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return {
           ...c,
           ownerUsername: c.ownerUsername || owner?.username || undefined,
+          ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner) === 'pro'),
         };
       });
 
@@ -2974,6 +3028,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     res.json({ card: {
       id: card.id,
       ownerUsername: card.ownerUsername || owner?.username || '',
+      ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner) === 'pro'),
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -3827,7 +3882,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
         const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
         const limit =
-          userPlan === 'pro' ? cfg.proStorageLimit : STARTER_SAVED_CARD_LIMIT;
+          userPlan === 'pro' ? cfg.proStorageLimit : cfg.starterSavedCardLimit;
         if (!teamId && userCardCount >= limit) {
           return {
             errorStatus: 403,
@@ -4233,12 +4288,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const limit =
-          userPlan === 'pro' ? cfg.proStorageLimit : STARTER_SAVED_CARD_LIMIT;
+          userPlan === 'pro' ? cfg.proStorageLimit : cfg.starterSavedCardLimit;
         const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
         if (!source.teamId && userCardCount >= limit) {
           return {
             errorStatus: 403,
-            error: `Storage limit reached. Starter supports up to ${STARTER_SAVED_CARD_LIMIT} saved cards; remove an older card or upgrade to Pro.`,
+            error: `Storage limit reached. Starter supports up to ${cfg.starterSavedCardLimit} saved cards; remove an older card or upgrade to Pro.`,
           } as const;
         }
 
@@ -4997,7 +5052,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const publicCards = store.cards
       .filter((c) => c.ownerId === user.id && c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-      .map((c) => ({ ...c, ownerUsername: user.username }));
+      .map((c) => ({
+        ...c,
+        ownerUsername: user.username,
+        ownerIsPro: getEffectiveUserPlan(user) === 'pro',
+      }));
 
     const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
     const totalViews = publicCards.reduce((acc, c) => acc + (c.viewCount || 0), 0);
@@ -5007,6 +5066,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       creator: {
         username: user.username,
         fullName: user.fullName,
+        isPro: getEffectiveUserPlan(user) === 'pro',
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         socialLinks: user.socialLinks || {},

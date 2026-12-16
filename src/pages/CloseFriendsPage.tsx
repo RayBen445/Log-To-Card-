@@ -1,7 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, Loader2, Users } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
-import { apiGetCloseFriendFeed, ServerCard } from '../services/cardRepository';
+import {
+  apiDecideCloseFriendRequest,
+  apiGetCloseFriendFeed,
+  apiGetCloseFriendOverview,
+  apiRemoveCloseFriend,
+  apiUpdateCloseFriendSettings,
+  CloseFriendOverview,
+  ServerCard,
+} from '../services/cardRepository';
 import { CARD_THEMES } from '../types/card';
 
 interface CloseFriendsPageProps {
@@ -18,6 +26,23 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
   const [cards, setCards] = useState<ServerCard[]>([]);
   const [loading, setLoading] = useState(Boolean(token));
   const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<CloseFriendOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(Boolean(token));
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [managementBusy, setManagementBusy] = useState(false);
+
+  const refreshOverview = useCallback(async () => {
+    if (!token) return;
+    setOverviewError(null);
+    try {
+      const result = await apiGetCloseFriendOverview(token);
+      setOverview(result);
+    } catch (err) {
+      setOverviewError(err instanceof Error ? err.message : 'Could not load Close Friends.');
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
     let active = true;
@@ -46,6 +71,47 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
       active = false;
     };
   }, [token]);
+
+  useEffect(() => {
+    if (!token) {
+      setOverview(null);
+      setOverviewLoading(false);
+      return;
+    }
+    let active = true;
+    setOverviewLoading(true);
+    setOverviewError(null);
+    void apiGetCloseFriendOverview(token)
+      .then((result) => {
+        if (active) setOverview(result);
+      })
+      .catch((err) => {
+        if (active) {
+          setOverviewError(
+            err instanceof Error ? err.message : 'Could not load Close Friends.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setOverviewLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  const handleManagementAction = async (action: () => Promise<unknown>) => {
+    setManagementBusy(true);
+    setOverviewError(null);
+    try {
+      await action();
+      await refreshOverview();
+    } catch (err) {
+      setOverviewError(err instanceof Error ? err.message : 'Close Friends action failed.');
+    } finally {
+      setManagementBusy(false);
+    }
+  };
 
   if (!token) {
     return (
@@ -84,6 +150,174 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
           A private feed of cards creators chose to share with their Close Friends. Private cards and drafts never appear here.
         </p>
       </header>
+
+      <section className="mb-8 space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
+        <div>
+          <h2 className="text-base font-semibold text-zinc-950 dark:text-white">Manage Close Friends</h2>
+          <p className="mt-1 text-xs leading-5 text-zinc-500">
+            Manage requests, recommendations, and the creators who can view your Close Friends cards.
+          </p>
+        </div>
+
+        {overviewError && (
+          <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+            {overviewError}
+          </p>
+        )}
+
+        {overviewLoading ? (
+          <div className="flex items-center gap-2 py-4 text-sm text-zinc-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading Close Friends settings...
+          </div>
+        ) : overview ? (
+          <>
+            <div className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <div>
+                <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Request preferences</h3>
+                <p className="mt-1 text-[11px] leading-5 text-zinc-500">
+                  Requesters must meet your remix threshold and be recommended by you or one of your Close Friends. You make the final decision.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={overview.settings.requestsEnabled}
+                    disabled={managementBusy}
+                    className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 disabled:opacity-50 dark:border-zinc-600 dark:accent-white"
+                    onChange={(event) =>
+                      void handleManagementAction(() =>
+                        apiUpdateCloseFriendSettings(token, {
+                          requestsEnabled: event.target.checked,
+                        })
+                      )
+                    }
+                  />
+                  Accept requests
+                </label>
+                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                  Remix threshold
+                  <select
+                    value={overview.settings.remixThreshold}
+                    disabled={managementBusy}
+                    onChange={(event) =>
+                      void handleManagementAction(() =>
+                        apiUpdateCloseFriendSettings(token, {
+                          remixThreshold: Number(event.target.value),
+                        })
+                      )
+                    }
+                    className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200"
+                  >
+                    {Array.from({ length: 30 }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>
+                        {count} {count === 1 ? 'remix' : 'remixes'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Incoming requests ({overview.requests.filter((request) => request.direction === 'incoming' && request.status === 'pending').length})
+                </h3>
+                {overview.requests.filter((request) => request.direction === 'incoming' && request.status === 'pending').length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
+                    No pending requests.
+                  </p>
+                ) : (
+                  overview.requests
+                    .filter((request) => request.direction === 'incoming' && request.status === 'pending')
+                    .map((request) => (
+                      <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-zinc-900 dark:text-white">
+                            @{request.otherUser?.username || 'unknown'}
+                          </div>
+                          <div className="text-[11px] text-zinc-500">
+                            Requests access to cards you explicitly share with Close Friends.
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={managementBusy}
+                            onClick={() => void handleManagementAction(() => apiDecideCloseFriendRequest(token, request.id, 'accept'))}
+                            className="min-h-8 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] disabled:opacity-50"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            disabled={managementBusy}
+                            onClick={() => void handleManagementAction(() => apiDecideCloseFriendRequest(token, request.id, 'decline'))}
+                            className="min-h-8 rounded-lg border border-zinc-200 px-3 text-[11px] font-medium text-zinc-700 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Your Close Friends ({overview.friends.length})
+                </h3>
+                {overview.friends.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
+                    Approved relationships will appear here. There is no friend limit.
+                  </p>
+                ) : (
+                  overview.friends.map((friend) => (
+                    <div key={friend.id} className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCreatorProfile(friend.username)}
+                        className="min-w-0 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white"
+                      >
+                        @{friend.username} · {friend.fullName}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={managementBusy}
+                        onClick={() => void handleManagementAction(() => apiRemoveCloseFriend(token, friend.username))}
+                        className="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {overview.recommendations.length > 0 && (
+              <div className="rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
+                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Recommendations
+                </h3>
+                <div className="mt-2 space-y-1">
+                  {overview.recommendations.map((recommendation) => (
+                    <p key={recommendation.id} className="text-xs text-zinc-600 dark:text-zinc-400">
+                      @{recommendation.otherUser?.username || 'unknown'} recommended by @{recommendation.recommendedBy}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <button type="button" onClick={() => void refreshOverview()} className="min-h-9 rounded-lg border border-zinc-200 px-3 text-xs font-medium dark:border-[#3F3F46]">
+            Try again
+          </button>
+        )}
+      </section>
 
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">

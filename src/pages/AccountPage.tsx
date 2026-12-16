@@ -19,22 +19,16 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { CreditsSection } from '../components/CreditsSection';
 import { PasswordChecklist } from '../components/PasswordChecklist';
 import { PlanTier } from '../components/PricingSection';
 import {
   apiCheckUsername,
   apiCreateTeam,
-  apiDecideCloseFriendRequest,
-  apiGetCloseFriendOverview,
   apiGetCards,
   apiInviteTeamMember,
   apiRemoveTeamMember,
-  apiRemoveCloseFriend,
   apiUploadCardAsset,
   apiUpdateTeamBrandKit,
-  apiUpdateCloseFriendSettings,
-  CloseFriendOverview,
   CreatorSocialLinks,
   SavedCardRecord,
   StorageStatus,
@@ -100,8 +94,6 @@ interface AccountPageProps {
   onSignOut: () => Promise<void>;
   creditSummary: CreditSummary | null;
   loadingCredits?: boolean;
-  onRefreshCredits: () => Promise<void>;
-  onCreditSummaryChange: (summary: CreditSummary) => void;
 }
 
 export const AccountPage: React.FC<AccountPageProps> = ({
@@ -137,8 +129,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onSignOut,
   creditSummary,
   loadingCredits = false,
-  onRefreshCredits,
-  onCreditSummaryChange,
 }) => {
   const [fullName, setFullName] = useState(initialFullName);
   const [username, setUsername] = useState(initialUsername);
@@ -150,9 +140,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [profilePhotoError, setProfilePhotoError] = useState<string | null>(null);
   const [profileCards, setProfileCards] = useState(ownPublicCards);
   const [profileCardsError, setProfileCardsError] = useState<string | null>(null);
-  const [closeFriends, setCloseFriends] = useState<CloseFriendOverview | null>(null);
-  const [closeFriendError, setCloseFriendError] = useState<string | null>(null);
-  const [closeFriendBusy, setCloseFriendBusy] = useState(false);
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -231,37 +218,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       active = false;
     };
   }, [isServerUser, serverToken]);
-
-  const refreshCloseFriends = async () => {
-    if (!serverToken) return;
-    setCloseFriendError(null);
-    try {
-      setCloseFriends(await apiGetCloseFriendOverview(serverToken));
-    } catch (err) {
-      setCloseFriendError(
-        err instanceof Error ? err.message : 'Could not load Close Friends.'
-      );
-    }
-  };
-
-  useEffect(() => {
-    if (isServerUser && serverToken) void refreshCloseFriends();
-  }, [isServerUser, serverToken]);
-
-  const handleCloseFriendAction = async (action: () => Promise<unknown>) => {
-    setCloseFriendBusy(true);
-    setCloseFriendError(null);
-    try {
-      await action();
-      await refreshCloseFriends();
-    } catch (err) {
-      setCloseFriendError(
-        err instanceof Error ? err.message : 'Close Friends action failed.'
-      );
-    } finally {
-      setCloseFriendBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (!isSignedIn || !isServerUser) return;
@@ -1006,214 +962,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
       </form>
 
-      {isServerUser && (
-        <section className="mt-6 sm:mt-8 space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 dark:bg-[#27272A] dark:text-zinc-200">
-              <Users className="h-5 w-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                Close Friends
-              </h2>
-              <p className="mt-1 text-xs leading-5 text-zinc-500">
-                Build creator relationships with recommendations, remix-based eligibility, and approval you control.
-              </p>
-            </div>
-          </div>
-
-          {closeFriends && serverToken && (
-            <div className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-              <div>
-                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                  Request preferences
-                </div>
-                <p className="mt-1 text-[11px] leading-5 text-zinc-500">
-                  A requester must meet your remix threshold and be recommended by you or one of your Close Friends. You make the final decision.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={closeFriends.settings.requestsEnabled}
-                    disabled={closeFriendBusy}
-                    onChange={(event) =>
-                      void handleCloseFriendAction(async () => {
-                        const settings = await apiUpdateCloseFriendSettings(serverToken, {
-                          requestsEnabled: event.target.checked,
-                        });
-                        setCloseFriends((current) =>
-                          current ? { ...current, settings } : current
-                        );
-                      })
-                    }
-                    className="accent-zinc-950 dark:accent-white"
-                  />
-                  Accept requests
-                </label>
-                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-                  Remix threshold
-                  <select
-                    value={closeFriends.settings.remixThreshold}
-                    disabled={closeFriendBusy}
-                    onChange={(event) =>
-                      void handleCloseFriendAction(async () => {
-                        const settings = await apiUpdateCloseFriendSettings(serverToken, {
-                          remixThreshold: Number(event.target.value),
-                        });
-                        setCloseFriends((current) =>
-                          current ? { ...current, settings } : current
-                        );
-                      })
-                    }
-                    className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200"
-                  >
-                    {Array.from({ length: 30 }, (_, index) => index + 1).map((count) => (
-                      <option key={count} value={count}>
-                        {count} {count === 1 ? 'remix' : 'remixes'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-          )}
-
-          {closeFriendError && (
-            <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-xs text-amber-800 dark:text-amber-200">
-              {closeFriendError}
-            </p>
-          )}
-
-          {closeFriends && serverToken && (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Incoming requests
-                </h3>
-                {closeFriends.requests.filter(
-                  (request) => request.direction === 'incoming' && request.status === 'pending'
-                ).length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
-                    No pending requests.
-                  </p>
-                ) : (
-                  closeFriends.requests
-                    .filter(
-                      (request) =>
-                        request.direction === 'incoming' && request.status === 'pending'
-                    )
-                    .map((request) => (
-                      <div
-                        key={request.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold text-zinc-900 dark:text-white">
-                            @{request.otherUser?.username || 'unknown'}
-                          </div>
-                          <div className="text-[11px] text-zinc-500">
-                            Requests access to cards you explicitly share with Close Friends.
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={closeFriendBusy}
-                            onClick={() =>
-                              void handleCloseFriendAction(() =>
-                                apiDecideCloseFriendRequest(
-                                  serverToken,
-                                  request.id,
-                                  'accept'
-                                )
-                              )
-                            }
-                            className="min-h-8 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] disabled:opacity-50"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={closeFriendBusy}
-                            onClick={() =>
-                              void handleCloseFriendAction(() =>
-                                apiDecideCloseFriendRequest(
-                                  serverToken,
-                                  request.id,
-                                  'decline'
-                                )
-                              )
-                            }
-                            className="min-h-8 rounded-lg border border-zinc-200 px-3 text-[11px] font-medium text-zinc-700 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
-                          >
-                            Decline
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Your Close Friends ({closeFriends.friends.length})
-                </h3>
-                {closeFriends.friends.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
-                    Approved relationships will appear here. There is no friend limit.
-                  </p>
-                ) : (
-                  closeFriends.friends.map((friend) => (
-                    <div
-                      key={friend.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onNavigateCreatorProfile?.(friend.username)}
-                        className="min-w-0 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white"
-                      >
-                        @{friend.username} · {friend.fullName}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={closeFriendBusy}
-                        onClick={() =>
-                          void handleCloseFriendAction(() =>
-                            apiRemoveCloseFriend(serverToken, friend.username)
-                          )
-                        }
-                        className="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-
-          {closeFriends && closeFriends.recommendations.length > 0 && (
-            <div className="rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
-              <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                Recommendations
-              </h3>
-              <div className="mt-2 space-y-1">
-                {closeFriends.recommendations.map((recommendation) => (
-                  <p key={recommendation.id} className="text-xs text-zinc-600 dark:text-zinc-400">
-                    @{recommendation.otherUser?.username || 'unknown'} recommended by @
-                    {recommendation.recommendedBy}
-                  </p>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Team Workspaces Manager */}
       {isServerUser && (
         <div className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215] space-y-5">
@@ -1361,17 +1109,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
       )}
 
-      {/* Credit Balance, Transfers & Redemption */}
-      <div className="mt-6 sm:mt-8">
-        <CreditsSection
-          token={serverToken}
-          summary={creditSummary}
-          loading={loadingCredits}
-          variant="account"
-          onRefresh={onRefreshCredits}
-          onSummaryUpdate={onCreditSummaryChange}
-        />
-      </div>
+      {isServerUser && (
+        <section className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
+          <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">Credit balance</h2>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-zinc-950 dark:text-white">
+            {loadingCredits
+              ? 'Loading…'
+              : creditSummary
+                ? `${creditSummary.balance} credits`
+                : 'Balance unavailable'}
+          </p>
+        </section>
+      )}
 
       {/* Password & Security Verification */}
       {isServerUser && (

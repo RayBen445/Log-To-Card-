@@ -176,12 +176,24 @@ test('creator profile settings publish safe social links and only owned public f
         profilePhotoUrl: string;
         socialLinks: { website: string };
         featuredCardIds: string[];
+        isPro: boolean;
       };
+      cards: Array<{ id: string; ownerIsPro?: boolean }>;
     }>('GET', '/api/creators/profile_creator');
     assert.equal(profile.status, 200);
     assert.equal(profile.data.creator.profilePhotoUrl, 'https://images.example.com/profile.png');
     assert.equal(profile.data.creator.socialLinks.website, 'https://example.com/');
     assert.deepEqual(profile.data.creator.featuredCardIds, [created.data.card.id]);
+    assert.equal(profile.data.creator.isPro, false);
+    assert.equal(profile.data.cards[0].ownerIsPro, false);
+
+    const explore = await client.request<{
+      cards: Array<{ id: string; ownerIsPro?: boolean }>;
+    }>('GET', '/api/explore');
+    assert.equal(
+      explore.data.cards.find((card) => card.id === created.data.card.id)?.ownerIsPro,
+      false
+    );
 
     const rejectedLink = await client.request<{ error: string }>('PATCH', '/api/account', {
       token: user.token,
@@ -1338,14 +1350,86 @@ test('Redeem code limits, batch creation, attempt history, brute-force limiter, 
     assert.equal(adj.data.balance, 62);
 
     const cfgPatch = await client.request<{
-      config: { proRetentionDays: number | null; proStorageLimit: number; creditPurchasesEnabled: boolean };
+      config: {
+        proRetentionDays: number | null;
+        proStorageLimit: number;
+        starterSavedCardLimit: number;
+        cardCreateCost: number;
+        creditPurchasesEnabled: boolean;
+      };
     }>('PATCH', '/api/owner/platform-config', {
       token: owner.token,
-      body: { proRetentionDays: 365, proStorageLimit: 750, creditPurchasesEnabled: false },
+      body: {
+        proRetentionDays: 365,
+        proStorageLimit: 750,
+        starterSavedCardLimit: 60,
+        cardCreateCost: 4,
+        creditPurchasesEnabled: false,
+      },
     });
     assert.equal(cfgPatch.status, 200);
     assert.equal(cfgPatch.data.config.proRetentionDays, 365);
     assert.equal(cfgPatch.data.config.proStorageLimit, 750);
+    assert.equal(cfgPatch.data.config.starterSavedCardLimit, 60);
+    assert.equal(cfgPatch.data.config.cardCreateCost, 4);
+
+    const starterCard = await client.request<{
+      creditSummary: { balance: number };
+    }>('POST', '/api/cards', {
+      token: member.token,
+      body: { quote: 'Admin-configured card cost', author: 'Creator' },
+    });
+    assert.equal(starterCard.status, 201);
+    assert.equal(starterCard.data.creditSummary.balance, 58);
+
+    const starterLimitPatch = await client.request(
+      'PATCH',
+      '/api/owner/platform-config',
+      { token: owner.token, body: { starterSavedCardLimit: 1 } }
+    );
+    assert.equal(starterLimitPatch.status, 200);
+    const overLimitCard = await client.request<{ error: string }>('POST', '/api/cards', {
+      token: member.token,
+      body: { quote: 'Over the configured limit', author: 'Creator' },
+    });
+    assert.equal(overLimitCard.status, 403);
+    assert.match(overLimitCard.data.error, /up to 1 saved cards/);
+
+    const invalidStarterLimit = await client.request<{ error: string }>(
+      'PATCH',
+      '/api/owner/platform-config',
+      { token: owner.token, body: { starterSavedCardLimit: 0 } }
+    );
+    assert.equal(invalidStarterLimit.status, 400);
+
+    const forbiddenDelete = await client.request(
+      'DELETE',
+      '/api/owner/redeem-codes',
+      { token: member.token, body: { all: true } }
+    );
+    assert.equal(forbiddenDelete.status, 403);
+
+    const deleteOne = await client.request<{ deletedCount: number }>(
+      'DELETE',
+      '/api/owner/redeem-codes',
+      { token: owner.token, body: { ids: [batchCreate.data.codes[1].id] } }
+    );
+    assert.equal(deleteOne.status, 200);
+    assert.equal(deleteOne.data.deletedCount, 1);
+
+    const deleteAll = await client.request<{ deletedCount: number }>(
+      'DELETE',
+      '/api/owner/redeem-codes',
+      { token: owner.token, body: { all: true } }
+    );
+    assert.equal(deleteAll.status, 200);
+    assert.ok(deleteAll.data.deletedCount > 0);
+    const codesAfterDelete = await client.request<{
+      codes: unknown[];
+      attempts: Array<{ codeEntered: string }>;
+    }>('GET', '/api/owner/redeem-codes', { token: owner.token });
+    assert.equal(codesAfterDelete.data.codes.length, 0);
+    assert.ok(codesAfterDelete.data.attempts.some((attempt) => attempt.codeEntered === 'SHIP-25'));
 
     // Brute-force limiter triggers 429 after 8 rapid failures
     for (let i = 0; i < 8; i += 1) {
