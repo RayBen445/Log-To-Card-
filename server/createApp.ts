@@ -32,6 +32,63 @@ import {
   writeR2Json,
 } from './r2Storage.ts';
 import { CHANGELOG_RELEASES, ChangelogRelease } from '../src/data/changelogs.ts';
+import {
+  CARD_CREATE_COST,
+  chargeUserCredits,
+  ensureAllUsersCreditsInitialized,
+  ensureUserCreditsInitialized,
+  getDefaultPlatformConfig,
+  getUserCreditSummary,
+  normalizePlatformConfig,
+} from './creditsService.ts';
+import { registerCreditRoutes } from './creditsRoutes.ts';
+import {
+  StoreData,
+  StoredBrandKit,
+  StoredCard,
+  StoredCardAspectRatio,
+  StoredCardFont,
+  StoredCardLayout,
+  StoredCardMedia,
+  StoredCardMode,
+  StoredCardModeMeta,
+  StoredCardTheme,
+  StoredCardVersion,
+  StoredChangelogRelease,
+  StoredFeedback,
+  StoredFeedbackComment,
+  StoredFolder,
+  StoredLibraryBackground,
+  StoredMarketplaceTemplate,
+  StoredOwnerMessage,
+  StoredTeam,
+  StoredTeamMember,
+  StoredUser,
+} from './storeTypes.ts';
+
+export type {
+  StoreData,
+  StoredBrandKit,
+  StoredCard,
+  StoredCardAspectRatio,
+  StoredCardFont,
+  StoredCardLayout,
+  StoredCardMedia,
+  StoredCardMode,
+  StoredCardModeMeta,
+  StoredCardTheme,
+  StoredCardVersion,
+  StoredChangelogRelease,
+  StoredFeedback,
+  StoredFeedbackComment,
+  StoredFolder,
+  StoredLibraryBackground,
+  StoredMarketplaceTemplate,
+  StoredOwnerMessage,
+  StoredTeam,
+  StoredTeamMember,
+  StoredUser,
+} from './storeTypes.ts';
 
 const DATA_DIR = process.env['VERCEL']
   ? path.resolve(os.tmpdir(), 'logtocard-data')
@@ -202,256 +259,7 @@ const STATE_COOKIE_BASE = {
   path: '/auth/callback',
 };
 
-export interface StoredBrandKit {
-  brandName: string;
-  watermarkText: string;
-  accentColor: string;
-  defaultTheme: StoredCardTheme;
-  defaultFont: StoredCardFont;
-  logoUrl?: string;
-}
-
-export interface StoredUser {
-  id: string;
-  username: string;
-  fullName: string;
-  email: string;
-  bio?: string;
-  provider: 'local' | 'kontyra' | 'google';
-  kontyraSub?: string;
-  plan: 'starter' | 'pro';
-  customWatermark: string;
-  brandKit?: StoredBrandKit;
-  salt: string;
-  passwordHash: string;
-  createdAt: number;
-}
-
-export type StoredCardTheme =
-  | 'midnight-dark'
-  | 'warm-paper'
-  | 'glass-gradient'
-  | 'bold-monochrome'
-  | 'ocean-dusk'
-  | 'citrus-pop'
-  | 'blueprint'
-  | 'rose-clay'
-  | 'festive-snowfall'
-  | 'festive-pine'
-  | 'festive-crimson'
-  | 'festive-champagne'
-  | 'pro-obsidian-brass'
-  | 'pro-nordic-frost'
-  | 'pro-emerald-atelier'
-  | 'pro-copper-slate';
-
-export type StoredCardFont =
-  | 'sans'
-  | 'serif'
-  | 'mono'
-  | 'book'
-  | 'condensed'
-  | 'fraunces'
-  | 'cormorant'
-  | 'bricolage'
-  | 'ibm-mono';
-
-export type StoredCardAspectRatio = '1:1' | '16:9' | '4:5' | '9:16' | 'custom';
-export type StoredCardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
-
-export interface StoredCardModeMeta {
-  occasion?: string;
-  recipient?: string;
-  sender?: string;
-  badge?: string;
-  ctaText?: string;
-}
-
-export interface StoredCardMedia {
-  backgroundImageUrl?: string;
-  logoImageUrl?: string;
-  overlayOpacity?: number;
-}
-
-export interface StoredCardLayout {
-  textAlign: 'left' | 'center' | 'right';
-  verticalAlign: 'top' | 'center' | 'bottom';
-  paddingScale: 'compact' | 'balanced' | 'airy';
-  fontScale: number;
-  accentStyle: 'bar' | 'quotes' | 'frame' | 'none';
-  backdropStrength: number;
-  patternOverlay: 'auto' | 'snow' | 'sparkles' | 'grid' | 'none';
-}
-
-export interface StoredCardVersion {
-  versionId: string;
-  savedAtMs: number;
-  quote: string;
-  author: string;
-  theme: StoredCardTheme;
-  font: StoredCardFont;
-  customFontFamily?: string;
-  aspectRatio: StoredCardAspectRatio;
-  customDimensions?: { width: number; height: number };
-  mode?: StoredCardMode;
-  modeMeta?: StoredCardModeMeta;
-  imageMedia?: StoredCardMedia;
-  layout?: StoredCardLayout;
-}
-
-export interface StoredCard {
-  id: string;
-  ownerId: string;
-  ownerUsername?: string;
-  teamId?: string;
-  folderId?: string;
-  quote: string;
-  author: string;
-  theme: StoredCardTheme;
-  font: StoredCardFont;
-  customFontFamily?: string;
-  aspectRatio: StoredCardAspectRatio;
-  customDimensions?: { width: number; height: number };
-  mode?: StoredCardMode;
-  modeMeta?: StoredCardModeMeta;
-  imageMedia?: StoredCardMedia;
-  showWatermark: boolean;
-  archived: boolean;
-  visibility: 'private' | 'public';
-  imageKey: string;
-  imageUrl: string;
-  layout?: StoredCardLayout;
-  versions?: StoredCardVersion[];
-  likedBy?: string[];
-  bookmarkedBy?: string[];
-  remixCount?: number;
-  remixedFrom?: string;
-  exportCount: number;
-  viewCount: number;
-  lastExportedAtMs: number;
-  createdAtMs: number;
-  updatedAtMs: number;
-}
-
-export interface StoredFolder {
-  id: string;
-  ownerId: string;
-  teamId?: string;
-  name: string;
-  createdAtMs: number;
-}
-
-export interface StoredTeamMember {
-  userId: string;
-  username: string;
-  fullName: string;
-  role: 'owner' | 'editor' | 'viewer';
-}
-
-export interface StoredTeam {
-  id: string;
-  name: string;
-  ownerId: string;
-  members: StoredTeamMember[];
-  brandKit: StoredBrandKit;
-  createdAtMs: number;
-}
-
-export interface StoredMarketplaceTemplate {
-  id: string;
-  authorId: string;
-  authorUsername: string;
-  name: string;
-  category: string;
-  description: string;
-  cardState: {
-    quote: string;
-    author: string;
-    theme: StoredCardTheme;
-    font: StoredCardFont;
-    aspectRatio: StoredCardAspectRatio;
-    customDimensions?: { width: number; height: number };
-    mode?: StoredCardMode;
-    modeMeta?: StoredCardModeMeta;
-    imageMedia?: StoredCardMedia;
-    layout?: StoredCardLayout;
-  };
-  installCount: number;
-  createdAtMs: number;
-}
-
-export interface StoredFeedbackComment {
-  id: string;
-  authorId: string;
-  authorUsername: string;
-  text: string;
-  createdAtMs: number;
-}
-
-export interface StoredFeedback {
-  id: string;
-  authorId: string;
-  authorUsername: string;
-  title: string;
-  category: 'Feature' | 'Theme' | 'Improvement' | 'Bug';
-  description: string;
-  status: 'open' | 'planned' | 'shipped';
-  votes: string[];
-  comments: StoredFeedbackComment[];
-  createdAtMs: number;
-}
-
-export interface StoredOwnerMessage {
-  id: string;
-  recipientEmail: string;
-  feedbackId?: string;
-  source: 'feedback' | 'support' | 'direct';
-  category: string;
-  title: string;
-  body: string;
-  senderUserId?: string;
-  senderUsername: string;
-  senderEmail?: string;
-  status: 'unread' | 'read' | 'replied';
-  ownerReply?: string;
-  createdAtMs: number;
-  repliedAtMs?: number;
-}
-
-export interface StoredChangelogRelease {
-  version: string;
-  dateLabel: string;
-  title: string;
-  summary?: string;
-  bullets?: string[];
-  cardQuote: string;
-  cardTheme: StoredCardTheme;
-  cardFont: StoredCardFont;
-  cardBadge: string;
-  releasedAtMs: number;
-}
-
-interface StoredLibraryBackground {
-  id: string;
-  title: string;
-  altText: string;
-  assetUrl: string;
-  assetKey: string;
-  published: boolean;
-  createdAt: number;
-  updatedAt: number;
-}
-
-interface StoreData {
-  users: StoredUser[];
-  cards: StoredCard[];
-  folders: StoredFolder[];
-  teams: StoredTeam[];
-  templates: StoredMarketplaceTemplate[];
-  feedback: StoredFeedback[];
-  ownerMessages: StoredOwnerMessage[];
-  customChangelogs: StoredChangelogRelease[];
-}
+// Domain interfaces moved to ./storeTypes.ts and re-exported above.
 
 function normalizeLayout(raw: unknown): StoredCardLayout {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -688,6 +496,13 @@ function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreDat
     feedback: Array.isArray(parsed?.feedback) ? parsed.feedback : [],
     ownerMessages: Array.isArray(parsed?.ownerMessages) ? parsed.ownerMessages : [],
     customChangelogs: Array.isArray(parsed?.customChangelogs) ? parsed.customChangelogs : [],
+    creditLedger: Array.isArray(parsed?.creditLedger) ? parsed.creditLedger : [],
+    redeemCodes: Array.isArray(parsed?.redeemCodes) ? parsed.redeemCodes : [],
+    redemptionAttempts: Array.isArray(parsed?.redemptionAttempts)
+      ? parsed.redemptionAttempts
+      : [],
+    notifications: Array.isArray(parsed?.notifications) ? parsed.notifications : [],
+    platformConfig: normalizePlatformConfig(parsed?.platformConfig || getDefaultPlatformConfig()),
   };
 }
 
@@ -776,12 +591,12 @@ function syncChangelogCardsIntoStore(store: StoreData): boolean {
   return dirty;
 }
 
-function readStore(): StoreData {
+function readStore(storePath = STORE_PATH): StoreData {
   try {
-    if (!fs.existsSync(STORE_PATH)) {
+    if (!fs.existsSync(storePath)) {
       return normalizeStore(null);
     }
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    const raw = fs.readFileSync(storePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoreData>;
     return normalizeStore(parsed);
   } catch {
@@ -789,12 +604,13 @@ function readStore(): StoreData {
   }
 }
 
-function writeStore(data: StoreData): void {
+function writeStore(data: StoreData, storePath = STORE_PATH): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    const dir = path.dirname(storePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), 'utf8');
+    fs.writeFileSync(storePath, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.warn('Could not write local store:', err);
   }
@@ -802,23 +618,53 @@ function writeStore(data: StoreData): void {
 
 const R2_STORE_KEY = 'store/users-store.json';
 
-async function readStoreAsync(): Promise<StoreData> {
-  if (isR2Configured()) {
-    const remote = await readR2Json<Partial<StoreData>>(R2_STORE_KEY);
-    if (remote && Array.isArray(remote.users) && Array.isArray(remote.cards)) {
-      const normalized = normalizeStore(remote);
-      writeStore(normalized);
-      return normalized;
-    }
-  }
-  return readStore();
-}
+function createStoreManager(options?: { storePath?: string; disableR2?: boolean }) {
+  const storePath = options?.storePath ? path.resolve(options.storePath) : STORE_PATH;
+  const useR2 = !options?.disableR2 && isR2Configured();
+  let lockChain: Promise<void> = Promise.resolve();
 
-async function writeStoreAsync(data: StoreData): Promise<void> {
-  writeStore(data);
-  if (isR2Configured()) {
-    await writeR2Json(R2_STORE_KEY, data);
-  }
+  const readStoreAsync = async (): Promise<StoreData> => {
+    if (useR2) {
+      const remote = await readR2Json<Partial<StoreData>>(R2_STORE_KEY);
+      if (remote && Array.isArray(remote.users) && Array.isArray(remote.cards)) {
+        const normalized = normalizeStore(remote);
+        writeStore(normalized, storePath);
+        return normalized;
+      }
+    }
+    return readStore(storePath);
+  };
+
+  const writeStoreAsync = async (data: StoreData): Promise<void> => {
+    writeStore(data, storePath);
+    if (useR2) {
+      await writeR2Json(R2_STORE_KEY, data);
+    }
+  };
+
+  const withStoreLock = <T>(
+    fn: (store: StoreData) => Promise<T> | T
+  ): Promise<T> => {
+    const run = async () => {
+      const store = await readStoreAsync();
+      const beforeSnapshot = JSON.stringify(store);
+      const result = await fn(store);
+      const afterSnapshot = JSON.stringify(store);
+      if (beforeSnapshot !== afterSnapshot) {
+        await writeStoreAsync(store);
+      }
+      return result;
+    };
+
+    const next = lockChain.then(run, run);
+    lockChain = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  };
+
+  return { readStoreAsync, writeStoreAsync, withStoreLock };
 }
 
 function hashPassword(password: string, saltHex?: string): { salt: string; hash: string } {
@@ -922,7 +768,7 @@ function isOwnerAccount(user?: StoredUser | null): boolean {
   );
 }
 
-function toPublicUser(user: StoredUser) {
+function toPublicUser(user: StoredUser, proStorageLimit = 500) {
   const plan = user.plan === 'pro' ? 'pro' : 'starter';
   return {
     id: user.id,
@@ -935,7 +781,12 @@ function toPublicUser(user: StoredUser) {
     plan,
     customWatermark: user.customWatermark,
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
-    storageLimit: plan === 'pro' ? 500 : 25,
+    storageLimit: plan === 'pro' ? proStorageLimit : 25,
+    creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
+    totalCreditsReceived:
+      typeof user.totalCreditsReceived === 'number' ? user.totalCreditsReceived : 30,
+    totalCreditsSpent:
+      typeof user.totalCreditsSpent === 'number' ? user.totalCreditsSpent : 0,
     isOwner: isOwnerAccount(user),
     createdAt: user.createdAt,
   };
@@ -946,260 +797,242 @@ interface AuthedRequest extends Request {
   authIdentity?: { uid: string; kind: 'server' | 'firebase' };
 }
 
-async function requireAuth(
-  req: AuthedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    const token = header.slice(7).trim();
-    const payload = verifyToken(token);
-    if (!payload) {
-      res.status(401).json({ error: 'Session expired or invalid.' });
-      return;
-    }
+function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManager>) {
+  async function requireAuth(
+    req: AuthedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const token = header.slice(7).trim();
+      const payload = verifyToken(token);
+      if (!payload) {
+        res.status(401).json({ error: 'Session expired or invalid.' });
+        return;
+      }
 
-    const store = await readStoreAsync();
-    let user = store.users.find((u) => u.id === payload.uid);
-    if (!user && payload.un) {
-      user = hydrateUserFromToken(payload);
-      store.users.push(user);
-      await writeStoreAsync(store);
-    }
-    if (!user) {
-      res.status(401).json({ error: 'Account not found.' });
-      return;
-    }
+      const store = await storeManager.readStoreAsync();
+      let user = store.users.find((u) => u.id === payload.uid);
+      if (!user && payload.un) {
+        user = await storeManager.withStoreLock((lockedStore) => {
+          let existing = lockedStore.users.find((u) => u.id === payload.uid);
+          if (!existing) {
+            existing = hydrateUserFromToken(payload);
+            lockedStore.users.push(existing);
+          }
+          ensureUserCreditsInitialized(lockedStore, existing);
+          return existing;
+        });
+      } else if (
+        user &&
+        user.id !== 'usr_logtocard_official' &&
+        typeof user.creditsInitializedAt !== 'number'
+      ) {
+        user = await storeManager.withStoreLock((lockedStore) => {
+          const existing = lockedStore.users.find((u) => u.id === payload.uid);
+          if (existing) {
+            ensureUserCreditsInitialized(lockedStore, existing);
+          }
+          return existing;
+        });
+      }
+      if (!user) {
+        res.status(401).json({ error: 'Account not found.' });
+        return;
+      }
 
-    req.authUser = user;
-    req.authIdentity = { uid: user.id, kind: 'server' };
-    next();
-  } catch (err) {
-    console.error('Auth middleware error:', err);
-    res.status(500).json({ error: 'Authentication check failed.' });
+      req.authUser = user;
+      req.authIdentity = { uid: user.id, kind: 'server' };
+      next();
+    } catch (err) {
+      console.error('Auth middleware error:', err);
+      res.status(500).json({ error: 'Authentication check failed.' });
+    }
   }
-}
 
-async function requireAnyAuth(
-  req: AuthedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    const token = header.slice(7).trim();
+  async function requireAnyAuth(
+    req: AuthedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const token = header.slice(7).trim();
 
-    // 1. Check server HMAC session token
-    const serverPayload = verifyToken(token);
-    if (serverPayload) {
-      const store = await readStoreAsync();
-      const user =
-        store.users.find((u) => u.id === serverPayload.uid) ||
-        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-      if (user) {
-        req.authUser = user;
-        req.authIdentity = { uid: user.id, kind: 'server' };
+      // 1. Check server HMAC session token
+      const serverPayload = verifyToken(token);
+      if (serverPayload) {
+        const store = await storeManager.readStoreAsync();
+        const user =
+          store.users.find((u) => u.id === serverPayload.uid) ||
+          (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+        if (user) {
+          req.authUser = user;
+          req.authIdentity = { uid: user.id, kind: 'server' };
+          next();
+          return;
+        }
+      }
+
+      // 2. Check Firebase ID token (Google / Firebase Auth users)
+      const verified = await verifyFirebaseIdToken(token);
+      if (verified) {
+        req.authIdentity = { uid: verified.uid, kind: 'firebase' };
         next();
         return;
       }
-    }
 
-    // 2. Check Firebase ID token (Google / Firebase Auth users)
-    const verified = await verifyFirebaseIdToken(token);
-    if (verified) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+    } catch (err) {
+      console.error('AnyAuth middleware error:', err);
+      res.status(500).json({ error: 'Authentication check failed.' });
+    }
+  }
+
+  async function requireBackgroundAdminAuth(
+    req: AuthedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const header = req.headers.authorization;
+      if (!header?.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const token = header.slice(7).trim();
+      const serverPayload = verifyToken(token);
+      if (serverPayload) {
+        const store = await storeManager.readStoreAsync();
+        const user =
+          store.users.find((candidate) => candidate.id === serverPayload.uid) ||
+          (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+        if (user?.email?.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+          req.authUser = user;
+          req.authIdentity = { uid: user.id, kind: 'server' };
+          next();
+          return;
+        }
+        res.status(403).json({
+          error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.`,
+        });
+        return;
+      }
+      const verified = await verifyFirebaseIdToken(token);
+      if (!verified) {
+        res.status(401).json({ error: 'Invalid or expired authentication token.' });
+        return;
+      }
+      if (
+        !verified.emailVerified ||
+        verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL
+      ) {
+        res.status(403).json({
+          error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.`,
+        });
+        return;
+      }
       req.authIdentity = { uid: verified.uid, kind: 'firebase' };
       next();
-      return;
+    } catch (err) {
+      console.error('Background Library authorization failed:', err);
+      res.status(500).json({ error: 'Could not verify Background Library access.' });
     }
-
-    res.status(401).json({ error: 'Invalid or expired authentication token.' });
-  } catch (err) {
-    console.error('AnyAuth middleware error:', err);
-    res.status(500).json({ error: 'Authentication check failed.' });
   }
-}
 
-async function requireBackgroundAdminAuth(
-  req: AuthedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const header = req.headers.authorization;
-    if (!header?.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    const token = header.slice(7).trim();
-    const serverPayload = verifyToken(token);
-    if (serverPayload) {
-      const store = await readStoreAsync();
-      const user = store.users.find((candidate) => candidate.id === serverPayload.uid) ||
-        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-      if (user?.email?.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL) {
-        req.authUser = user;
-        req.authIdentity = { uid: user.id, kind: 'server' };
-        next();
+  async function requireOwnerAuth(
+    req: AuthedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const header = req.headers.authorization;
+      if (!header || !header.startsWith('Bearer ')) {
+        res.status(401).json({ error: 'Authentication required.' });
         return;
       }
-      res.status(403).json({ error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.` });
-      return;
-    }
-    const verified = await verifyFirebaseIdToken(token);
-    if (!verified) {
-      res.status(401).json({ error: 'Invalid or expired authentication token.' });
-      return;
-    }
-    if (!verified.emailVerified || verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL) {
-      res.status(403).json({ error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.` });
-      return;
-    }
-    req.authIdentity = { uid: verified.uid, kind: 'firebase' };
-    next();
-  } catch (err) {
-    console.error('Background Library authorization failed:', err);
-    res.status(500).json({ error: 'Could not verify Background Library access.' });
-  }
-}
+      const token = header.slice(7).trim();
 
-async function requireOwnerAuth(
-  req: AuthedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    const token = header.slice(7).trim();
+      // 1. Check server HMAC session token
+      const serverPayload = verifyToken(token);
+      if (serverPayload) {
+        const store = await storeManager.readStoreAsync();
+        const user =
+          store.users.find((u) => u.id === serverPayload.uid) ||
+          (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+        if (user) {
+          if (!isOwnerAccount(user)) {
+            res.status(403).json({
+              error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
+            });
+            return;
+          }
+          req.authUser = user;
+          req.authIdentity = { uid: user.id, kind: 'server' };
+          next();
+          return;
+        }
+      }
 
-    // 1. Check server HMAC session token
-    const serverPayload = verifyToken(token);
-    if (serverPayload) {
-      const store = await readStoreAsync();
-      const user =
-        store.users.find((u) => u.id === serverPayload.uid) ||
-        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-      if (user) {
-        if (!isOwnerAccount(user)) {
+      // 2. Check verified Firebase ID token for Google sign-in
+      const verified = await verifyFirebaseIdToken(token);
+      if (verified) {
+        if (!verified.emailVerified || verified.email !== OWNER_FEEDBACK_EMAIL) {
           res.status(403).json({
             error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
           });
           return;
         }
-        req.authUser = user;
-        req.authIdentity = { uid: user.id, kind: 'server' };
+        const ownerUser = await storeManager.withStoreLock((store) => {
+          let existing = store.users.find((u) => u.email === OWNER_FEEDBACK_EMAIL);
+          if (!existing) {
+            existing = {
+              id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
+              username: normalizeUsernameCandidate(
+                verified.email.split('@')[0] || verified.name || 'founder'
+              ),
+              fullName: verified.name || 'Founder',
+              email: OWNER_FEEDBACK_EMAIL,
+              provider: 'google',
+              plan: 'pro',
+              customWatermark: '',
+              salt: '',
+              passwordHash: '',
+              createdAt: Date.now(),
+            };
+            store.users.push(existing);
+          }
+          ensureUserCreditsInitialized(store, existing);
+          return existing;
+        });
+        req.authUser = ownerUser;
+        req.authIdentity = { uid: verified.uid, kind: 'firebase' };
         next();
         return;
       }
-    }
 
-    // 2. Check verified Firebase ID token for Google sign-in
-    const verified = await verifyFirebaseIdToken(token);
-    if (verified) {
-      if (!verified.emailVerified || verified.email !== OWNER_FEEDBACK_EMAIL) {
-        res.status(403).json({
-          error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
-        });
-        return;
-      }
-      const store = await readStoreAsync();
-      let ownerUser = store.users.find((u) => u.email === OWNER_FEEDBACK_EMAIL);
-      if (!ownerUser) {
-        ownerUser = {
-          id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
-          username: normalizeUsernameCandidate(
-            verified.email.split('@')[0] || verified.name || 'founder'
-          ),
-          fullName: verified.name || 'Founder',
-          email: OWNER_FEEDBACK_EMAIL,
-          provider: 'google',
-          plan: 'pro',
-          customWatermark: '',
-          salt: '',
-          passwordHash: '',
-          createdAt: Date.now(),
-        };
-      }
-      req.authUser = ownerUser;
-      req.authIdentity = { uid: verified.uid, kind: 'firebase' };
-      next();
-      return;
-    }
-
-    res.status(401).json({ error: 'Invalid or expired authentication token.' });
-  } catch (err) {
-    console.error('OwnerAuth middleware error:', err);
-    res.status(500).json({ error: 'Authentication check failed.' });
-  }
-}
-
-async function requireBackgroundLibraryAdmin(
-  req: AuthedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const header = req.headers.authorization;
-    if (!header?.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    const token = header.slice(7).trim();
-    const serverPayload = verifyToken(token);
-    if (serverPayload) {
-      const store = await readStoreAsync();
-      const user =
-        store.users.find((candidate) => candidate.id === serverPayload.uid) ||
-        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-      if (!user) {
-        res.status(401).json({ error: 'Account not found.' });
-        return;
-      }
-      if (user.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL) {
-        res.status(403).json({ error: 'Background Library administration is restricted.' });
-        return;
-      }
-      req.authUser = user;
-      req.authIdentity = { uid: user.id, kind: 'server' };
-      next();
-      return;
-    }
-
-    const verified = await verifyFirebaseIdToken(token);
-    if (!verified) {
       res.status(401).json({ error: 'Invalid or expired authentication token.' });
-      return;
+    } catch (err) {
+      console.error('OwnerAuth middleware error:', err);
+      res.status(500).json({ error: 'Authentication check failed.' });
     }
-    if (
-      !verified.emailVerified ||
-      verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL
-    ) {
-      res.status(403).json({ error: 'Background Library administration is restricted.' });
-      return;
-    }
-
-    const store = await readStoreAsync();
-    req.authUser = store.users.find(
-      (candidate) => candidate.email.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL
-    );
-    req.authIdentity = { uid: verified.uid, kind: 'firebase' };
-    next();
-  } catch (err) {
-    console.error('Background Library admin auth error:', err);
-    res.status(500).json({ error: 'Authentication check failed.' });
   }
+
+  return {
+    requireAuth,
+    requireAnyAuth,
+    requireBackgroundAdminAuth,
+    requireOwnerAuth,
+  };
 }
 
 const USERNAME_RE = /^[a-z0-9_]{3,24}$/;
@@ -1330,7 +1163,16 @@ function userCanEditCard(store: StoreData, card: StoredCard, userId: string): bo
   );
 }
 
-export function createApiApp(): Express {
+export function createApiApp(options?: { storePath?: string; disableR2?: boolean }): Express {
+  const storeManager = createStoreManager(options);
+  const { readStoreAsync, withStoreLock } = storeManager;
+  const {
+    requireAuth,
+    requireAnyAuth,
+    requireBackgroundAdminAuth,
+    requireOwnerAuth,
+  } = createAuthMiddlewares(storeManager);
+
   const app = express();
   app.set('trust proxy', 1);
   app.use(cookieParser());
@@ -1456,39 +1298,41 @@ export function createApiApp(): Express {
         claims.preferred_username || (email ? email.split('@')[0] : '') || sub
       );
 
-      const store = await readStoreAsync();
-      let user = store.users.find(
-        (u) => u.kontyraSub === sub || (email && u.email === email)
-      );
+      const user = await withStoreLock((store) => {
+        let matched = store.users.find(
+          (u) => u.kontyraSub === sub || (email && u.email === email)
+        );
 
-      if (!user) {
-        let uniqueUsername = baseUsername;
-        let suffix = 1;
-        while (store.users.some((u) => u.username === uniqueUsername)) {
-          uniqueUsername = `${baseUsername.slice(0, 18)}_${suffix++}`;
+        if (!matched) {
+          let uniqueUsername = baseUsername;
+          let suffix = 1;
+          while (store.users.some((u) => u.username === uniqueUsername)) {
+            uniqueUsername = `${baseUsername.slice(0, 18)}_${suffix++}`;
+          }
+          matched = {
+            id: `usr_${crypto.createHash('sha256').update(sub).digest('hex').slice(0, 24)}`,
+            username: uniqueUsername,
+            fullName,
+            email,
+            provider: 'kontyra',
+            kontyraSub: sub,
+            plan: 'starter',
+            customWatermark: '',
+            salt: '',
+            passwordHash: '',
+            createdAt: Date.now(),
+          };
+          store.users.push(matched);
+        } else {
+          matched.kontyraSub = sub;
+          matched.provider = 'kontyra';
+          if (fullName) matched.fullName = fullName;
+          if (email && !matched.email) matched.email = email;
         }
-        user = {
-          id: `usr_${crypto.createHash('sha256').update(sub).digest('hex').slice(0, 24)}`,
-          username: uniqueUsername,
-          fullName,
-          email,
-          provider: 'kontyra',
-          kontyraSub: sub,
-          plan: 'starter',
-          customWatermark: '',
-          salt: '',
-          passwordHash: '',
-          createdAt: Date.now(),
-        };
-        store.users.push(user);
-      } else {
-        user.kontyraSub = sub;
-        user.provider = 'kontyra';
-        if (fullName) user.fullName = fullName;
-        if (email && !user.email) user.email = email;
-      }
 
-      await writeStoreAsync(store);
+        ensureUserCreditsInitialized(store, matched);
+        return matched;
+      });
 
       const sessionCookie = createOAuthSessionCookie(
         {
@@ -1524,30 +1368,33 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = await readStoreAsync();
-    let user = store.users.find((u) => u.id === session.userId);
-    if (!user) {
-      user = {
-        id: session.userId,
-        username: session.username,
-        fullName: session.fullName,
-        email: session.email,
-        provider: 'kontyra',
-        plan: session.plan,
-        customWatermark: session.customWatermark,
-        salt: '',
-        passwordHash: '',
-        createdAt: Date.now(),
-      };
-      store.users.push(user);
-      await writeStoreAsync(store);
-    }
+    const { user, proStorageLimit } = await withStoreLock((store) => {
+      let existing = store.users.find((u) => u.id === session.userId);
+      if (!existing) {
+        existing = {
+          id: session.userId,
+          username: session.username,
+          fullName: session.fullName,
+          email: session.email,
+          provider: 'kontyra',
+          plan: session.plan,
+          customWatermark: session.customWatermark,
+          salt: '',
+          passwordHash: '',
+          createdAt: Date.now(),
+        };
+        store.users.push(existing);
+      }
+      ensureUserCreditsInitialized(store, existing);
+      const cfg = normalizePlatformConfig(store.platformConfig);
+      return { user: existing, proStorageLimit: cfg.proStorageLimit };
+    });
 
     const token = signToken(user);
     res.json({
       connected: true,
       token,
-      user: toPublicUser(user),
+      user: toPublicUser(user, proStorageLimit),
     });
   });
 
@@ -1642,64 +1489,73 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = await readStoreAsync();
-    if (store.users.some((u) => u.username === rawUsername)) {
-      res.status(409).json({ error: 'That username is already taken.' });
+    const signupResult = await withStoreLock((store) => {
+      if (store.users.some((u) => u.username === rawUsername)) {
+        return { errorStatus: 409, error: 'That username is already taken.' } as const;
+      }
+      if (store.users.some((u) => u.email === email)) {
+        return { errorStatus: 409, error: 'An account with this email already exists.' } as const;
+      }
+
+      const { salt, hash } = hashPassword(password);
+      const created: StoredUser = {
+        id: `usr_${crypto.randomBytes(12).toString('hex')}`,
+        username: rawUsername,
+        fullName,
+        email,
+        provider: 'local',
+        plan: 'starter',
+        customWatermark: '',
+        salt,
+        passwordHash: hash,
+        createdAt: Date.now(),
+      };
+
+      store.users.push(created);
+      ensureUserCreditsInitialized(store, created);
+      const cfg = normalizePlatformConfig(store.platformConfig);
+      return { user: created, proStorageLimit: cfg.proStorageLimit } as const;
+    });
+
+    if ('error' in signupResult) {
+      res.status(signupResult.errorStatus ?? 400).json({ error: signupResult.error });
       return;
     }
-    if (store.users.some((u) => u.email === email)) {
-      res.status(409).json({ error: 'An account with this email already exists.' });
-      return;
-    }
 
-    const { salt, hash } = hashPassword(password);
-    const newUser: StoredUser = {
-      id: `usr_${crypto.randomBytes(12).toString('hex')}`,
-      username: rawUsername,
-      fullName,
-      email,
-      provider: 'local',
-      plan: 'starter',
-      customWatermark: '',
-      salt,
-      passwordHash: hash,
-      createdAt: Date.now(),
-    };
-
-    store.users.push(newUser);
-    await writeStoreAsync(store);
-
-    const token = signToken(newUser);
-    res.status(201).json({ token, user: toPublicUser(newUser) });
+    const token = signToken(signupResult.user);
+    res.status(201).json({
+      token,
+      user: toPublicUser(signupResult.user, signupResult.proStorageLimit),
+    });
   });
 
   // --- Sign In: username + password OR email + password ---
   app.post('/api/auth/signin', async (req: Request, res: Response) => {
     try {
-    const body = (req.body || {}) as Record<string, unknown>;
-    const mode = body['mode'] === 'email' ? 'email' : 'username';
-    const rawIdentifier =
-      typeof body['identifier'] === 'string'
-        ? body['identifier'].trim().toLowerCase()
-        : '';
-    const password = typeof body['password'] === 'string' ? body['password'] : '';
+      const body = (req.body || {}) as Record<string, unknown>;
+      const mode = body['mode'] === 'email' ? 'email' : 'username';
+      const rawIdentifier =
+        typeof body['identifier'] === 'string'
+          ? body['identifier'].trim().toLowerCase()
+          : '';
+      const password = typeof body['password'] === 'string' ? body['password'] : '';
 
-    if (!rawIdentifier || !password) {
-      res.status(400).json({ error: 'Enter your credentials and password.' });
-      return;
-    }
+      if (!rawIdentifier || !password) {
+        res.status(400).json({ error: 'Enter your credentials and password.' });
+        return;
+      }
 
-    const store = await readStoreAsync();
-    const cleanUsername = rawIdentifier.replace(/^@/, '');
-    const user =
-      mode === 'username'
-        ? store.users.find((u) => u.username === cleanUsername)
-        : store.users.find((u) => u.email === rawIdentifier);
+      const cleanUsername = rawIdentifier.replace(/^@/, '');
+      const store = await readStoreAsync();
+      let user =
+        mode === 'username'
+          ? store.users.find((u) => u.username === cleanUsername)
+          : store.users.find((u) => u.email === rawIdentifier);
 
-    if (!user) {
-      res.status(401).json({ error: 'Invalid credentials or password.' });
-      return;
-    }
+      if (!user) {
+        res.status(401).json({ error: 'Invalid credentials or password.' });
+        return;
+      }
 
       if (!user.passwordHash || !user.salt) {
         res.status(400).json({
@@ -1714,8 +1570,25 @@ export function createApiApp(): Express {
         return;
       }
 
+      const targetId = user.id;
+      let proStorageLimit = normalizePlatformConfig(store.platformConfig).proStorageLimit;
+      if (typeof user.creditsInitializedAt !== 'number') {
+        const synced = await withStoreLock((lockedStore) => {
+          const matched = lockedStore.users.find((u) => u.id === targetId);
+          if (matched) {
+            ensureUserCreditsInitialized(lockedStore, matched);
+          }
+          return {
+            user: matched,
+            proStorageLimit: normalizePlatformConfig(lockedStore.platformConfig).proStorageLimit,
+          };
+        });
+        if (synced.user) user = synced.user;
+        proStorageLimit = synced.proStorageLimit;
+      }
+
       const token = signToken(user);
-      res.json({ token, user: toPublicUser(user) });
+      res.json({ token, user: toPublicUser(user, proStorageLimit) });
     } catch (err) {
       console.error('Signin error:', err);
       res.status(500).json({
@@ -1748,55 +1621,63 @@ export function createApiApp(): Express {
       const fullName = verified.name || fallbackName || 'Google User';
       const rawUsername = typeof body['username'] === 'string' ? body['username'] : '';
 
-      const store = await readStoreAsync();
-      const existing = store.users.find((u) => u.email === email);
+      const oauthResult = await withStoreLock((store) => {
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const existing = store.users.find((u) => u.email === email);
+        if (existing) {
+          ensureUserCreditsInitialized(store, existing);
+          return { user: existing, proStorageLimit: cfg.proStorageLimit } as const;
+        }
 
-      if (existing) {
-        const token = signToken(existing);
-        res.json({ needsUsername: false, token, user: toPublicUser(existing) });
+        let resolvedUsername = '';
+        if (rawUsername) {
+          const check = validateUsername(rawUsername);
+          if (!check.valid) {
+            return { errorStatus: 400, error: check.error || 'Invalid username.' } as const;
+          }
+          if (store.users.some((u) => u.username === check.normalized)) {
+            return { errorStatus: 409, error: 'That username is already taken.' } as const;
+          }
+          resolvedUsername = check.normalized;
+        } else {
+          const baseUsername = normalizeUsernameCandidate(
+            email.split('@')[0] || fullName || verified.uid
+          );
+          resolvedUsername = baseUsername;
+          let suffix = 1;
+          while (store.users.some((u) => u.username === resolvedUsername)) {
+            resolvedUsername = `${baseUsername.slice(0, 18)}_${suffix++}`;
+          }
+        }
+
+        const newUser: StoredUser = {
+          id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
+          username: resolvedUsername,
+          fullName: fullName || resolvedUsername,
+          email,
+          provider: 'google',
+          plan: 'starter',
+          customWatermark: '',
+          salt: '',
+          passwordHash: '',
+          createdAt: Date.now(),
+        };
+        store.users.push(newUser);
+        ensureUserCreditsInitialized(store, newUser);
+        return { user: newUser, proStorageLimit: cfg.proStorageLimit } as const;
+      });
+
+      if ('error' in oauthResult) {
+        res.status(oauthResult.errorStatus ?? 400).json({ error: oauthResult.error });
         return;
       }
 
-      let resolvedUsername = '';
-      if (rawUsername) {
-        const check = validateUsername(rawUsername);
-        if (!check.valid) {
-          res.status(400).json({ error: check.error });
-          return;
-        }
-        if (store.users.some((u) => u.username === check.normalized)) {
-          res.status(409).json({ error: 'That username is already taken.' });
-          return;
-        }
-        resolvedUsername = check.normalized;
-      } else {
-        const baseUsername = normalizeUsernameCandidate(
-          email.split('@')[0] || fullName || verified.uid
-        );
-        resolvedUsername = baseUsername;
-        let suffix = 1;
-        while (store.users.some((u) => u.username === resolvedUsername)) {
-          resolvedUsername = `${baseUsername.slice(0, 18)}_${suffix++}`;
-        }
-      }
-
-      const newUser: StoredUser = {
-        id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
-        username: resolvedUsername,
-        fullName: fullName || resolvedUsername,
-        email,
-        provider: 'google',
-        plan: 'starter',
-        customWatermark: '',
-        salt: '',
-        passwordHash: '',
-        createdAt: Date.now(),
-      };
-      store.users.push(newUser);
-      await writeStoreAsync(store);
-
-      const token = signToken(newUser);
-      res.json({ needsUsername: false, token, user: toPublicUser(newUser) });
+      const token = signToken(oauthResult.user);
+      res.json({
+        needsUsername: false,
+        token,
+        user: toPublicUser(oauthResult.user, oauthResult.proStorageLimit),
+      });
     } catch (err) {
       console.error('OAuth profile sync error:', err);
       res.status(500).json({ error: 'Unable to sync profile.' });
@@ -1806,12 +1687,15 @@ export function createApiApp(): Express {
   app.get(
     '/api/auth/me',
     (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
-    (req: AuthedRequest, res: Response) => {
+    async (req: AuthedRequest, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      res.json({ user: toPublicUser(req.authUser) });
+      const store = await readStoreAsync();
+      const cfg = normalizePlatformConfig(store.platformConfig);
+      const freshUser = store.users.find((u) => u.id === req.authUser?.id) || req.authUser;
+      res.json({ user: toPublicUser(freshUser, cfg.proStorageLimit) });
     }
   );
 
@@ -1831,21 +1715,26 @@ export function createApiApp(): Express {
           : req.authUser.customWatermark;
       const brandKit = normalizeBrandKit(body['brandKit'] || req.authUser.brandKit, customWatermark);
 
-      const store = await readStoreAsync();
-      const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Account not found.' });
+      const userId = req.authUser.id;
+      const result = await withStoreLock((store) => {
+        const idx = store.users.findIndex((u) => u.id === userId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Account not found.' } as const;
+        }
+        store.users[idx] = {
+          ...store.users[idx],
+          plan,
+          customWatermark: brandKit.watermarkText || customWatermark,
+          brandKit,
+        };
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-
-      store.users[idx] = {
-        ...store.users[idx],
-        plan,
-        customWatermark: brandKit.watermarkText || customWatermark,
-        brandKit,
-      };
-      await writeStoreAsync(store);
-      res.json({ user: toPublicUser(store.users[idx]) });
+      res.json({ user: toPublicUser(result.user, result.proStorageLimit) });
     }
   );
 
@@ -1857,69 +1746,72 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const body = req.body as Record<string, unknown>;
-      const store = await readStoreAsync();
-      const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Account not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.users.findIndex((u) => u.id === userId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Account not found.' } as const;
+        }
+
+        const current = store.users[idx];
+        let nextUsername = current.username;
+        if (typeof body['username'] === 'string') {
+          const check = validateUsername(body['username']);
+          if (!check.valid) {
+            return { errorStatus: 400, error: check.error || 'Invalid username.' } as const;
+          }
+          if (
+            check.normalized !== current.username &&
+            store.users.some((u) => u.username === check.normalized && u.id !== current.id)
+          ) {
+            return { errorStatus: 409, error: 'That username is already taken.' } as const;
+          }
+          nextUsername = check.normalized;
+        }
+
+        let nextFullName = current.fullName;
+        if (typeof body['fullName'] === 'string') {
+          const trimmed = body['fullName'].trim();
+          if (trimmed.length < 2 || trimmed.length > 100) {
+            return { errorStatus: 400, error: 'Full name must be 2–100 characters.' } as const;
+          }
+          nextFullName = trimmed;
+        }
+
+        const nextPlan =
+          body['plan'] === 'pro' || body['plan'] === 'starter'
+            ? body['plan']
+            : current.plan;
+        const nextBio =
+          typeof body['bio'] === 'string'
+            ? body['bio'].trim().slice(0, 160)
+            : current.bio || '';
+        const nextWatermark =
+          typeof body['customWatermark'] === 'string'
+            ? body['customWatermark'].trim().slice(0, 48)
+            : current.customWatermark;
+        const nextBrandKit = body['brandKit']
+          ? normalizeBrandKit(body['brandKit'], nextWatermark)
+          : normalizeBrandKit(current.brandKit, nextWatermark);
+
+        store.users[idx] = {
+          ...current,
+          username: nextUsername,
+          fullName: nextFullName,
+          bio: nextBio,
+          plan: nextPlan,
+          customWatermark: nextBrandKit.watermarkText || nextWatermark,
+          brandKit: nextBrandKit,
+        };
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-
-      const current = store.users[idx];
-      let nextUsername = current.username;
-      if (typeof body['username'] === 'string') {
-        const check = validateUsername(body['username']);
-        if (!check.valid) {
-          res.status(400).json({ error: check.error });
-          return;
-        }
-        if (
-          check.normalized !== current.username &&
-          store.users.some((u) => u.username === check.normalized && u.id !== current.id)
-        ) {
-          res.status(409).json({ error: 'That username is already taken.' });
-          return;
-        }
-        nextUsername = check.normalized;
-      }
-
-      let nextFullName = current.fullName;
-      if (typeof body['fullName'] === 'string') {
-        const trimmed = body['fullName'].trim();
-        if (trimmed.length < 2 || trimmed.length > 100) {
-          res.status(400).json({ error: 'Full name must be 2–100 characters.' });
-          return;
-        }
-        nextFullName = trimmed;
-      }
-
-      const nextPlan =
-        body['plan'] === 'pro' || body['plan'] === 'starter'
-          ? body['plan']
-          : current.plan;
-      const nextBio =
-        typeof body['bio'] === 'string'
-          ? body['bio'].trim().slice(0, 160)
-          : current.bio || '';
-      const nextWatermark =
-        typeof body['customWatermark'] === 'string'
-          ? body['customWatermark'].trim().slice(0, 48)
-          : current.customWatermark;
-      const nextBrandKit = body['brandKit']
-        ? normalizeBrandKit(body['brandKit'], nextWatermark)
-        : normalizeBrandKit(current.brandKit, nextWatermark);
-
-      store.users[idx] = {
-        ...current,
-        username: nextUsername,
-        fullName: nextFullName,
-        bio: nextBio,
-        plan: nextPlan,
-        customWatermark: nextBrandKit.watermarkText || nextWatermark,
-        brandKit: nextBrandKit,
-      };
-      await writeStoreAsync(store);
-      res.json({ user: toPublicUser(store.users[idx]) });
+      res.json({ user: toPublicUser(result.user, result.proStorageLimit) });
     }
   );
 
@@ -1931,6 +1823,7 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const body = req.body as Record<string, unknown>;
       const currentPassword =
         typeof body['currentPassword'] === 'string' ? body['currentPassword'] : '';
@@ -1938,24 +1831,6 @@ export function createApiApp(): Express {
         typeof body['newPassword'] === 'string' ? body['newPassword'] : '';
       const confirmPassword =
         typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
-
-      const store = await readStoreAsync();
-      const idx = store.users.findIndex((u) => u.id === req.authUser?.id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Account not found.' });
-        return;
-      }
-
-      const current = store.users[idx];
-      if (current.passwordHash) {
-        if (
-          !currentPassword ||
-          !verifyPassword(currentPassword, current.salt, current.passwordHash)
-        ) {
-          res.status(401).json({ error: 'Current password is incorrect.' });
-          return;
-        }
-      }
 
       const strengthError = validatePasswordStrength(newPassword);
       if (strengthError) {
@@ -1967,14 +1842,36 @@ export function createApiApp(): Express {
         return;
       }
 
-      const { salt, hash } = hashPassword(newPassword);
-      store.users[idx] = {
-        ...current,
-        salt,
-        passwordHash: hash,
-      };
-      await writeStoreAsync(store);
-      res.json({ ok: true, user: toPublicUser(store.users[idx]) });
+      const result = await withStoreLock((store) => {
+        const idx = store.users.findIndex((u) => u.id === userId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Account not found.' } as const;
+        }
+
+        const current = store.users[idx];
+        if (current.passwordHash) {
+          if (
+            !currentPassword ||
+            !verifyPassword(currentPassword, current.salt, current.passwordHash)
+          ) {
+            return { errorStatus: 401, error: 'Current password is incorrect.' } as const;
+          }
+        }
+
+        const { salt, hash } = hashPassword(newPassword);
+        store.users[idx] = {
+          ...current,
+          salt,
+          passwordHash: hash,
+        };
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json({ ok: true, user: toPublicUser(result.user, result.proStorageLimit) });
     }
   );
 
@@ -2397,18 +2294,24 @@ export function createApiApp(): Express {
 
   // --- Changelogs API (Auto-synced to public Explore cards) ---
   app.get('/api/changelogs', async (_req: Request, res: Response) => {
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
     if (syncChangelogCardsIntoStore(store)) {
-      await writeStoreAsync(store);
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
     }
     res.json({ changelogs: getAllMergedChangelogs(store) });
   });
 
   // --- Cards API ---
   app.get('/api/explore', async (req: Request, res: Response) => {
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
     if (syncChangelogCardsIntoStore(store)) {
-      await writeStoreAsync(store);
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
     }
     const userById = new Map(store.users.map((u) => [u.id, u]));
     const cards = store.cards
@@ -2570,79 +2473,139 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
+      const idempotencyKey =
+        typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()
+          ? body['idempotencyKey'].trim().slice(0, 128)
+          : undefined;
 
-      if (teamId) {
-        const team = store.teams.find((t) => t.id === teamId);
-        const member = team?.members.find((m) => m.userId === req.authUser?.id);
-        if (!team || !member || member.role === 'viewer') {
-          res.status(403).json({ error: 'You cannot add cards to this team workspace.' });
-          return;
+      const createResult = await withStoreLock((store) => {
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        if (idempotencyKey) {
+          const existingTxn = store.creditLedger.find(
+            (t) =>
+              t.userId === userId &&
+              t.type === 'card_create' &&
+              t.idempotencyKey === idempotencyKey &&
+              t.status === 'completed'
+          );
+          if (existingTxn) {
+            const existingCard = store.cards.find((c) => c.id === existingTxn.referenceId);
+            if (existingCard) {
+              return {
+                card: existingCard,
+                creditSummary: getUserCreditSummary(store, userId),
+                transaction: existingTxn,
+                deduplicated: true,
+              } as const;
+            }
+          }
         }
-      }
 
-      const userCardCount = store.cards.filter((c) => c.ownerId === req.authUser?.id).length;
-      const limit = userPlan === 'pro' ? 500 : 25;
-      if (!teamId && userCardCount >= limit) {
-        res.status(403).json({
-          error:
-            userPlan === 'pro'
-              ? 'You have reached the 500-card Pro storage limit.'
-              : 'Free Starter includes up to 25 saved cards. Upgrade to Pro for 500 saved cards or remove an older card.',
+        if (teamId) {
+          const team = store.teams.find((t) => t.id === teamId);
+          const member = team?.members.find((m) => m.userId === userId);
+          if (!team || !member || member.role === 'viewer') {
+            return {
+              errorStatus: 403,
+              error: 'You cannot add cards to this team workspace.',
+            } as const;
+          }
+        }
+
+        const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
+        const limit = userPlan === 'pro' ? cfg.proStorageLimit : 25;
+        if (!teamId && userCardCount >= limit) {
+          return {
+            errorStatus: 403,
+            error:
+              userPlan === 'pro'
+                ? `You have reached the ${limit}-card Pro storage limit.`
+                : `Free Starter includes up to 25 saved cards. Upgrade to Pro for ${limit} saved cards or remove an older card.`,
+          } as const;
+        }
+
+        const newCardId = `crd_${crypto.randomBytes(10).toString('hex')}`;
+        const charge = chargeUserCredits(store, {
+          userId,
+          amount: cfg.cardCreateCost,
+          type: 'card_create',
+          description: 'Created new card',
+          referenceId: newCardId,
+          idempotencyKey,
         });
+        if (!charge.ok) {
+          return { errorStatus: charge.status, error: charge.error } as const;
+        }
+
+        if (remixedFrom) {
+          const srcIdx = store.cards.findIndex(
+            (c) => c.id === remixedFrom && c.visibility === 'public'
+          );
+          if (srcIdx !== -1) {
+            store.cards[srcIdx] = {
+              ...store.cards[srcIdx],
+              remixCount: (store.cards[srcIdx].remixCount || 0) + 1,
+            };
+          }
+        }
+
+        const now = Date.now();
+        const newCard: StoredCard = {
+          id: newCardId,
+          ownerId: userId,
+          ownerUsername: username,
+          teamId,
+          folderId,
+          quote,
+          author,
+          theme,
+          font,
+          customFontFamily,
+          aspectRatio,
+          customDimensions,
+          mode,
+          modeMeta,
+          imageMedia,
+          showWatermark: true,
+          archived,
+          visibility,
+          imageKey,
+          imageUrl,
+          layout,
+          versions: [],
+          likedBy: [],
+          bookmarkedBy: [],
+          remixCount: 0,
+          remixedFrom,
+          exportCount: 0,
+          viewCount: 0,
+          lastExportedAtMs: 0,
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+
+        store.cards.unshift(newCard);
+        return {
+          card: newCard,
+          creditSummary: getUserCreditSummary(store, userId),
+          transaction: charge.transaction,
+          deduplicated: false,
+        } as const;
+      });
+
+      if ('error' in createResult) {
+        res.status(createResult.errorStatus ?? 400).json({ error: createResult.error });
         return;
       }
 
-      if (remixedFrom) {
-        const srcIdx = store.cards.findIndex(
-          (c) => c.id === remixedFrom && c.visibility === 'public'
-        );
-        if (srcIdx !== -1) {
-          store.cards[srcIdx] = {
-            ...store.cards[srcIdx],
-            remixCount: (store.cards[srcIdx].remixCount || 0) + 1,
-          };
-        }
-      }
-
-      const now = Date.now();
-      const newCard: StoredCard = {
-        id: `crd_${crypto.randomBytes(10).toString('hex')}`,
-        ownerId: req.authUser.id,
-        ownerUsername: req.authUser.username,
-        teamId,
-        folderId,
-        quote,
-        author,
-        theme,
-        font,
-        customFontFamily,
-        aspectRatio,
-        customDimensions,
-        mode,
-        modeMeta,
-        imageMedia,
-        showWatermark: true,
-        archived,
-        visibility,
-        imageKey,
-        imageUrl,
-        layout,
-        versions: [],
-        likedBy: [],
-        bookmarkedBy: [],
-        remixCount: 0,
-        remixedFrom,
-        exportCount: 0,
-        viewCount: 0,
-        lastExportedAtMs: 0,
-        createdAtMs: now,
-        updatedAtMs: now,
-      };
-
-      store.cards.unshift(newCard);
-      await writeStoreAsync(store);
-      res.status(201).json({ card: newCard });
+      res.status(createResult.deduplicated ? 200 : 201).json({
+        card: createResult.card,
+        creditSummary: createResult.creditSummary,
+        transaction: createResult.transaction,
+        deduplicated: createResult.deduplicated,
+      });
     }
   );
 
@@ -2654,105 +2617,112 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const idx = store.cards.findIndex((c) => c.id === cardId);
-      if (idx === -1 || !userCanEditCard(store, store.cards[idx], req.authUser.id)) {
-        res.status(404).json({ error: 'Card not found or access denied.' });
+      const body = req.body as Record<string, unknown>;
+
+      const updateResult = await withStoreLock((store) => {
+        const idx = store.cards.findIndex((c) => c.id === cardId);
+        if (idx === -1 || !userCanEditCard(store, store.cards[idx], userId)) {
+          return { errorStatus: 404, error: 'Card not found or access denied.' } as const;
+        }
+
+        const current = store.cards[idx];
+        const quote =
+          typeof body['quote'] === 'string' && body['quote'].trim()
+            ? body['quote'].trim().slice(0, 2400)
+            : current.quote;
+        const author =
+          typeof body['author'] === 'string'
+            ? body['author'].trim().slice(0, 48)
+            : current.author;
+        const theme =
+          typeof body['theme'] === 'string' && VALID_THEMES.has(body['theme'])
+            ? (body['theme'] as StoredCardTheme)
+            : current.theme;
+        const font =
+          typeof body['font'] === 'string' && VALID_FONTS.has(body['font'])
+            ? (body['font'] as StoredCardFont)
+            : current.font;
+        const customFontFamily =
+          typeof body['customFontFamily'] === 'string'
+            ? body['customFontFamily'].trim().slice(0, 80)
+            : current.customFontFamily || '';
+        const aspectRatio =
+          typeof body['aspectRatio'] === 'string' && VALID_RATIOS.has(body['aspectRatio'])
+            ? (body['aspectRatio'] as StoredCardAspectRatio)
+            : current.aspectRatio;
+        const customDimensions =
+          aspectRatio === 'custom'
+            ? normalizeCustomDimensions(body['customDimensions'] || current.customDimensions)
+            : undefined;
+        const mode = body['mode'] !== undefined ? normalizeMode(body['mode']) : current.mode;
+        const modeMeta =
+          body['modeMeta'] !== undefined ? normalizeModeMeta(body['modeMeta']) : current.modeMeta;
+        const imageMedia =
+          body['imageMedia'] !== undefined
+            ? normalizeImageMedia(body['imageMedia'])
+            : current.imageMedia;
+        const layout =
+          body['layout'] !== undefined ? normalizeLayout(body['layout']) : current.layout;
+        const visibility =
+          body['visibility'] === 'public' || body['visibility'] === 'private'
+            ? body['visibility']
+            : current.visibility;
+        const nextImageKey =
+          typeof body['imageKey'] === 'string' &&
+          (body['imageKey'] === '' || isOwnedImageKey(body['imageKey'], userId))
+            ? body['imageKey'].slice(0, 200)
+            : current.imageKey;
+        const nextImageUrl =
+          typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
+            ? body['imageUrl'].trim().slice(0, 512)
+            : current.imageUrl;
+
+        const snapshot: StoredCardVersion = {
+          versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
+          savedAtMs: current.updatedAtMs || Date.now(),
+          quote: current.quote,
+          author: current.author,
+          theme: current.theme,
+          font: current.font,
+          customFontFamily: current.customFontFamily,
+          aspectRatio: current.aspectRatio,
+          customDimensions: current.customDimensions,
+          mode: current.mode,
+          modeMeta: current.modeMeta,
+          imageMedia: current.imageMedia,
+          layout: current.layout,
+        };
+
+        const nextVersions = [snapshot, ...(current.versions || [])].slice(0, 15);
+        store.cards[idx] = {
+          ...current,
+          quote,
+          author,
+          theme,
+          font,
+          customFontFamily,
+          aspectRatio,
+          customDimensions,
+          mode,
+          modeMeta,
+          imageMedia,
+          layout,
+          visibility,
+          imageKey: nextImageKey,
+          imageUrl: nextImageUrl,
+          versions: nextVersions,
+          updatedAtMs: Date.now(),
+        };
+        return { card: store.cards[idx] } as const;
+      });
+
+      if ('error' in updateResult) {
+        res.status(updateResult.errorStatus ?? 400).json({ error: updateResult.error });
         return;
       }
-
-      const current = store.cards[idx];
-      const body = req.body as Record<string, unknown>;
-      const quote =
-        typeof body['quote'] === 'string' && body['quote'].trim()
-          ? body['quote'].trim().slice(0, 2400)
-          : current.quote;
-      const author =
-        typeof body['author'] === 'string'
-          ? body['author'].trim().slice(0, 48)
-          : current.author;
-      const theme =
-        typeof body['theme'] === 'string' && VALID_THEMES.has(body['theme'])
-          ? (body['theme'] as StoredCardTheme)
-          : current.theme;
-      const font =
-        typeof body['font'] === 'string' && VALID_FONTS.has(body['font'])
-          ? (body['font'] as StoredCardFont)
-          : current.font;
-      const customFontFamily =
-        typeof body['customFontFamily'] === 'string'
-          ? body['customFontFamily'].trim().slice(0, 80)
-          : current.customFontFamily || '';
-      const aspectRatio =
-        typeof body['aspectRatio'] === 'string' && VALID_RATIOS.has(body['aspectRatio'])
-          ? (body['aspectRatio'] as StoredCardAspectRatio)
-          : current.aspectRatio;
-      const customDimensions =
-        aspectRatio === 'custom'
-          ? normalizeCustomDimensions(body['customDimensions'] || current.customDimensions)
-          : undefined;
-      const mode = body['mode'] !== undefined ? normalizeMode(body['mode']) : current.mode;
-      const modeMeta =
-        body['modeMeta'] !== undefined ? normalizeModeMeta(body['modeMeta']) : current.modeMeta;
-      const imageMedia =
-        body['imageMedia'] !== undefined
-          ? normalizeImageMedia(body['imageMedia'])
-          : current.imageMedia;
-      const layout =
-        body['layout'] !== undefined ? normalizeLayout(body['layout']) : current.layout;
-      const visibility =
-        body['visibility'] === 'public' || body['visibility'] === 'private'
-          ? body['visibility']
-          : current.visibility;
-      const nextImageKey =
-        typeof body['imageKey'] === 'string' &&
-        (body['imageKey'] === '' || isOwnedImageKey(body['imageKey'], req.authUser.id))
-          ? body['imageKey'].slice(0, 200)
-          : current.imageKey;
-      const nextImageUrl =
-        typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
-          ? body['imageUrl'].trim().slice(0, 512)
-          : current.imageUrl;
-
-      const snapshot: StoredCardVersion = {
-        versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
-        savedAtMs: current.updatedAtMs || Date.now(),
-        quote: current.quote,
-        author: current.author,
-        theme: current.theme,
-        font: current.font,
-        customFontFamily: current.customFontFamily,
-        aspectRatio: current.aspectRatio,
-        customDimensions: current.customDimensions,
-        mode: current.mode,
-        modeMeta: current.modeMeta,
-        imageMedia: current.imageMedia,
-        layout: current.layout,
-      };
-
-      const nextVersions = [snapshot, ...(current.versions || [])].slice(0, 15);
-      store.cards[idx] = {
-        ...current,
-        quote,
-        author,
-        theme,
-        font,
-        customFontFamily,
-        aspectRatio,
-        customDimensions,
-        mode,
-        modeMeta,
-        imageMedia,
-        layout,
-        visibility,
-        imageKey: nextImageKey,
-        imageUrl: nextImageUrl,
-        versions: nextVersions,
-        updatedAtMs: Date.now(),
-      };
-      await writeStoreAsync(store);
-      res.json({ card: store.cards[idx] });
+      res.json({ card: updateResult.card });
     }
   );
 
@@ -2764,50 +2734,56 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
       const body = req.body as Record<string, unknown>;
-      const store = await readStoreAsync();
-      const idx = store.cards.findIndex((c) => c.id === cardId);
-      if (idx === -1 || !userCanEditCard(store, store.cards[idx], req.authUser.id)) {
-        res.status(404).json({ error: 'Card not found.' });
+
+      const patchResult = await withStoreLock((store) => {
+        const idx = store.cards.findIndex((c) => c.id === cardId);
+        if (idx === -1 || !userCanEditCard(store, store.cards[idx], userId)) {
+          return { errorStatus: 404, error: 'Card not found.' } as const;
+        }
+
+        const current = store.cards[idx];
+        const nextArchived =
+          typeof body['archived'] === 'boolean' ? body['archived'] : current.archived;
+        const nextVisibility =
+          body['visibility'] === 'public' || body['visibility'] === 'private'
+            ? body['visibility']
+            : current.visibility;
+        const nextFolderId =
+          body['folderId'] === null || body['folderId'] === ''
+            ? undefined
+            : typeof body['folderId'] === 'string'
+              ? body['folderId'].trim().slice(0, 64)
+              : current.folderId;
+        const nextImageKey =
+          typeof body['imageKey'] === 'string' &&
+          (body['imageKey'] === '' || isOwnedImageKey(body['imageKey'], userId))
+            ? body['imageKey'].slice(0, 200)
+            : current.imageKey;
+        const nextImageUrl =
+          typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
+            ? body['imageUrl'].trim().slice(0, 512)
+            : current.imageUrl;
+
+        store.cards[idx] = {
+          ...current,
+          archived: nextArchived,
+          visibility: nextVisibility,
+          folderId: nextFolderId,
+          imageKey: nextImageKey,
+          imageUrl: nextImageUrl,
+          updatedAtMs: Date.now(),
+        };
+        return { card: store.cards[idx] } as const;
+      });
+
+      if ('error' in patchResult) {
+        res.status(patchResult.errorStatus ?? 400).json({ error: patchResult.error });
         return;
       }
-
-      const current = store.cards[idx];
-      const nextArchived =
-        typeof body['archived'] === 'boolean' ? body['archived'] : current.archived;
-      const nextVisibility =
-        body['visibility'] === 'public' || body['visibility'] === 'private'
-          ? body['visibility']
-          : current.visibility;
-      const nextFolderId =
-        body['folderId'] === null || body['folderId'] === ''
-          ? undefined
-          : typeof body['folderId'] === 'string'
-            ? body['folderId'].trim().slice(0, 64)
-            : current.folderId;
-      const nextImageKey =
-        typeof body['imageKey'] === 'string' &&
-        (body['imageKey'] === '' ||
-          isOwnedImageKey(body['imageKey'], req.authUser.id))
-          ? body['imageKey'].slice(0, 200)
-          : current.imageKey;
-      const nextImageUrl =
-        typeof body['imageUrl'] === 'string' && isSafeImageUrl(body['imageUrl'].trim())
-          ? body['imageUrl'].trim().slice(0, 512)
-          : current.imageUrl;
-
-      store.cards[idx] = {
-        ...current,
-        archived: nextArchived,
-        visibility: nextVisibility,
-        folderId: nextFolderId,
-        imageKey: nextImageKey,
-        imageUrl: nextImageUrl,
-        updatedAtMs: Date.now(),
-      };
-      await writeStoreAsync(store);
-      res.json({ card: store.cards[idx] });
+      res.json({ card: patchResult.card });
     }
   );
 
@@ -2819,47 +2795,106 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      const cardId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const source = store.cards.find((c) => c.id === cardId);
-      if (!source || !userCanEditCard(store, source, req.authUser.id)) {
-        res.status(404).json({ error: 'Card not found.' });
-        return;
-      }
-
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
       const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
-      const limit = userPlan === 'pro' ? 500 : 25;
-      const userCardCount = store.cards.filter((c) => c.ownerId === req.authUser?.id).length;
-      if (!source.teamId && userCardCount >= limit) {
-        res.status(403).json({
-          error: 'Storage limit reached. Remove an older card or upgrade to Pro.',
+      const cardId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const idempotencyKey =
+        typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()
+          ? body['idempotencyKey'].trim().slice(0, 128)
+          : undefined;
+
+      const dupResult = await withStoreLock((store) => {
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        if (idempotencyKey) {
+          const existingTxn = store.creditLedger.find(
+            (t) =>
+              t.userId === userId &&
+              t.type === 'card_create' &&
+              t.idempotencyKey === idempotencyKey &&
+              t.status === 'completed'
+          );
+          if (existingTxn) {
+            const existingCard = store.cards.find((c) => c.id === existingTxn.referenceId);
+            if (existingCard) {
+              return {
+                card: existingCard,
+                creditSummary: getUserCreditSummary(store, userId),
+                transaction: existingTxn,
+                deduplicated: true,
+              } as const;
+            }
+          }
+        }
+
+        const source = store.cards.find((c) => c.id === cardId);
+        if (!source || !userCanEditCard(store, source, userId)) {
+          return { errorStatus: 404, error: 'Card not found.' } as const;
+        }
+
+        const limit = userPlan === 'pro' ? cfg.proStorageLimit : 25;
+        const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
+        if (!source.teamId && userCardCount >= limit) {
+          return {
+            errorStatus: 403,
+            error: 'Storage limit reached. Remove an older card or upgrade to Pro.',
+          } as const;
+        }
+
+        const cloneId = `crd_${crypto.randomBytes(10).toString('hex')}`;
+        const charge = chargeUserCredits(store, {
+          userId,
+          amount: cfg.cardCreateCost,
+          type: 'card_create',
+          description: 'Duplicated card',
+          referenceId: cloneId,
+          idempotencyKey,
         });
+        if (!charge.ok) {
+          return { errorStatus: charge.status, error: charge.error } as const;
+        }
+
+        const now = Date.now();
+        const clone: StoredCard = {
+          ...source,
+          id: cloneId,
+          ownerId: userId,
+          ownerUsername: username,
+          archived: false,
+          visibility: 'private',
+          imageKey: '',
+          imageUrl: '',
+          versions: [],
+          likedBy: [],
+          bookmarkedBy: [],
+          remixCount: 0,
+          exportCount: 0,
+          viewCount: 0,
+          lastExportedAtMs: 0,
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+        store.cards.unshift(clone);
+        return {
+          card: clone,
+          creditSummary: getUserCreditSummary(store, userId),
+          transaction: charge.transaction,
+          deduplicated: false,
+        } as const;
+      });
+
+      if ('error' in dupResult) {
+        res.status(dupResult.errorStatus ?? 400).json({ error: dupResult.error });
         return;
       }
 
-      const now = Date.now();
-      const clone: StoredCard = {
-        ...source,
-        id: `crd_${crypto.randomBytes(10).toString('hex')}`,
-        ownerId: req.authUser.id,
-        ownerUsername: req.authUser.username,
-        archived: false,
-        visibility: 'private',
-        imageKey: '',
-        imageUrl: '',
-        versions: [],
-        likedBy: [],
-        bookmarkedBy: [],
-        remixCount: 0,
-        exportCount: 0,
-        viewCount: 0,
-        lastExportedAtMs: 0,
-        createdAtMs: now,
-        updatedAtMs: now,
-      };
-      store.cards.unshift(clone);
-      await writeStoreAsync(store);
-      res.status(201).json({ card: clone });
+      res.status(dupResult.deduplicated ? 200 : 201).json({
+        card: dupResult.card,
+        creditSummary: dupResult.creditSummary,
+        transaction: dupResult.transaction,
+        deduplicated: dupResult.deduplicated,
+      });
     }
   );
 
@@ -2871,58 +2906,64 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
       const versionId = typeof body['versionId'] === 'string' ? body['versionId'] : '';
-      const store = await readStoreAsync();
-      const idx = store.cards.findIndex((c) => c.id === cardId);
-      if (idx === -1 || !userCanEditCard(store, store.cards[idx], req.authUser.id)) {
-        res.status(404).json({ error: 'Card not found.' });
+
+      const result = await withStoreLock((store) => {
+        const idx = store.cards.findIndex((c) => c.id === cardId);
+        if (idx === -1 || !userCanEditCard(store, store.cards[idx], userId)) {
+          return { errorStatus: 404, error: 'Card not found.' } as const;
+        }
+
+        const current = store.cards[idx];
+        const targetVersion = (current.versions || []).find((v) => v.versionId === versionId);
+        if (!targetVersion) {
+          return { errorStatus: 404, error: 'Version snapshot not found.' } as const;
+        }
+
+        const prevSnapshot: StoredCardVersion = {
+          versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
+          savedAtMs: current.updatedAtMs || Date.now(),
+          quote: current.quote,
+          author: current.author,
+          theme: current.theme,
+          font: current.font,
+          customFontFamily: current.customFontFamily,
+          aspectRatio: current.aspectRatio,
+          customDimensions: current.customDimensions,
+          mode: current.mode,
+          modeMeta: current.modeMeta,
+          imageMedia: current.imageMedia,
+          layout: current.layout,
+        };
+
+        const remaining = (current.versions || []).filter((v) => v.versionId !== versionId);
+        store.cards[idx] = {
+          ...current,
+          quote: targetVersion.quote,
+          author: targetVersion.author,
+          theme: targetVersion.theme,
+          font: targetVersion.font,
+          customFontFamily: targetVersion.customFontFamily,
+          aspectRatio: targetVersion.aspectRatio,
+          customDimensions: targetVersion.customDimensions,
+          mode: targetVersion.mode,
+          modeMeta: targetVersion.modeMeta,
+          imageMedia: targetVersion.imageMedia,
+          layout: targetVersion.layout,
+          versions: [prevSnapshot, ...remaining].slice(0, 15),
+          updatedAtMs: Date.now(),
+        };
+        return { card: store.cards[idx] } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-
-      const current = store.cards[idx];
-      const targetVersion = (current.versions || []).find((v) => v.versionId === versionId);
-      if (!targetVersion) {
-        res.status(404).json({ error: 'Version snapshot not found.' });
-        return;
-      }
-
-      const prevSnapshot: StoredCardVersion = {
-        versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
-        savedAtMs: current.updatedAtMs || Date.now(),
-        quote: current.quote,
-        author: current.author,
-        theme: current.theme,
-        font: current.font,
-        customFontFamily: current.customFontFamily,
-        aspectRatio: current.aspectRatio,
-        customDimensions: current.customDimensions,
-        mode: current.mode,
-        modeMeta: current.modeMeta,
-        imageMedia: current.imageMedia,
-        layout: current.layout,
-      };
-
-      const remaining = (current.versions || []).filter((v) => v.versionId !== versionId);
-      store.cards[idx] = {
-        ...current,
-        quote: targetVersion.quote,
-        author: targetVersion.author,
-        theme: targetVersion.theme,
-        font: targetVersion.font,
-        customFontFamily: targetVersion.customFontFamily,
-        aspectRatio: targetVersion.aspectRatio,
-        customDimensions: targetVersion.customDimensions,
-        mode: targetVersion.mode,
-        modeMeta: targetVersion.modeMeta,
-        imageMedia: targetVersion.imageMedia,
-        layout: targetVersion.layout,
-        versions: [prevSnapshot, ...remaining].slice(0, 15),
-        updatedAtMs: Date.now(),
-      };
-      await writeStoreAsync(store);
-      res.json({ card: store.cards[idx] });
+      res.json({ card: result.card });
     }
   );
 
@@ -2934,20 +2975,25 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const target = store.cards.find((c) => c.id === cardId);
-      if (!target || !userCanEditCard(store, target, req.authUser.id)) {
-        res.status(404).json({ error: 'Card not found.' });
+      const delResult = await withStoreLock((store) => {
+        const target = store.cards.find((c) => c.id === cardId);
+        if (!target || !userCanEditCard(store, target, userId)) {
+          return { errorStatus: 404, error: 'Card not found.' } as const;
+        }
+        store.cards = store.cards.filter((c) => c.id !== cardId);
+        return { imageKey: target.imageKey } as const;
+      });
+
+      if ('error' in delResult) {
+        res.status(delResult.errorStatus ?? 400).json({ error: delResult.error });
         return;
       }
 
-      store.cards = store.cards.filter((c) => c.id !== cardId);
-      await writeStoreAsync(store);
-
-      if (target.imageKey) {
+      if (delResult.imageKey) {
         try {
-          await deleteCardPng(target.imageKey);
+          await deleteCardPng(delResult.imageKey);
         } catch {
           console.warn('Card media cleanup failed after card deletion.');
         }
@@ -2967,38 +3013,40 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = await readStoreAsync();
-    const idx = store.cards.findIndex((c) => c.id === cardId);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Card not found.' });
+    const header = req.headers.authorization;
+    const token = header && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const payload = token ? verifyToken(token) : null;
+
+    const trackResult = await withStoreLock((store) => {
+      const idx = store.cards.findIndex((c) => c.id === cardId);
+      if (idx === -1) {
+        return { errorStatus: 404, error: 'Card not found.' } as const;
+      }
+      const target = store.cards[idx];
+      if (target.visibility !== 'public') {
+        if (!payload || !userCanEditCard(store, target, payload.uid)) {
+          return { errorStatus: 403, error: 'Forbidden' } as const;
+        }
+      }
+      const now = Date.now();
+      store.cards[idx] = {
+        ...target,
+        exportCount: eventType === 'export' ? (target.exportCount || 0) + 1 : target.exportCount || 0,
+        viewCount: eventType === 'view' ? (target.viewCount || 0) + 1 : target.viewCount || 0,
+        lastExportedAtMs: eventType === 'export' ? now : target.lastExportedAtMs || 0,
+      };
+      return {
+        exportCount: store.cards[idx].exportCount,
+        viewCount: store.cards[idx].viewCount,
+        lastExportedAtMs: store.cards[idx].lastExportedAtMs,
+      } as const;
+    });
+
+    if ('error' in trackResult) {
+      res.status(trackResult.errorStatus ?? 400).json({ error: trackResult.error });
       return;
     }
-
-    const target = store.cards[idx];
-    if (target.visibility !== 'public') {
-      const header = req.headers.authorization;
-      const token = header && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-      const payload = token ? verifyToken(token) : null;
-      if (!payload || !userCanEditCard(store, target, payload.uid)) {
-        res.status(403).json({ error: 'Forbidden' });
-        return;
-      }
-    }
-
-    const now = Date.now();
-    store.cards[idx] = {
-      ...target,
-      exportCount: eventType === 'export' ? (target.exportCount || 0) + 1 : target.exportCount || 0,
-      viewCount: eventType === 'view' ? (target.viewCount || 0) + 1 : target.viewCount || 0,
-      lastExportedAtMs: eventType === 'export' ? now : target.lastExportedAtMs || 0,
-    };
-    await writeStoreAsync(store);
-    res.json({
-      ok: true,
-      exportCount: store.cards[idx].exportCount,
-      viewCount: store.cards[idx].viewCount,
-      lastExportedAtMs: store.cards[idx].lastExportedAtMs,
-    });
+    res.json({ ok: true, ...trackResult });
   });
 
   app.post(
@@ -3009,27 +3057,32 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const idx = store.cards.findIndex(
-        (c) => c.id === cardId && c.visibility === 'public' && !c.archived
-      );
-      if (idx === -1) {
-        res.status(404).json({ error: 'Public card not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.cards.findIndex(
+          (c) => c.id === cardId && c.visibility === 'public' && !c.archived
+        );
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Public card not found.' } as const;
+        }
+        const likes = new Set(store.cards[idx].likedBy || []);
+        if (likes.has(userId)) {
+          likes.delete(userId);
+        } else {
+          likes.add(userId);
+        }
+        store.cards[idx] = {
+          ...store.cards[idx],
+          likedBy: Array.from(likes),
+        };
+        return { likedBy: store.cards[idx].likedBy } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      const likes = new Set(store.cards[idx].likedBy || []);
-      if (likes.has(req.authUser.id)) {
-        likes.delete(req.authUser.id);
-      } else {
-        likes.add(req.authUser.id);
-      }
-      store.cards[idx] = {
-        ...store.cards[idx],
-        likedBy: Array.from(likes),
-      };
-      await writeStoreAsync(store);
-      res.json({ likedBy: store.cards[idx].likedBy });
+      res.json({ likedBy: result.likedBy });
     }
   );
 
@@ -3041,46 +3094,55 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const idx = store.cards.findIndex(
-        (c) => c.id === cardId && c.visibility === 'public' && !c.archived
-      );
-      if (idx === -1) {
-        res.status(404).json({ error: 'Public card not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.cards.findIndex(
+          (c) => c.id === cardId && c.visibility === 'public' && !c.archived
+        );
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Public card not found.' } as const;
+        }
+        const bookmarks = new Set(store.cards[idx].bookmarkedBy || []);
+        if (bookmarks.has(userId)) {
+          bookmarks.delete(userId);
+        } else {
+          bookmarks.add(userId);
+        }
+        store.cards[idx] = {
+          ...store.cards[idx],
+          bookmarkedBy: Array.from(bookmarks),
+        };
+        return { bookmarkedBy: store.cards[idx].bookmarkedBy } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      const bookmarks = new Set(store.cards[idx].bookmarkedBy || []);
-      if (bookmarks.has(req.authUser.id)) {
-        bookmarks.delete(req.authUser.id);
-      } else {
-        bookmarks.add(req.authUser.id);
-      }
-      store.cards[idx] = {
-        ...store.cards[idx],
-        bookmarkedBy: Array.from(bookmarks),
-      };
-      await writeStoreAsync(store);
-      res.json({ bookmarkedBy: store.cards[idx].bookmarkedBy });
+      res.json({ bookmarkedBy: result.bookmarkedBy });
     }
   );
 
   app.post('/api/cards/:id/remix', async (req: Request, res: Response) => {
     const cardId = String(req.params['id'] || '');
-    const store = await readStoreAsync();
-    const idx = store.cards.findIndex(
-      (c) => c.id === cardId && c.visibility === 'public' && !c.archived
-    );
-    if (idx === -1) {
-      res.status(404).json({ error: 'Public card not found.' });
+    const result = await withStoreLock((store) => {
+      const idx = store.cards.findIndex(
+        (c) => c.id === cardId && c.visibility === 'public' && !c.archived
+      );
+      if (idx === -1) {
+        return { errorStatus: 404, error: 'Public card not found.' } as const;
+      }
+      store.cards[idx] = {
+        ...store.cards[idx],
+        remixCount: (store.cards[idx].remixCount || 0) + 1,
+      };
+      return { remixCount: store.cards[idx].remixCount } as const;
+    });
+    if ('error' in result) {
+      res.status(result.errorStatus ?? 400).json({ error: result.error });
       return;
     }
-    store.cards[idx] = {
-      ...store.cards[idx],
-      remixCount: (store.cards[idx].remixCount || 0) + 1,
-    };
-    await writeStoreAsync(store);
-    res.json({ remixCount: store.cards[idx].remixCount });
+    res.json({ remixCount: result.remixCount });
   });
 
   // --- Folders / Collections API ---
@@ -3109,6 +3171,7 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const body = (req.body || {}) as Record<string, unknown>;
       const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 40) : '';
       const teamId =
@@ -3120,26 +3183,30 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
-      if (teamId) {
-        const team = store.teams.find((t) => t.id === teamId);
-        const member = team?.members.find((m) => m.userId === req.authUser?.id);
-        if (!team || !member || member.role === 'viewer') {
-          res.status(403).json({ error: 'Forbidden' });
-          return;
+      const result = await withStoreLock((store) => {
+        if (teamId) {
+          const team = store.teams.find((t) => t.id === teamId);
+          const member = team?.members.find((m) => m.userId === userId);
+          if (!team || !member || member.role === 'viewer') {
+            return { errorStatus: 403, error: 'Forbidden' } as const;
+          }
         }
-      }
 
-      const folder: StoredFolder = {
-        id: `fld_${crypto.randomBytes(8).toString('hex')}`,
-        ownerId: req.authUser.id,
-        teamId,
-        name,
-        createdAtMs: Date.now(),
-      };
-      store.folders.push(folder);
-      await writeStoreAsync(store);
-      res.status(201).json({ folder });
+        const folder: StoredFolder = {
+          id: `fld_${crypto.randomBytes(8).toString('hex')}`,
+          ownerId: userId,
+          teamId,
+          name,
+          createdAtMs: Date.now(),
+        };
+        store.folders.push(folder);
+        return { folder } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ folder: result.folder });
     }
   );
 
@@ -3151,32 +3218,36 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const folderId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const target = store.folders.find((f) => f.id === folderId);
-      if (!target) {
-        res.status(404).json({ error: 'Folder not found.' });
-        return;
-      }
-      const canDelete =
-        target.ownerId === req.authUser.id ||
-        Boolean(
-          target.teamId &&
-            store.teams
-              .find((t) => t.id === target.teamId)
-              ?.members.some(
-                (m) => m.userId === req.authUser?.id && (m.role === 'owner' || m.role === 'editor')
-              )
+      const result = await withStoreLock((store) => {
+        const target = store.folders.find((f) => f.id === folderId);
+        if (!target) {
+          return { errorStatus: 404, error: 'Folder not found.' } as const;
+        }
+        const canDelete =
+          target.ownerId === userId ||
+          Boolean(
+            target.teamId &&
+              store.teams
+                .find((t) => t.id === target.teamId)
+                ?.members.some(
+                  (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
+                )
+          );
+        if (!canDelete) {
+          return { errorStatus: 403, error: 'Forbidden' } as const;
+        }
+        store.folders = store.folders.filter((f) => f.id !== folderId);
+        store.cards = store.cards.map((c) =>
+          c.folderId === folderId ? { ...c, folderId: undefined } : c
         );
-      if (!canDelete) {
-        res.status(403).json({ error: 'Forbidden' });
+        return { deleted: true } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      store.folders = store.folders.filter((f) => f.id !== folderId);
-      store.cards = store.cards.map((c) =>
-        c.folderId === folderId ? { ...c, folderId: undefined } : c
-      );
-      await writeStoreAsync(store);
       res.json({ deleted: true });
     }
   );
@@ -3206,6 +3277,9 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
+      const fullName = req.authUser.fullName;
       const body = (req.body || {}) as Record<string, unknown>;
       const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 60) : '';
       if (name.length < 2) {
@@ -3213,24 +3287,25 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
-      const team: StoredTeam = {
-        id: `team_${crypto.randomBytes(8).toString('hex')}`,
-        name,
-        ownerId: req.authUser.id,
-        members: [
-          {
-            userId: req.authUser.id,
-            username: req.authUser.username,
-            fullName: req.authUser.fullName,
-            role: 'owner',
-          },
-        ],
-        brandKit: normalizeBrandKit({ brandName: name }, ''),
-        createdAtMs: Date.now(),
-      };
-      store.teams.push(team);
-      await writeStoreAsync(store);
+      const team = await withStoreLock((store) => {
+        const created: StoredTeam = {
+          id: `team_${crypto.randomBytes(8).toString('hex')}`,
+          name,
+          ownerId: userId,
+          members: [
+            {
+              userId,
+              username,
+              fullName,
+              role: 'owner',
+            },
+          ],
+          brandKit: normalizeBrandKit({ brandName: name }, ''),
+          createdAtMs: Date.now(),
+        };
+        store.teams.push(created);
+        return created;
+      });
       res.status(201).json({ team });
     }
   );
@@ -3243,6 +3318,7 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const teamId = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
       const identifier =
@@ -3255,39 +3331,43 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
-      const idx = store.teams.findIndex((t) => t.id === teamId);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Team not found.' });
-        return;
-      }
-      const team = store.teams[idx];
-      const caller = team.members.find((m) => m.userId === req.authUser?.id);
-      if (!caller || caller.role !== 'owner') {
-        res.status(403).json({ error: 'Only team owners can invite members.' });
-        return;
-      }
+      const result = await withStoreLock((store) => {
+        const idx = store.teams.findIndex((t) => t.id === teamId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const team = store.teams[idx];
+        const caller = team.members.find((m) => m.userId === userId);
+        if (!caller || caller.role !== 'owner') {
+          return { errorStatus: 403, error: 'Only team owners can invite members.' } as const;
+        }
 
-      const invited = store.users.find(
-        (u) => u.username === identifier || u.email === identifier
-      );
-      if (!invited) {
-        res.status(404).json({ error: `No account found for "${identifier}".` });
-        return;
-      }
-      if (team.members.some((m) => m.userId === invited.id)) {
-        res.status(409).json({ error: `@${invited.username} is already on this team.` });
-        return;
-      }
+        const invited = store.users.find(
+          (u) => u.username === identifier || u.email === identifier
+        );
+        if (!invited) {
+          return { errorStatus: 404, error: `No account found for "${identifier}".` } as const;
+        }
+        if (team.members.some((m) => m.userId === invited.id)) {
+          return {
+            errorStatus: 409,
+            error: `@${invited.username} is already on this team.`,
+          } as const;
+        }
 
-      team.members.push({
-        userId: invited.id,
-        username: invited.username,
-        fullName: invited.fullName,
-        role,
+        team.members.push({
+          userId: invited.id,
+          username: invited.username,
+          fullName: invited.fullName,
+          role,
+        });
+        return { team } as const;
       });
-      await writeStoreAsync(store);
-      res.json({ team });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json({ team: result.team });
     }
   );
 
@@ -3299,26 +3379,32 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const teamId = String(req.params['id'] || '');
       const memberId = String(req.params['memberId'] || '');
-      const store = await readStoreAsync();
-      const idx = store.teams.findIndex((t) => t.id === teamId);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Team not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.teams.findIndex((t) => t.id === teamId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const team = store.teams[idx];
+        if (team.ownerId !== userId && memberId !== userId) {
+          return { errorStatus: 403, error: 'Forbidden' } as const;
+        }
+        if (memberId === team.ownerId) {
+          return {
+            errorStatus: 400,
+            error: 'The workspace owner cannot be removed.',
+          } as const;
+        }
+        team.members = team.members.filter((m) => m.userId !== memberId);
+        return { team } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      const team = store.teams[idx];
-      if (team.ownerId !== req.authUser.id && memberId !== req.authUser.id) {
-        res.status(403).json({ error: 'Forbidden' });
-        return;
-      }
-      if (memberId === team.ownerId) {
-        res.status(400).json({ error: 'The workspace owner cannot be removed.' });
-        return;
-      }
-      team.members = team.members.filter((m) => m.userId !== memberId);
-      await writeStoreAsync(store);
-      res.json({ team });
+      res.json({ team: result.team });
     }
   );
 
@@ -3330,23 +3416,27 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const teamId = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const idx = store.teams.findIndex((t) => t.id === teamId);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Team not found.' });
-        return;
-      }
-      const team = store.teams[idx];
-      const caller = team.members.find((m) => m.userId === req.authUser?.id);
-      if (!caller || caller.role === 'viewer') {
-        res.status(403).json({ error: 'Forbidden' });
-        return;
-      }
       const body = (req.body || {}) as Record<string, unknown>;
-      team.brandKit = normalizeBrandKit(body['brandKit'] || body, '');
-      await writeStoreAsync(store);
-      res.json({ team });
+      const result = await withStoreLock((store) => {
+        const idx = store.teams.findIndex((t) => t.id === teamId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const team = store.teams[idx];
+        const caller = team.members.find((m) => m.userId === userId);
+        if (!caller || caller.role === 'viewer') {
+          return { errorStatus: 403, error: 'Forbidden' } as const;
+        }
+        team.brandKit = normalizeBrandKit(body['brandKit'] || body, '');
+        return { team } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json({ team: result.team });
     }
   );
 
@@ -3361,9 +3451,12 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
     if (clean === OFFICIAL_CHANGELOG_USERNAME && syncChangelogCardsIntoStore(store)) {
-      await writeStoreAsync(store);
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
     }
     const user = store.users.find((u) => u.username === clean);
     if (!user) {
@@ -3439,37 +3532,40 @@ export function createApiApp(): Express {
           ? (rawCard['aspectRatio'] as StoredCardAspectRatio)
           : '1:1';
 
-      const store = await readStoreAsync();
-      const tpl: StoredMarketplaceTemplate = {
-        id: `tpl_${crypto.randomBytes(8).toString('hex')}`,
-        authorId: req.authUser.id,
-        authorUsername: req.authUser.username,
-        name,
-        category: category || 'Community',
-        description,
-        cardState: {
-          quote,
-          author:
-            typeof rawCard['author'] === 'string'
-              ? rawCard['author'].trim().slice(0, 48)
-              : `@${req.authUser.username}`,
-          theme,
-          font,
-          aspectRatio,
-          customDimensions:
-            aspectRatio === 'custom'
-              ? normalizeCustomDimensions(rawCard['customDimensions'])
-              : undefined,
-          mode: normalizeMode(rawCard['mode']),
-          modeMeta: normalizeModeMeta(rawCard['modeMeta']),
-          imageMedia: normalizeImageMedia(rawCard['imageMedia']),
-          layout: normalizeLayout(rawCard['layout']),
-        },
-        installCount: 0,
-        createdAtMs: Date.now(),
-      };
-      store.templates.unshift(tpl);
-      await writeStoreAsync(store);
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
+      const tpl = await withStoreLock((store) => {
+        const created: StoredMarketplaceTemplate = {
+          id: `tpl_${crypto.randomBytes(8).toString('hex')}`,
+          authorId: userId,
+          authorUsername: username,
+          name,
+          category: category || 'Community',
+          description,
+          cardState: {
+            quote,
+            author:
+              typeof rawCard['author'] === 'string'
+                ? rawCard['author'].trim().slice(0, 48)
+                : `@${username}`,
+            theme,
+            font,
+            aspectRatio,
+            customDimensions:
+              aspectRatio === 'custom'
+                ? normalizeCustomDimensions(rawCard['customDimensions'])
+                : undefined,
+            mode: normalizeMode(rawCard['mode']),
+            modeMeta: normalizeModeMeta(rawCard['modeMeta']),
+            imageMedia: normalizeImageMedia(rawCard['imageMedia']),
+            layout: normalizeLayout(rawCard['layout']),
+          },
+          installCount: 0,
+          createdAtMs: Date.now(),
+        };
+        store.templates.unshift(created);
+        return created;
+      });
       res.status(201).json({ template: tpl });
     }
   );
@@ -3482,37 +3578,45 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const id = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const index = store.templates.findIndex((template) => template.id === id);
-      if (index === -1) {
-        res.status(404).json({ error: 'Template not found.' });
+      const result = await withStoreLock((store) => {
+        const index = store.templates.findIndex((template) => template.id === id);
+        if (index === -1) {
+          return { errorStatus: 404, error: 'Template not found.' } as const;
+        }
+        if (store.templates[index].authorId !== userId) {
+          return { errorStatus: 403, error: 'Only the template author can delete it.' } as const;
+        }
+        store.templates.splice(index, 1);
+        return { deleted: true } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      if (store.templates[index].authorId !== req.authUser.id) {
-        res.status(403).json({ error: 'Only the template author can delete it.' });
-        return;
-      }
-      store.templates.splice(index, 1);
-      await writeStoreAsync(store);
       res.json({ deleted: true });
     }
   );
 
   app.post('/api/templates/:id/install', async (req: Request, res: Response) => {
     const id = String(req.params['id'] || '');
-    const store = await readStoreAsync();
-    const idx = store.templates.findIndex((t) => t.id === id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Template not found.' });
+    const result = await withStoreLock((store) => {
+      const idx = store.templates.findIndex((t) => t.id === id);
+      if (idx === -1) {
+        return { errorStatus: 404, error: 'Template not found.' } as const;
+      }
+      store.templates[idx] = {
+        ...store.templates[idx],
+        installCount: (store.templates[idx].installCount || 0) + 1,
+      };
+      return { template: store.templates[idx] } as const;
+    });
+    if ('error' in result) {
+      res.status(result.errorStatus ?? 400).json({ error: result.error });
       return;
     }
-    store.templates[idx] = {
-      ...store.templates[idx],
-      installCount: (store.templates[idx].installCount || 0) + 1,
-    };
-    await writeStoreAsync(store);
-    res.json({ template: store.templates[idx] });
+    res.json({ template: result.template });
   });
 
   // --- Collective Feedback System API ---
@@ -3532,6 +3636,9 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
+      const userEmail = req.authUser.email || undefined;
       const body = (req.body || {}) as Record<string, unknown>;
       const title = typeof body['title'] === 'string' ? body['title'].trim().slice(0, 80) : '';
       const description =
@@ -3551,37 +3658,38 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
-      const item: StoredFeedback = {
-        id: `fb_${crypto.randomBytes(8).toString('hex')}`,
-        authorId: req.authUser.id,
-        authorUsername: req.authUser.username,
-        title,
-        category,
-        description,
-        status: 'open',
-        votes: [req.authUser.id],
-        comments: [],
-        createdAtMs: Date.now(),
-      };
-      store.feedback.unshift(item);
+      const item = await withStoreLock((store) => {
+        const created: StoredFeedback = {
+          id: `fb_${crypto.randomBytes(8).toString('hex')}`,
+          authorId: userId,
+          authorUsername: username,
+          title,
+          category,
+          description,
+          status: 'open',
+          votes: [userId],
+          comments: [],
+          createdAtMs: Date.now(),
+        };
+        store.feedback.unshift(created);
 
-      const ownerMessage: StoredOwnerMessage = {
-        id: `msg_${crypto.randomBytes(8).toString('hex')}`,
-        recipientEmail: OWNER_FEEDBACK_EMAIL,
-        feedbackId: item.id,
-        source: 'feedback',
-        category,
-        title,
-        body: description,
-        senderUserId: req.authUser.id,
-        senderUsername: req.authUser.username,
-        senderEmail: req.authUser.email || undefined,
-        status: 'unread',
-        createdAtMs: item.createdAtMs,
-      };
-      store.ownerMessages.unshift(ownerMessage);
-      await writeStoreAsync(store);
+        const ownerMessage: StoredOwnerMessage = {
+          id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+          recipientEmail: OWNER_FEEDBACK_EMAIL,
+          feedbackId: created.id,
+          source: 'feedback',
+          category,
+          title,
+          body: description,
+          senderUserId: userId,
+          senderUsername: username,
+          senderEmail: userEmail,
+          status: 'unread',
+          createdAtMs: created.createdAtMs,
+        };
+        store.ownerMessages.unshift(ownerMessage);
+        return created;
+      });
 
       res.status(201).json({ item, deliveredTo: OWNER_FEEDBACK_EMAIL });
     }
@@ -3596,6 +3704,9 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
+      const userEmail = req.authUser.email || undefined;
       const body = (req.body || {}) as Record<string, unknown>;
       const title =
         typeof body['title'] === 'string' ? body['title'].trim().slice(0, 100) : '';
@@ -3617,22 +3728,23 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
-      const ownerMessage: StoredOwnerMessage = {
-        id: `msg_${crypto.randomBytes(8).toString('hex')}`,
-        recipientEmail: OWNER_FEEDBACK_EMAIL,
-        source: 'direct',
-        category,
-        title,
-        body: messageBody,
-        senderUserId: req.authUser.id,
-        senderUsername: req.authUser.username,
-        senderEmail: req.authUser.email || undefined,
-        status: 'unread',
-        createdAtMs: Date.now(),
-      };
-      store.ownerMessages.unshift(ownerMessage);
-      await writeStoreAsync(store);
+      const ownerMessage = await withStoreLock((store) => {
+        const msg: StoredOwnerMessage = {
+          id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+          recipientEmail: OWNER_FEEDBACK_EMAIL,
+          source: 'direct',
+          category,
+          title,
+          body: messageBody,
+          senderUserId: userId,
+          senderUsername: username,
+          senderEmail: userEmail,
+          status: 'unread',
+          createdAtMs: Date.now(),
+        };
+        store.ownerMessages.unshift(msg);
+        return msg;
+      });
       res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
     }
   );
@@ -3652,21 +3764,22 @@ export function createApiApp(): Express {
       return;
     }
 
-    const store = await readStoreAsync();
-    const ownerMessage: StoredOwnerMessage = {
-      id: `msg_${crypto.randomBytes(8).toString('hex')}`,
-      recipientEmail: OWNER_FEEDBACK_EMAIL,
-      source: 'support',
-      category: 'Support',
-      title: `Support inquiry from ${email}`,
-      body: message,
-      senderUsername: email.split('@')[0] || 'guest',
-      senderEmail: email,
-      status: 'unread',
-      createdAtMs: Date.now(),
-    };
-    store.ownerMessages.unshift(ownerMessage);
-    await writeStoreAsync(store);
+    const ownerMessage = await withStoreLock((store) => {
+      const msg: StoredOwnerMessage = {
+        id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+        recipientEmail: OWNER_FEEDBACK_EMAIL,
+        source: 'support',
+        category: 'Support',
+        title: `Support inquiry from ${email}`,
+        body: message,
+        senderUsername: email.split('@')[0] || 'guest',
+        senderEmail: email,
+        status: 'unread',
+        createdAtMs: Date.now(),
+      };
+      store.ownerMessages.unshift(msg);
+      return msg;
+    });
     res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
   });
 
@@ -3678,25 +3791,30 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
       const id = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const idx = store.feedback.findIndex((f) => f.id === id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Feedback item not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.feedback.findIndex((f) => f.id === id);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Feedback item not found.' } as const;
+        }
+        const votes = new Set(store.feedback[idx].votes || []);
+        if (votes.has(userId)) {
+          votes.delete(userId);
+        } else {
+          votes.add(userId);
+        }
+        store.feedback[idx] = {
+          ...store.feedback[idx],
+          votes: Array.from(votes),
+        };
+        return { item: store.feedback[idx] } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      const votes = new Set(store.feedback[idx].votes || []);
-      if (votes.has(req.authUser.id)) {
-        votes.delete(req.authUser.id);
-      } else {
-        votes.add(req.authUser.id);
-      }
-      store.feedback[idx] = {
-        ...store.feedback[idx],
-        votes: Array.from(votes),
-      };
-      await writeStoreAsync(store);
-      res.json({ item: store.feedback[idx] });
+      res.json({ item: result.item });
     }
   );
 
@@ -3708,6 +3826,8 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
       const id = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
       const text = typeof body['text'] === 'string' ? body['text'].trim().slice(0, 280) : '';
@@ -3715,21 +3835,25 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Comment text cannot be empty.' });
         return;
       }
-      const store = await readStoreAsync();
-      const idx = store.feedback.findIndex((f) => f.id === id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Feedback item not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.feedback.findIndex((f) => f.id === id);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Feedback item not found.' } as const;
+        }
+        store.feedback[idx].comments.push({
+          id: `fbc_${crypto.randomBytes(6).toString('hex')}`,
+          authorId: userId,
+          authorUsername: username,
+          text,
+          createdAtMs: Date.now(),
+        });
+        return { item: store.feedback[idx] } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-      store.feedback[idx].comments.push({
-        id: `fbc_${crypto.randomBytes(6).toString('hex')}`,
-        authorId: req.authUser.id,
-        authorUsername: req.authUser.username,
-        text,
-        createdAtMs: Date.now(),
-      });
-      await writeStoreAsync(store);
-      res.status(201).json({ item: store.feedback[idx] });
+      res.status(201).json({ item: result.item });
     }
   );
 
@@ -3750,21 +3874,12 @@ export function createApiApp(): Express {
     '/api/owner/messages/mark-all-read',
     (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
-      const store = await readStoreAsync();
-      let changed = false;
-      store.ownerMessages = store.ownerMessages.map((m) => {
-        if (m.status === 'unread') {
-          changed = true;
-          return { ...m, status: 'read' as const };
-        }
-        return m;
+      const messages = await withStoreLock((store) => {
+        store.ownerMessages = store.ownerMessages.map((m) =>
+          m.status === 'unread' ? { ...m, status: 'read' as const } : m
+        );
+        return [...store.ownerMessages].sort((a, b) => b.createdAtMs - a.createdAtMs);
       });
-      if (changed) {
-        await writeStoreAsync(store);
-      }
-      const messages = [...store.ownerMessages].sort(
-        (a, b) => b.createdAtMs - a.createdAtMs
-      );
       res.json({ messages });
     }
   );
@@ -3775,36 +3890,39 @@ export function createApiApp(): Express {
     async (req: AuthedRequest, res: Response) => {
       const id = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
-      const store = await readStoreAsync();
-      const idx = store.ownerMessages.findIndex((m) => m.id === id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Message not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.ownerMessages.findIndex((m) => m.id === id);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Message not found.' } as const;
+        }
+
+        const nextStatus =
+          body['status'] === 'unread' || body['status'] === 'read' || body['status'] === 'replied'
+            ? body['status']
+            : store.ownerMessages[idx].status;
+        store.ownerMessages[idx] = {
+          ...store.ownerMessages[idx],
+          status: nextStatus,
+        };
+
+        const linkedFeedbackId = store.ownerMessages[idx].feedbackId;
+        const fbStatus = body['feedbackStatus'];
+        if (
+          linkedFeedbackId &&
+          (fbStatus === 'open' || fbStatus === 'planned' || fbStatus === 'shipped')
+        ) {
+          const fbIdx = store.feedback.findIndex((f) => f.id === linkedFeedbackId);
+          if (fbIdx !== -1) {
+            store.feedback[fbIdx] = { ...store.feedback[fbIdx], status: fbStatus };
+          }
+        }
+        return { message: store.ownerMessages[idx] } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-
-      const nextStatus =
-        body['status'] === 'unread' || body['status'] === 'read' || body['status'] === 'replied'
-          ? body['status']
-          : store.ownerMessages[idx].status;
-      store.ownerMessages[idx] = {
-        ...store.ownerMessages[idx],
-        status: nextStatus,
-      };
-
-      const linkedFeedbackId = store.ownerMessages[idx].feedbackId;
-      const fbStatus = body['feedbackStatus'];
-      if (
-        linkedFeedbackId &&
-        (fbStatus === 'open' || fbStatus === 'planned' || fbStatus === 'shipped')
-      ) {
-        const fbIdx = store.feedback.findIndex((f) => f.id === linkedFeedbackId);
-        if (fbIdx !== -1) {
-          store.feedback[fbIdx] = { ...store.feedback[fbIdx], status: fbStatus };
-        }
-      }
-
-      await writeStoreAsync(store);
-      res.json({ message: store.ownerMessages[idx] });
+      res.json({ message: result.message });
     }
   );
 
@@ -3816,6 +3934,8 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
+      const userId = req.authUser.id;
+      const username = req.authUser.username;
       const id = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
       const reply =
@@ -3825,38 +3945,42 @@ export function createApiApp(): Express {
         return;
       }
 
-      const store = await readStoreAsync();
-      const idx = store.ownerMessages.findIndex((m) => m.id === id);
-      if (idx === -1) {
-        res.status(404).json({ error: 'Message not found.' });
+      const result = await withStoreLock((store) => {
+        const idx = store.ownerMessages.findIndex((m) => m.id === id);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Message not found.' } as const;
+        }
+
+        store.ownerMessages[idx] = {
+          ...store.ownerMessages[idx],
+          status: 'replied',
+          ownerReply: reply,
+          repliedAtMs: Date.now(),
+        };
+
+        const linkedFeedbackId = store.ownerMessages[idx].feedbackId;
+        let updatedFeedback: StoredFeedback | undefined;
+        if (linkedFeedbackId) {
+          const fbIdx = store.feedback.findIndex((f) => f.id === linkedFeedbackId);
+          if (fbIdx !== -1) {
+            store.feedback[fbIdx].comments.push({
+              id: `fbc_${crypto.randomBytes(6).toString('hex')}`,
+              authorId: userId,
+              authorUsername: username,
+              text: reply,
+              createdAtMs: Date.now(),
+            });
+            updatedFeedback = store.feedback[fbIdx];
+          }
+        }
+        return { message: store.ownerMessages[idx], feedbackItem: updatedFeedback } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
         return;
       }
-
-      store.ownerMessages[idx] = {
-        ...store.ownerMessages[idx],
-        status: 'replied',
-        ownerReply: reply,
-        repliedAtMs: Date.now(),
-      };
-
-      const linkedFeedbackId = store.ownerMessages[idx].feedbackId;
-      let updatedFeedback: StoredFeedback | undefined;
-      if (linkedFeedbackId) {
-        const fbIdx = store.feedback.findIndex((f) => f.id === linkedFeedbackId);
-        if (fbIdx !== -1) {
-          store.feedback[fbIdx].comments.push({
-            id: `fbc_${crypto.randomBytes(6).toString('hex')}`,
-            authorId: req.authUser.id,
-            authorUsername: req.authUser.username,
-            text: reply,
-            createdAtMs: Date.now(),
-          });
-          updatedFeedback = store.feedback[fbIdx];
-        }
-      }
-
-      await writeStoreAsync(store);
-      res.json({ message: store.ownerMessages[idx], feedbackItem: updatedFeedback });
+      res.json({ message: result.message, feedbackItem: result.feedbackItem });
     }
   );
 
@@ -3865,14 +3989,16 @@ export function createApiApp(): Express {
     (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const id = String(req.params['id'] || '');
-      const store = await readStoreAsync();
-      const exists = store.ownerMessages.some((m) => m.id === id);
-      if (!exists) {
+      const deleted = await withStoreLock((store) => {
+        const exists = store.ownerMessages.some((m) => m.id === id);
+        if (!exists) return false;
+        store.ownerMessages = store.ownerMessages.filter((m) => m.id !== id);
+        return true;
+      });
+      if (!deleted) {
         res.status(404).json({ error: 'Message not found.' });
         return;
       }
-      store.ownerMessages = store.ownerMessages.filter((m) => m.id !== id);
-      await writeStoreAsync(store);
       res.json({ deleted: true });
     }
   );
@@ -3928,23 +4054,30 @@ export function createApiApp(): Express {
         releasedAtMs: now,
       };
 
-      const store = await readStoreAsync();
-      store.customChangelogs = [
-        release,
-        ...(store.customChangelogs || []).filter(
-          (c) => c.version.toLowerCase() !== version.toLowerCase()
-        ),
-      ];
-      // Replace card with updated content if republishing same version
       const cardId = buildChangelogCardId(version);
-      store.cards = store.cards.filter((c) => c.id !== cardId);
-      syncChangelogCardsIntoStore(store);
-      await writeStoreAsync(store);
+      const publishedCard = await withStoreLock((store) => {
+        store.customChangelogs = [
+          release,
+          ...(store.customChangelogs || []).filter(
+            (c) => c.version.toLowerCase() !== version.toLowerCase()
+          ),
+        ];
+        // Replace card with updated content if republishing same version
+        store.cards = store.cards.filter((c) => c.id !== cardId);
+        syncChangelogCardsIntoStore(store);
+        return store.cards.find((c) => c.id === cardId);
+      });
 
-      const publishedCard = store.cards.find((c) => c.id === cardId);
       res.status(201).json({ release, card: publishedCard });
     }
   );
+
+  registerCreditRoutes(app, {
+    readStoreAsync,
+    withStoreLock,
+    requireAuth,
+    requireOwnerAuth,
+  });
 
   return app;
 }

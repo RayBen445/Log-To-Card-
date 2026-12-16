@@ -1,0 +1,345 @@
+export type StoredCardTheme =
+  | 'midnight-dark'
+  | 'warm-paper'
+  | 'glass-gradient'
+  | 'bold-monochrome'
+  | 'ocean-dusk'
+  | 'citrus-pop'
+  | 'blueprint'
+  | 'rose-clay'
+  | 'festive-snowfall'
+  | 'festive-pine'
+  | 'festive-crimson'
+  | 'festive-champagne'
+  | 'pro-obsidian-brass'
+  | 'pro-nordic-frost'
+  | 'pro-emerald-atelier'
+  | 'pro-copper-slate';
+
+export type StoredCardFont =
+  | 'sans'
+  | 'serif'
+  | 'mono'
+  | 'book'
+  | 'condensed'
+  | 'fraunces'
+  | 'cormorant'
+  | 'bricolage'
+  | 'ibm-mono';
+
+export type StoredCardAspectRatio = '1:1' | '16:9' | '4:5' | '9:16' | 'custom';
+export type StoredCardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
+
+export interface StoredBrandKit {
+  brandName: string;
+  watermarkText: string;
+  accentColor: string;
+  defaultTheme: StoredCardTheme;
+  defaultFont: StoredCardFont;
+  logoUrl?: string;
+}
+
+export interface StoredUser {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  bio?: string;
+  provider: 'local' | 'kontyra' | 'google';
+  kontyraSub?: string;
+  plan: 'starter' | 'pro';
+  customWatermark: string;
+  brandKit?: StoredBrandKit;
+  salt: string;
+  passwordHash: string;
+  createdAt: number;
+  creditsBalance?: number;
+  totalCreditsReceived?: number;
+  totalCreditsSpent?: number;
+  creditsInitializedAt?: number;
+}
+
+export interface StoredCardModeMeta {
+  occasion?: string;
+  recipient?: string;
+  sender?: string;
+  badge?: string;
+  ctaText?: string;
+}
+
+export interface StoredCardMedia {
+  backgroundImageUrl?: string;
+  logoImageUrl?: string;
+  overlayOpacity?: number;
+}
+
+export interface StoredCardLayout {
+  textAlign: 'left' | 'center' | 'right';
+  verticalAlign: 'top' | 'center' | 'bottom';
+  paddingScale: 'compact' | 'balanced' | 'airy';
+  fontScale: number;
+  accentStyle: 'bar' | 'quotes' | 'frame' | 'none';
+  backdropStrength: number;
+  patternOverlay: 'auto' | 'snow' | 'sparkles' | 'grid' | 'none';
+}
+
+export interface StoredCardVersion {
+  versionId: string;
+  savedAtMs: number;
+  quote: string;
+  author: string;
+  theme: StoredCardTheme;
+  font: StoredCardFont;
+  customFontFamily?: string;
+  aspectRatio: StoredCardAspectRatio;
+  customDimensions?: { width: number; height: number };
+  mode?: StoredCardMode;
+  modeMeta?: StoredCardModeMeta;
+  imageMedia?: StoredCardMedia;
+  layout?: StoredCardLayout;
+}
+
+export interface StoredCard {
+  id: string;
+  ownerId: string;
+  ownerUsername?: string;
+  teamId?: string;
+  folderId?: string;
+  quote: string;
+  author: string;
+  theme: StoredCardTheme;
+  font: StoredCardFont;
+  customFontFamily?: string;
+  aspectRatio: StoredCardAspectRatio;
+  customDimensions?: { width: number; height: number };
+  mode?: StoredCardMode;
+  modeMeta?: StoredCardModeMeta;
+  imageMedia?: StoredCardMedia;
+  showWatermark: boolean;
+  archived: boolean;
+  visibility: 'private' | 'public';
+  imageKey: string;
+  imageUrl: string;
+  layout?: StoredCardLayout;
+  versions?: StoredCardVersion[];
+  likedBy?: string[];
+  bookmarkedBy?: string[];
+  remixCount?: number;
+  remixedFrom?: string;
+  exportCount: number;
+  viewCount: number;
+  lastExportedAtMs: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface StoredFolder {
+  id: string;
+  ownerId: string;
+  teamId?: string;
+  name: string;
+  createdAtMs: number;
+}
+
+export interface StoredTeamMember {
+  userId: string;
+  username: string;
+  fullName: string;
+  role: 'owner' | 'editor' | 'viewer';
+}
+
+export interface StoredTeam {
+  id: string;
+  name: string;
+  ownerId: string;
+  members: StoredTeamMember[];
+  brandKit: StoredBrandKit;
+  createdAtMs: number;
+}
+
+export interface StoredMarketplaceTemplate {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  name: string;
+  category: string;
+  description: string;
+  cardState: {
+    quote: string;
+    author: string;
+    theme: StoredCardTheme;
+    font: StoredCardFont;
+    aspectRatio: StoredCardAspectRatio;
+    customDimensions?: { width: number; height: number };
+    mode?: StoredCardMode;
+    modeMeta?: StoredCardModeMeta;
+    imageMedia?: StoredCardMedia;
+    layout?: StoredCardLayout;
+  };
+  installCount: number;
+  createdAtMs: number;
+}
+
+export interface StoredFeedbackComment {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface StoredFeedback {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  title: string;
+  category: 'Feature' | 'Theme' | 'Improvement' | 'Bug';
+  description: string;
+  status: 'open' | 'planned' | 'shipped';
+  votes: string[];
+  comments: StoredFeedbackComment[];
+  createdAtMs: number;
+}
+
+export interface StoredOwnerMessage {
+  id: string;
+  recipientEmail: string;
+  feedbackId?: string;
+  source: 'feedback' | 'support' | 'direct';
+  category: string;
+  title: string;
+  body: string;
+  senderUserId?: string;
+  senderUsername: string;
+  senderEmail?: string;
+  status: 'unread' | 'read' | 'replied';
+  ownerReply?: string;
+  createdAtMs: number;
+  repliedAtMs?: number;
+}
+
+export interface StoredChangelogRelease {
+  version: string;
+  dateLabel: string;
+  title: string;
+  summary?: string;
+  bullets?: string[];
+  cardQuote: string;
+  cardTheme: StoredCardTheme;
+  cardFont: StoredCardFont;
+  cardBadge: string;
+  releasedAtMs: number;
+}
+
+export type CreditTransactionType =
+  | 'initial_grant'
+  | 'card_create'
+  | 'card_renew'
+  | 'transfer_out'
+  | 'transfer_in'
+  | 'manual_remove'
+  | 'redeem_code'
+  | 'admin_adjustment';
+
+export type CreditTransactionStatus = 'completed' | 'failed' | 'reversed';
+
+export interface StoredCreditTransaction {
+  id: string;
+  userId: string;
+  type: CreditTransactionType;
+  amount: number;
+  previousBalance: number;
+  newBalance: number;
+  description: string;
+  referenceId: string;
+  idempotencyKey?: string;
+  createdAtMs: number;
+  status: CreditTransactionStatus;
+  metadata?: Record<string, string | number | boolean>;
+}
+
+export interface StoredRedeemCode {
+  id: string;
+  code: string;
+  creditReward: number;
+  maxUses: number;
+  maxUsesPerUser: number;
+  usedCount: number;
+  active: boolean;
+  expiresAtMs?: number | null;
+  createdAtMs: number;
+  createdByUserId: string;
+  note?: string;
+}
+
+export interface StoredRedemptionAttempt {
+  id: string;
+  codeId?: string;
+  codeEntered: string;
+  userId: string;
+  username: string;
+  success: boolean;
+  creditsAwarded: number;
+  reason: string;
+  idempotencyKey?: string;
+  createdAtMs: number;
+}
+
+export type NotificationType =
+  | 'credit_transfer_in'
+  | 'credit_transfer_out'
+  | 'credit_redeemed'
+  | 'credit_admin_adjustment'
+  | 'retention_warning'
+  | 'system';
+
+export interface StoredUserNotification {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  read: boolean;
+  referenceId?: string;
+  createdAtMs: number;
+}
+
+export interface StoredLibraryBackground {
+  id: string;
+  title: string;
+  altText: string;
+  assetUrl: string;
+  assetKey: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredPlatformConfig {
+  freeInitialCredits: number;
+  cardCreateCost: number;
+  cardRenewCost: number;
+  freeRetentionDays: number;
+  proRetentionDays: number | null;
+  proStorageLimit: number;
+  proCreditAllocation: number | null;
+  creditPurchasesEnabled: boolean;
+  creditPurchaseProvider: 'unconfigured';
+  updatedAtMs: number;
+}
+
+export interface StoreData {
+  users: StoredUser[];
+  cards: StoredCard[];
+  folders: StoredFolder[];
+  teams: StoredTeam[];
+  templates: StoredMarketplaceTemplate[];
+  feedback: StoredFeedback[];
+  ownerMessages: StoredOwnerMessage[];
+  customChangelogs: StoredChangelogRelease[];
+  creditLedger: StoredCreditTransaction[];
+  redeemCodes: StoredRedeemCode[];
+  redemptionAttempts: StoredRedemptionAttempt[];
+  notifications: StoredUserNotification[];
+  platformConfig: StoredPlatformConfig;
+}

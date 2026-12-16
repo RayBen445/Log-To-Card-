@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  Gift,
   Inbox,
   Loader2,
   Lock,
@@ -10,10 +11,12 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   Sparkles,
   Trash2,
   User,
 } from 'lucide-react';
+import { OwnerCreditsAdmin } from '../components/OwnerCreditsAdmin';
 import {
   apiDeleteOwnerMessage,
   apiGetFeedback,
@@ -56,6 +59,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
   onNavigateStudio,
   onNavigateSignIn,
 }) => {
+  const [adminTab, setAdminTab] = useState<'inbox' | 'codes' | 'config'>('inbox');
   const [messages, setMessages] = useState<OwnerMessage[]>([]);
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
   const [recipientEmail, setRecipientEmail] = useState('oladoyeheritage445@gmail.com');
@@ -408,6 +412,38 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
         </div>
       </div>
 
+      {/* Sub-navigation Tabs */}
+      <div className="mb-6 flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215]">
+        {(
+          [
+            { id: 'inbox', label: 'Founder Inbox', Icon: Inbox },
+            { id: 'codes', label: 'Redeem Codes & Credits', Icon: Gift },
+            { id: 'config', label: 'Platform Config', Icon: Settings },
+          ] as const
+        ).map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setAdminTab(id)}
+            className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              adminTab === id
+                ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                : 'text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {adminTab !== 'inbox' ? (
+        <OwnerCreditsAdmin
+          getToken={getToken}
+          mode={adminTab === 'codes' ? 'codes' : 'config'}
+        />
+      ) : (
+        <>
       {changelogNotice && (
         <div className="mb-5 flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-white">
           <Check className="h-4 w-4 shrink-0" />
@@ -780,6 +816,8 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
           View Public Feedback Board
         </button>
       </div>
+        </>
+      )}
     </section>
   );
 };

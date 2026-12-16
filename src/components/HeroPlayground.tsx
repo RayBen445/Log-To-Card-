@@ -60,6 +60,7 @@ import {
   uploadCustomFontFile,
 } from '../utils/customFonts';
 import { exportCardToPng } from '../utils/exportCardPng';
+import { createIdempotencyKey } from '../services/creditsApi';
 import { CardPreview } from './CardPreview';
 import { PlanTier } from './PricingSection';
 
@@ -82,7 +83,9 @@ interface HeroPlaygroundProps {
   onNavigateSignIn: () => void;
   onNavigateAccount: () => void;
   onNavigateMarketplace?: () => void;
-  onSaveCard: (options?: { saveAsNew?: boolean }) => Promise<void>;
+  onSaveCard: (options?: { saveAsNew?: boolean; idempotencyKey?: string }) => Promise<void>;
+  creditBalance?: number | null;
+  createCardCost?: number;
 }
 
 const SAMPLE_THOUGHTS = [
@@ -138,6 +141,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   onNavigateAccount,
   onNavigateMarketplace,
   onSaveCard,
+  creditBalance = null,
+  createCardCost = 2,
 }) => {
   const isPro = plan === 'pro';
   const layout = resolveCardLayout(card.layout);
@@ -248,10 +253,23 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       onNavigateSignIn();
       return;
     }
+    if (isSaving) return;
+    const isCreatingNew = !editingCardId || saveAsNew;
+    if (
+      isCreatingNew &&
+      typeof creditBalance === 'number' &&
+      creditBalance < createCardCost
+    ) {
+      setActionError(
+        `Insufficient credits (${creditBalance} available, ${createCardCost} needed to create a new card). Open Account to redeem a code or receive credits. Editing existing cards and exporting PNGs remain free.`
+      );
+      return;
+    }
     setIsSaving(true);
     setActionError(null);
+    const idempotencyKey = isCreatingNew ? createIdempotencyKey('card') : undefined;
     try {
-      await onSaveCard({ saveAsNew });
+      await onSaveCard({ saveAsNew, idempotencyKey });
       setMobileWorkspaceMode('edit');
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2200);
@@ -963,7 +981,17 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {typeof creditBalance === 'number' && (
+                      <button
+                        type="button"
+                        onClick={onNavigateAccount}
+                        title="View Credit Balance, Transfers & Redeem Codes"
+                        className="inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        Credits: {creditBalance}
+                      </button>
+                    )}
                     {editingCardId && (
                       <button
                         type="button"
@@ -971,7 +999,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                         disabled={isSaving}
                         className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
                       >
-                        Save as New
+                        Save as New ({createCardCost} cr)
                       </button>
                     )}
                     <button
@@ -991,8 +1019,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           {isSaving
                             ? 'Saving PNG...'
                             : editingCardId
-                              ? 'Update Card'
-                              : 'Save to Account'}
+                              ? 'Update Card (Free)'
+                              : `Save to Account (${createCardCost} cr)`}
                         </>
                       )}
                     </button>

@@ -20,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
+import { CreditsSection } from '../components/CreditsSection';
 import { PasswordChecklist } from '../components/PasswordChecklist';
 import { PlanTier } from '../components/PricingSection';
 import {
@@ -44,6 +45,7 @@ import {
   checkUsernameFormat,
   evaluatePasswordChecks,
 } from '../utils/authValidation';
+import { CreditSummary } from '../types/credits';
 
 interface AccountPageProps {
   isSignedIn: boolean;
@@ -81,6 +83,10 @@ interface AccountPageProps {
     confirmPassword: string;
   }) => Promise<void>;
   onSignOut: () => Promise<void>;
+  creditSummary: CreditSummary | null;
+  loadingCredits?: boolean;
+  onRefreshCredits: () => Promise<void>;
+  onCreditSummaryChange: (summary: CreditSummary) => void;
 }
 
 const ACCENT_SWATCHES = [
@@ -143,6 +149,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onSaveProfileAndWorkspace,
   onChangePassword,
   onSignOut,
+  creditSummary,
+  loadingCredits = false,
+  onRefreshCredits,
+  onCreditSummaryChange,
 }) => {
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1082,6 +1092,18 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           )}
         </div>
       )}
+
+      {/* Credit Balance, Transfers & Redemption */}
+      <div className="mt-6 sm:mt-8">
+        <CreditsSection
+          token={serverToken}
+          summary={creditSummary}
+          loading={loadingCredits}
+          variant="account"
+          onRefresh={onRefreshCredits}
+          onSummaryUpdate={onCreditSummaryChange}
+        />
+      </div>
 
       {/* Password & Security Verification */}
       {isServerUser && (

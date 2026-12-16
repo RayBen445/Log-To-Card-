@@ -36,6 +36,7 @@ import {
   TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
+import { CreditSummary, CreditTransaction } from '../types/credits';
 
 export interface LibraryBackground {
   id: string;
@@ -113,6 +114,9 @@ export interface ServerUser {
   customWatermark: string;
   brandKit?: BrandKitConfig;
   storageLimit?: number;
+  creditsBalance?: number;
+  totalCreditsReceived?: number;
+  totalCreditsSpent?: number;
   isOwner?: boolean;
   createdAt?: number;
 }
@@ -613,11 +617,16 @@ export async function apiGetCards(
   return data.cards;
 }
 
-export async function apiSaveCard(
+export async function apiSaveCardWithCredits(
   token: string,
   card: CardState,
-  media?: { imageKey?: string; imageUrl?: string }
-): Promise<SavedCardRecord> {
+  media?: { imageKey?: string; imageUrl?: string; idempotencyKey?: string }
+): Promise<{
+  card: SavedCardRecord;
+  creditSummary?: CreditSummary;
+  transaction?: CreditTransaction;
+  deduplicated?: boolean;
+}> {
   const clean = sanitizeCardState(card);
   const res = await fetch('/api/cards', {
     method: 'POST',
@@ -630,9 +639,23 @@ export async function apiSaveCard(
       archived: false,
       imageKey: media?.imageKey || '',
       imageUrl: media?.imageUrl || '',
+      idempotencyKey: media?.idempotencyKey,
     }),
   });
-  const data = await parseApiResponse<{ card: SavedCardRecord }>(res);
+  return parseApiResponse<{
+    card: SavedCardRecord;
+    creditSummary?: CreditSummary;
+    transaction?: CreditTransaction;
+    deduplicated?: boolean;
+  }>(res);
+}
+
+export async function apiSaveCard(
+  token: string,
+  card: CardState,
+  media?: { imageKey?: string; imageUrl?: string; idempotencyKey?: string }
+): Promise<SavedCardRecord> {
+  const data = await apiSaveCardWithCredits(token, card, media);
   return data.card;
 }
 
@@ -681,15 +704,38 @@ export async function apiPatchCard(
   return data.card;
 }
 
-export async function apiDuplicateCard(
+export async function apiDuplicateCardWithCredits(
   token: string,
-  cardId: string
-): Promise<SavedCardRecord> {
+  cardId: string,
+  idempotencyKey?: string
+): Promise<{
+  card: SavedCardRecord;
+  creditSummary?: CreditSummary;
+  transaction?: CreditTransaction;
+  deduplicated?: boolean;
+}> {
   const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/duplicate`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(idempotencyKey ? { idempotencyKey } : {}),
   });
-  const data = await parseApiResponse<{ card: SavedCardRecord }>(res);
+  return parseApiResponse<{
+    card: SavedCardRecord;
+    creditSummary?: CreditSummary;
+    transaction?: CreditTransaction;
+    deduplicated?: boolean;
+  }>(res);
+}
+
+export async function apiDuplicateCard(
+  token: string,
+  cardId: string,
+  idempotencyKey?: string
+): Promise<SavedCardRecord> {
+  const data = await apiDuplicateCardWithCredits(token, cardId, idempotencyKey);
   return data.card;
 }
 

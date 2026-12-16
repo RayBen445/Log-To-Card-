@@ -1,0 +1,261 @@
+import {
+  CreditSummary,
+  CreditTransaction,
+  PlatformConfig,
+  RedeemCodeRecord,
+  RedemptionAttempt,
+  UserNotification,
+} from '../types/credits';
+
+async function parseCreditResponse<T>(res: Response): Promise<T> {
+  const json = (await res.json()) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(json.error || 'Credit request failed.');
+  }
+  return json;
+}
+
+export function createIdempotencyKey(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export async function apiGetCreditSummary(token: string): Promise<CreditSummary> {
+  const res = await fetch('/api/credits/summary', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseCreditResponse<CreditSummary>(res);
+}
+
+export async function apiLookupCreditRecipient(
+  token: string,
+  username: string
+): Promise<{ recipient: { username: string; fullName: string } }> {
+  const res = await fetch(
+    `/api/credits/recipient-lookup?username=${encodeURIComponent(username)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  return parseCreditResponse<{ recipient: { username: string; fullName: string } }>(res);
+}
+
+export async function apiTransferCredits(
+  token: string,
+  payload: {
+    recipientUsername: string;
+    amount: number;
+    note?: string;
+    confirmed: true;
+    idempotencyKey: string;
+  }
+): Promise<{
+  transferId: string;
+  recipient: { username: string; fullName: string };
+  transaction: CreditTransaction;
+  deduplicated: boolean;
+  summary: CreditSummary;
+}> {
+  const res = await fetch('/api/credits/transfer', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiRemoveCredits(
+  token: string,
+  payload: {
+    amount: number;
+    reason?: string;
+    confirmed: true;
+    idempotencyKey: string;
+  }
+): Promise<{
+  transaction: CreditTransaction;
+  deduplicated: boolean;
+  summary: CreditSummary;
+}> {
+  const res = await fetch('/api/credits/remove', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiRedeemCode(
+  token: string,
+  payload: { code: string; idempotencyKey: string }
+): Promise<{
+  creditsAwarded: number;
+  attempt: RedemptionAttempt;
+  transaction: CreditTransaction;
+  deduplicated: boolean;
+  summary: CreditSummary;
+}> {
+  const res = await fetch('/api/credits/redeem', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const json = (await res.json()) as {
+    error?: string;
+    summary?: CreditSummary;
+    creditsAwarded?: number;
+    attempt?: RedemptionAttempt;
+    transaction?: CreditTransaction;
+    deduplicated?: boolean;
+  };
+  if (!res.ok) {
+    const err = new Error(json.error || 'Could not redeem code.') as Error & {
+      summary?: CreditSummary;
+    };
+    err.summary = json.summary;
+    throw err;
+  }
+  return json as {
+    creditsAwarded: number;
+    attempt: RedemptionAttempt;
+    transaction: CreditTransaction;
+    deduplicated: boolean;
+    summary: CreditSummary;
+  };
+}
+
+export async function apiGetNotifications(
+  token: string
+): Promise<{ notifications: UserNotification[]; unreadCount: number }> {
+  const res = await fetch('/api/notifications', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiMarkNotificationsRead(
+  token: string,
+  notificationId?: string
+): Promise<{ notifications: UserNotification[]; unreadCount: number }> {
+  const res = await fetch('/api/notifications/mark-read', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(notificationId ? { notificationId } : {}),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerGetRedeemCodes(
+  token: string
+): Promise<{ codes: RedeemCodeRecord[]; attempts: RedemptionAttempt[] }> {
+  const res = await fetch('/api/owner/redeem-codes', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerCreateRedeemCodes(
+  token: string,
+  payload: {
+    code?: string;
+    count?: number;
+    prefix?: string;
+    creditReward: number;
+    maxUses: number;
+    maxUsesPerUser: number;
+    expiresAtMs?: number | null;
+    note?: string;
+  }
+): Promise<{ codes: RedeemCodeRecord[] }> {
+  const res = await fetch('/api/owner/redeem-codes', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerToggleRedeemCode(
+  token: string,
+  id: string,
+  active: boolean
+): Promise<{ code: RedeemCodeRecord }> {
+  const res = await fetch(`/api/owner/redeem-codes/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ active }),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerAdjustCredits(
+  token: string,
+  payload: {
+    username: string;
+    delta: number;
+    reason: string;
+    referenceId?: string;
+  }
+): Promise<{ transaction: CreditTransaction; balance: number }> {
+  const res = await fetch('/api/owner/credits/adjust', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerGetPlatformConfig(
+  token: string
+): Promise<{ config: PlatformConfig }> {
+  const res = await fetch('/api/owner/platform-config', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerUpdatePlatformConfig(
+  token: string,
+  patch: Partial<
+    Pick<
+      PlatformConfig,
+      | 'proRetentionDays'
+      | 'proStorageLimit'
+      | 'proCreditAllocation'
+      | 'creditPurchasesEnabled'
+    >
+  >
+): Promise<{ config: PlatformConfig }> {
+  const res = await fetch('/api/owner/platform-config', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
+  });
+  return parseCreditResponse(res);
+}

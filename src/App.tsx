@@ -40,7 +40,7 @@ import {
   apiDeleteCard,
   apiDeleteFolder,
   apiDeleteMedia,
-  apiDuplicateCard,
+  apiDuplicateCardWithCredits,
   apiGetCards,
   apiGetFolders,
   apiGetKontyraStatus,
@@ -51,7 +51,7 @@ import {
   apiKontyraLogout,
   apiPatchCard,
   apiRestoreCardVersion,
-  apiSaveCard,
+  apiSaveCardWithCredits,
   apiSignIn,
   apiSignUp,
   apiSyncOAuthProfile,
@@ -73,6 +73,11 @@ import {
   updateFirebasePrivateProfile,
   updateWorkspacePreferences,
 } from './services/cardRepository';
+import {
+  apiGetCreditSummary,
+  createIdempotencyKey,
+} from './services/creditsApi';
+import { CreditSummary } from './types/credits';
 import {
   BrandKitConfig,
   CARD_THEMES,
@@ -160,6 +165,8 @@ function MainApp() {
     bucketName: 'kontyra-media',
     folderPrefix: 'logtocard',
   });
+  const [creditSummary, setCreditSummary] = useState<CreditSummary | null>(null);
+  const [loadingCredits, setLoadingCredits] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -325,6 +332,40 @@ function MainApp() {
   useEffect(() => {
     void refreshTeams();
   }, [refreshTeams]);
+
+  const applyCreditSummary = useCallback((nextSummary: CreditSummary) => {
+    setCreditSummary(nextSummary);
+    setServerUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            creditsBalance: nextSummary.balance,
+            totalCreditsReceived: nextSummary.totalReceived,
+            totalCreditsSpent: nextSummary.totalSpent,
+          }
+        : prev
+    );
+  }, []);
+
+  const refreshCreditSummary = useCallback(async () => {
+    if (!serverToken || !serverUser) {
+      setCreditSummary(null);
+      return;
+    }
+    setLoadingCredits(true);
+    try {
+      const next = await apiGetCreditSummary(serverToken);
+      applyCreditSummary(next);
+    } catch (err) {
+      console.error('Failed to load credit summary:', err);
+    } finally {
+      setLoadingCredits(false);
+    }
+  }, [serverToken, serverUser?.id, applyCreditSummary]);
+
+  useEffect(() => {
+    void refreshCreditSummary();
+  }, [refreshCreditSummary]);
 
   // Load saved cards & folders from server or Firestore
   const fbUid = fbUser?.emailVerified ? fbUser.uid : null;
@@ -682,6 +723,7 @@ function MainApp() {
     setSavedCards([]);
     setFolders([]);
     setTeams([]);
+    setCreditSummary(null);
     setActiveTeamId(null);
     setEditingCardId(null);
     setCard(INITIAL_CARD_STATE);
@@ -691,7 +733,10 @@ function MainApp() {
     navigate('home');
   };
 
-  const handleSaveCardAndPng = async (options?: { saveAsNew?: boolean }) => {
+  const handleSaveCardAndPng = async (options?: {
+    saveAsNew?: boolean;
+    idempotencyKey?: string;
+  }) => {
     const mediaToken = await getMediaToken();
     if (!mediaToken) {
       navigate('signin');
@@ -726,12 +771,21 @@ function MainApp() {
         return;
       }
 
-      const created = await apiSaveCard(serverToken, cardToSave, {
+      const saved = await apiSaveCardWithCredits(serverToken, cardToSave, {
         imageKey: uploaded.imageKey,
         imageUrl: uploaded.imageUrl,
+        idempotencyKey: options?.idempotencyKey,
       });
-      setSavedCards((prev) => [created, ...prev]);
-      setEditingCardId(created.id);
+      setSavedCards((prev) => {
+        if (prev.some((c) => c.id === saved.card.id)) return prev;
+        return [saved.card, ...prev];
+      });
+      setEditingCardId(saved.card.id);
+      if (saved.creditSummary) {
+        applyCreditSummary(saved.creditSummary);
+      } else {
+        void refreshCreditSummary();
+      }
       return;
     }
 
@@ -853,8 +907,20 @@ function MainApp() {
 
   const handleDuplicateCard = async (cardId: string) => {
     if (!serverToken || !serverUser) return;
-    const duplicated = await apiDuplicateCard(serverToken, cardId);
-    setSavedCards((prev) => [duplicated, ...prev]);
+    const duplicated = await apiDuplicateCardWithCredits(
+      serverToken,
+      cardId,
+      createIdempotencyKey('dup')
+    );
+    setSavedCards((prev) => {
+      if (prev.some((c) => c.id === duplicated.card.id)) return prev;
+      return [duplicated.card, ...prev];
+    });
+    if (duplicated.creditSummary) {
+      applyCreditSummary(duplicated.creditSummary);
+    } else {
+      void refreshCreditSummary();
+    }
   };
 
   const handleRestoreVersion = async (cardId: string, versionId: string) => {
@@ -1059,6 +1125,10 @@ function MainApp() {
                 onNavigateAccount={() => navigate('account')}
                 onNavigateMarketplace={() => navigate('marketplace')}
                 onSaveCard={handleSaveCardAndPng}
+                creditBalance={
+                  creditSummary?.balance ?? serverUser?.creditsBalance ?? null
+                }
+                createCardCost={creditSummary?.costs.createCard ?? 2}
               />
             ))}
 
@@ -1182,6 +1252,11 @@ function MainApp() {
               onUploadCardImage={handleUploadCardImage}
               onDeleteCard={handleDeleteSavedCard}
               onTrackExport={handleTrackExport}
+              serverToken={serverToken}
+              creditSummary={creditSummary}
+              loadingCredits={loadingCredits}
+              onRefreshCredits={refreshCreditSummary}
+              onCreditSummaryChange={applyCreditSummary}
             />
           )}
 
@@ -1213,6 +1288,10 @@ function MainApp() {
               onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
               onChangePassword={handleChangePassword}
               onSignOut={handleSignOut}
+              creditSummary={creditSummary}
+              loadingCredits={loadingCredits}
+              onRefreshCredits={refreshCreditSummary}
+              onCreditSummaryChange={applyCreditSummary}
             />
           )}
 

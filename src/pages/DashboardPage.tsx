@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
+import { CreditsSection } from '../components/CreditsSection';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
 import {
   BrandKitConfig,
@@ -37,6 +38,7 @@ import {
   FolderRecord,
   TeamWorkspace,
 } from '../types/card';
+import { CreditSummary } from '../types/credits';
 import { exportCardToPng, renderCardToDataUrl } from '../utils/exportCardPng';
 import { buildZipBlob, dataUrlToUint8Array } from '../utils/zipExport';
 
@@ -70,6 +72,11 @@ interface DashboardPageProps {
   onUploadCardImage: (card: SavedCardRecord) => Promise<void>;
   onDeleteCard: (card: SavedCardRecord) => Promise<void>;
   onTrackExport: (cardId: string) => void;
+  serverToken: string | null;
+  creditSummary: CreditSummary | null;
+  loadingCredits?: boolean;
+  onRefreshCredits: () => Promise<void>;
+  onCreditSummaryChange: (summary: CreditSummary) => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -102,6 +109,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onUploadCardImage,
   onDeleteCard,
   onTrackExport,
+  serverToken,
+  creditSummary,
+  loadingCredits = false,
+  onRefreshCredits,
+  onCreditSummaryChange,
 }) => {
   const [filterTab, setFilterTab] = useState<'active' | 'archived' | 'all'>('active');
   const [activeFolderId, setActiveFolderId] = useState<'all' | 'unfiled' | string>('all');
@@ -369,6 +381,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
             <span aria-hidden="true">·</span>
             <span className="font-mono uppercase">{plan}</span>
+            {creditSummary && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                  {creditSummary.balance} credits
+                </span>
+              </>
+            )}
             {activeTeam && (
               <>
                 <span aria-hidden="true">·</span>
@@ -599,6 +619,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </table>
           </div>
         )}
+      </div>
+
+      {/* Credit Economy Overview, Transfers & Redemption */}
+      <div className="mt-5">
+        <CreditsSection
+          token={serverToken}
+          summary={creditSummary}
+          loading={loadingCredits}
+          variant="dashboard"
+          onRefresh={onRefreshCredits}
+          onSummaryUpdate={onCreditSummaryChange}
+        />
       </div>
 
       {/* Collections / Folders Strip */}
