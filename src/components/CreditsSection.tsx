@@ -16,7 +16,6 @@ import {
 import {
   apiLookupCreditRecipient,
   apiGetAvailableRedeemCodes,
-  apiMarkNotificationsRead,
   apiRedeemCode,
   apiRemoveCredits,
   apiTransferCredits,
@@ -65,9 +64,6 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   const [availableCodes, setAvailableCodes] = useState<AvailableRedeemCode[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
   const [codesError, setCodesError] = useState<string | null>(null);
-
-  // Notifications
-  const [markingNotif, setMarkingNotif] = useState(false);
 
   // Redeem code state
   const [redeemInput, setRedeemInput] = useState('');
@@ -159,22 +155,6 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
       await onRefresh();
     } finally {
       setRefreshing(false);
-    }
-  };
-
-  const handleMarkNotifications = async (notificationId?: string) => {
-    setMarkingNotif(true);
-    try {
-      const res = await apiMarkNotificationsRead(token, notificationId);
-      if (summary) {
-        onSummaryUpdate({
-          ...summary,
-          notifications: res.notifications,
-          unreadNotificationCount: res.unreadCount,
-        });
-      }
-    } finally {
-      setMarkingNotif(false);
     }
   };
 
@@ -425,60 +405,6 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Notifications Feed (if any) */}
-      {summary && summary.notifications.length > 0 && (
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-[#27272A]">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              <Bell className="h-3.5 w-3.5 text-zinc-500" />
-              <span>
-                Credit Notifications ({summary.unreadNotificationCount} unread)
-              </span>
-            </div>
-            {summary.unreadNotificationCount > 0 && (
-              <button
-                type="button"
-                disabled={markingNotif}
-                onClick={() => void handleMarkNotifications()}
-                className="text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer disabled:opacity-50"
-              >
-                Mark all read
-              </button>
-            )}
-          </div>
-          <div className="mt-2.5 max-h-40 space-y-2 overflow-y-auto pr-1">
-            {summary.notifications.slice(0, 8).map((n) => (
-              <div
-                key={n.id}
-                className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
-                  n.read
-                    ? 'border-zinc-200/70 bg-white/60 text-zinc-600 dark:border-[#27272A]/80 dark:bg-[#121215]/60 dark:text-zinc-400'
-                    : 'border-zinc-900/30 bg-white text-zinc-950 dark:border-white/30 dark:bg-[#121215] dark:text-white'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold">{n.title}</div>
-                  <div className="mt-0.5 text-[11px] opacity-85">{n.message}</div>
-                  <div className="mt-1 font-mono text-[10px] opacity-65">
-                    {new Date(n.createdAtMs).toLocaleString()}
-                  </div>
-                </div>
-                {!n.read && (
-                  <button
-                    type="button"
-                    disabled={markingNotif}
-                    onClick={() => void handleMarkNotifications(n.id)}
-                    className="shrink-0 rounded border border-zinc-200 px-2 py-1 text-[10px] font-medium hover:bg-zinc-100 dark:border-[#27272A] dark:hover:bg-zinc-800 cursor-pointer"
-                  >
-                    Mark read
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Action Switcher */}
       <div className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#09090B]">

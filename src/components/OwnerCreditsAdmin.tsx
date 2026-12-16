@@ -8,10 +8,12 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import {
   apiOwnerAdjustCredits,
   apiOwnerCreateRedeemCodes,
+  apiOwnerDeleteRedeemCodes,
   apiOwnerGetPlatformConfig,
   apiOwnerGetRedeemCodes,
   apiOwnerGetSelfEntitlements,
@@ -56,6 +58,8 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [publishToCredits, setPublishToCredits] = useState(false);
   const [creatingCodes, setCreatingCodes] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [selectedCodeIds, setSelectedCodeIds] = useState<string[]>([]);
+  const [deletingCodes, setDeletingCodes] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Admin credit adjustment
@@ -71,6 +75,8 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [warningDaysInput, setWarningDaysInput] = useState('7, 3, 1');
   const [autoDeleteExpired, setAutoDeleteExpired] = useState(true);
   const [proStorageInput, setProStorageInput] = useState('500');
+  const [starterStorageInput, setStarterStorageInput] = useState('100');
+  const [cardCreateCostInput, setCardCreateCostInput] = useState('2');
   const [proCreditsInput, setProCreditsInput] = useState('');
   const [purchasesEnabled, setPurchasesEnabled] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -114,6 +120,8 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         );
         setAutoDeleteExpired(res.config.autoDeleteExpiredCards !== false);
         setProStorageInput(String(res.config.proStorageLimit));
+        setStarterStorageInput(String(res.config.starterSavedCardLimit));
+        setCardCreateCostInput(String(res.config.cardCreateCost));
         setProCreditsInput(
           res.config.proCreditAllocation !== null ? String(res.config.proCreditAllocation) : ''
         );
@@ -183,6 +191,41 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
     }
   };
 
+  const handleDeleteCodes = async (deleteAll: boolean) => {
+    const ids = deleteAll ? [] : selectedCodeIds;
+    if (!deleteAll && ids.length === 0) return;
+    const confirmation = deleteAll
+      ? `Permanently delete all ${codes.length} redeem codes? Redemption history will be retained.`
+      : `Permanently delete ${ids.length} selected redeem code${ids.length === 1 ? '' : 's'}? Redemption history will be retained.`;
+    if (!window.confirm(confirmation)) return;
+
+    const token = await getToken();
+    if (!token) {
+      setError('Admin session token unavailable.');
+      return;
+    }
+    setDeletingCodes(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await apiOwnerDeleteRedeemCodes(
+        token,
+        deleteAll ? { all: true } : { ids }
+      );
+      setCodes((current) =>
+        deleteAll
+          ? []
+          : current.filter((code) => !ids.includes(code.id))
+      );
+      setSelectedCodeIds([]);
+      setNotice(`Deleted ${result.deletedCount} redeem code${result.deletedCount === 1 ? '' : 's'}. Redemption history was retained.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete redeem codes.');
+    } finally {
+      setDeletingCodes(false);
+    }
+  };
+
   const handleAdjustCredits = async (e: React.FormEvent) => {
     e.preventDefault();
     const token = await getToken();
@@ -234,6 +277,8 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         retentionWarningDays: parsedWarningDays.length > 0 ? parsedWarningDays : [7, 3, 1],
         autoDeleteExpiredCards: autoDeleteExpired,
         proStorageLimit: Number(proStorageInput) || 500,
+        starterSavedCardLimit: Number(starterStorageInput),
+        cardCreateCost: Number(cardCreateCostInput),
         proCreditAllocation,
         creditPurchasesEnabled: purchasesEnabled,
       });
@@ -485,7 +530,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                   type="checkbox"
                   checked={publishToCredits}
                   onChange={(e) => setPublishToCredits(e.target.checked)}
-                  className="mt-0.5 accent-zinc-900 dark:accent-white"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 dark:border-zinc-600 dark:accent-white"
                 />
                 <span>
                   <span className="block font-medium text-zinc-900 dark:text-zinc-100">
@@ -516,16 +561,44 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
           {/* Existing Codes Table */}
           <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                Redeem Codes ({codes.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => void loadData()}
-                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> Refresh
-              </button>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                  Redeem Codes ({codes.length})
+                </h2>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  Deleting a code does not remove its redemption history.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {codes.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={deletingCodes}
+                      onClick={() => void handleDeleteCodes(false)}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-300 px-2.5 text-[11px] font-medium text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete selected ({selectedCodeIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingCodes}
+                      onClick={() => void handleDeleteCodes(true)}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-red-300 px-2.5 text-[11px] font-medium text-red-700 disabled:opacity-50 dark:border-red-900 dark:text-red-300"
+                    >
+                      Delete all
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                </button>
+              </div>
             </div>
 
             {codes.length === 0 ? (
@@ -537,6 +610,19 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
                     <tr>
+                      <th className="px-3 py-2.5 font-medium">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all redeem codes"
+                          checked={codes.length > 0 && selectedCodeIds.length === codes.length}
+                          className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 dark:border-zinc-600 dark:accent-white"
+                          onChange={(event) =>
+                            setSelectedCodeIds(
+                              event.target.checked ? codes.map((code) => code.id) : []
+                            )
+                          }
+                        />
+                      </th>
                       <th className="px-3 py-2.5 font-medium">Code</th>
                       <th className="px-3 py-2.5 font-medium text-right">Reward</th>
                       <th className="px-3 py-2.5 font-medium text-right">Usage</th>
@@ -550,6 +636,21 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                   <tbody className="divide-y divide-zinc-200 dark:divide-[#27272A]">
                     {codes.map((c) => (
                       <tr key={c.id}>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select code ${c.code}`}
+                            checked={selectedCodeIds.includes(c.id)}
+                            className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 dark:border-zinc-600 dark:accent-white"
+                            onChange={(event) =>
+                              setSelectedCodeIds((current) =>
+                                event.target.checked
+                                  ? [...current, c.id]
+                                  : current.filter((id) => id !== c.id)
+                              )
+                            }
+                          />
+                        </td>
                         <td className="px-3 py-2.5 font-mono font-semibold text-zinc-950 dark:text-white">
                           <div>{c.code}</div>
                           {c.note && (
@@ -900,6 +1001,34 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Starter Card Limit
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                required
+                value={starterStorageInput}
+                onChange={(e) => setStarterStorageInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Credits per New Card
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100000}
+                required
+                value={cardCreateCostInput}
+                onChange={(e) => setCardCreateCostInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Pro Retention Days (&ge;30, blank = unlimited)
               </label>
               <input
@@ -960,7 +1089,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 type="checkbox"
                 checked={autoDeleteExpired}
                 onChange={(e) => setAutoDeleteExpired(e.target.checked)}
-                className="h-4 w-4 rounded border-zinc-300"
+                className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 dark:border-zinc-600 dark:accent-white"
               />
               <span>Automatically delete cards that expire without renewal</span>
             </label>
@@ -971,7 +1100,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               type="checkbox"
               checked={purchasesEnabled}
               onChange={(e) => setPurchasesEnabled(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300"
+              className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 dark:border-zinc-600 dark:accent-white"
             />
             <span>
               Mark direct credit purchase readiness enabled (checkout provider currently{' '}

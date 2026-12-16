@@ -1538,8 +1538,6 @@ function MainApp() {
               onSignOut={handleSignOut}
               creditSummary={creditSummary}
               loadingCredits={loadingCredits}
-              onRefreshCredits={refreshCreditSummary}
-              onCreditSummaryChange={applyCreditSummary}
             />
           )}
 

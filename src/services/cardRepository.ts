@@ -77,6 +77,7 @@ export interface ServerCard extends CardState {
   id: string;
   ownerId?: string;
   ownerUsername?: string;
+  ownerIsPro?: boolean;
   visibility: CardVisibility;
   likedBy?: string[];
   bookmarkedBy?: string[];
@@ -144,6 +145,7 @@ export interface CreatorProfileData {
   creator: {
     username: string;
     fullName: string;
+    isPro: boolean;
     bio: string;
     profilePhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;

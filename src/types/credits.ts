@@ -118,6 +118,7 @@ export interface PlatformConfig {
   cardRenewCost: number;
   freeRetentionDays: number;
   proRetentionDays: number | null;
+  starterSavedCardLimit: number;
   retentionWarningDays?: number[];
   autoDeleteExpiredCards?: boolean;
   proStorageLimit: number;

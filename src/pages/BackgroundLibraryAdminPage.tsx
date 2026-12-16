@@ -29,6 +29,7 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
   const [title, setTitle] = useState('');
   const [altText, setAltText] = useState('');
   const [category, setCategory] = useState('Uncategorized');
+  const [newCategory, setNewCategory] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All categories');
   const [categoryDrafts, setCategoryDrafts] = useState<Record<string, string>>({});
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -38,6 +39,7 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<BackgroundLibraryItem | null>(null);
   const categories = Array.from(new Set(items.map((item) => item.category))).sort((a, b) => a.localeCompare(b));
+  const uploadCategoryOptions = Array.from(new Set([...categories, 'Uncategorized']));
   const visibleItems = categoryFilter === 'All categories'
     ? items
     : items.filter((item) => item.category === categoryFilter);
@@ -68,6 +70,11 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
       setError('Choose an image before uploading.');
       return;
     }
+    const selectedCategory = category === '__create__' ? newCategory.trim() : category.trim();
+    if (!selectedCategory) {
+      setError('Enter a name for the new category.');
+      return;
+    }
     setBusyId('new');
     setError('');
     setNotice('');
@@ -77,7 +84,7 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
       const created = await apiCreateBackground(token, {
         title: title.trim(),
         altText: altText.trim(),
-        category: category.trim(),
+        category: selectedCategory,
         imageBase64: await readFileAsDataUrl(uploadFile),
       });
       setItems((current) => [created, ...current]);
@@ -85,6 +92,7 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
       setTitle('');
       setAltText('');
       setCategory('Uncategorized');
+      setNewCategory('');
       setUploadFile(null);
       if (uploadInputRef.current) uploadInputRef.current.value = '';
       setNotice('Background uploaded to R2. Publish it when it is ready for Studio.');
@@ -170,8 +178,18 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
           <input required maxLength={160} value={altText} onChange={(event) => setAltText(event.target.value)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]" />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Category / folder
-          <input maxLength={40} value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Uncategorized" className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]" />
+          <select value={category} onChange={(event) => setCategory(event.target.value)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]">
+            {uploadCategoryOptions.map((option) => (
+              <option key={option} value={option}>{option}</option>
+            ))}
+            <option value="__create__">Create a new category…</option>
+          </select>
         </label>
+        {category === '__create__' && (
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">New category name
+            <input required maxLength={40} value={newCategory} onChange={(event) => setNewCategory(event.target.value)} placeholder="e.g. Studio textures" className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]" />
+          </label>
+        )}
         <label className="sm:col-span-2 flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Image (PNG, JPEG, or WebP · max 3.5 MB)
           <input ref={uploadInputRef} required type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setUploadFile(event.target.files?.[0] || null)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-zinc-200 file:px-2 file:py-1 file:text-xs dark:border-[#27272A] dark:bg-[#09090B] dark:file:bg-zinc-700" />
         </label>

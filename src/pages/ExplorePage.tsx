@@ -8,6 +8,7 @@ import {
   Repeat2,
   User,
 } from 'lucide-react';
+import { ProBadge } from '../components/ProBadge';
 import {
   apiFetchExploreCards,
   apiToggleCardBookmark,
@@ -359,6 +360,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                       className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer truncate"
                     >
                       <User className="h-3 w-3 shrink-0" />@{card.ownerUsername}
+                      {card.ownerIsPro && <ProBadge />}
                     </button>
                   )}
                 </div>

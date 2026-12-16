@@ -3,6 +3,7 @@ import useSWR from 'swr';
 import { Check, Copy, Download, ExternalLink, Loader2 } from 'lucide-react';
 import { apiGetPublicCard } from '../services/cardRepository';
 import { CardPreview } from '../components/CardPreview';
+import { ProBadge } from '../components/ProBadge';
 import { PublicCardComments } from '../components/PublicCardComments';
 
 interface SharedCardPageProps {
@@ -48,7 +49,10 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
       <div className="mx-auto max-w-2xl">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <a href="/" className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-white">LogToCard</a>
-          <span className="text-xs text-zinc-500">{card.ownerUsername ? `Shared by @${card.ownerUsername}` : 'Public card'}</span>
+          <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
+            {card.ownerUsername ? `Shared by @${card.ownerUsername}` : 'Public card'}
+            {card.ownerIsPro && <ProBadge />}
+          </span>
         </header>
         <CardPreview card={card} pulseKey={0} />
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-3 dark:border-[#27272A] dark:bg-[#121215]">
