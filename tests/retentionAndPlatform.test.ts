@@ -483,8 +483,8 @@ test('Pro tier enforcement on create/update/duplicate and owner Pro config alloc
     );
     assert.equal(proFontPut.status, 403);
 
-    // Upgrade user to Pro via /api/workspace -> receives 100 Pro allocation (once) + 750 storageLimit
-    const upgrade = await client.request<{
+    // Regular users cannot self-upgrade through /api/workspace.
+    const deniedUpgrade = await client.request<{
       user: {
         plan: string;
         storageLimit: number;
@@ -494,26 +494,37 @@ test('Pro tier enforcement on create/update/duplicate and owner Pro config alloc
       token: starter.token,
       body: { plan: 'pro', customWatermark: 'studio.starter' },
     });
-    assert.equal(upgrade.status, 200);
-    assert.equal(upgrade.data.user.plan, 'pro');
-    assert.equal(upgrade.data.user.storageLimit, 750);
-    assert.equal(upgrade.data.user.creditsBalance, 128); // 28 remaining + 100 Pro grant
+    assert.equal(deniedUpgrade.status, 200);
+    assert.equal(deniedUpgrade.data.user.plan, 'starter');
+    assert.equal(deniedUpgrade.data.user.storageLimit, 100);
+    assert.equal(deniedUpgrade.data.user.creditsBalance, 28);
 
-    // Saving Pro again must NOT grant the 100 Pro allocation twice
-    const upgradeAgain = await client.request<{
+    const ownerUpgrade = await client.request<{
+      user: { plan: string; storageLimit: number; creditsBalance: number };
+    }>('POST', '/api/workspace', {
+      token: owner.token,
+      body: { plan: 'pro' },
+    });
+    assert.equal(ownerUpgrade.status, 200);
+    assert.equal(ownerUpgrade.data.user.plan, 'pro');
+    assert.equal(ownerUpgrade.data.user.storageLimit, 750);
+    assert.equal(ownerUpgrade.data.user.creditsBalance, 130);
+
+    // Saving Pro again must NOT grant the 100 Pro allocation twice.
+    const ownerUpgradeAgain = await client.request<{
       user: { creditsBalance: number };
     }>('POST', '/api/workspace', {
-      token: starter.token,
-      body: { plan: 'pro', customWatermark: 'studio.starter2' },
+      token: owner.token,
+      body: { plan: 'pro' },
     });
-    assert.equal(upgradeAgain.status, 200);
-    assert.equal(upgradeAgain.data.user.creditsBalance, 128);
+    assert.equal(ownerUpgradeAgain.status, 200);
+    assert.equal(ownerUpgradeAgain.data.user.creditsBalance, 130);
 
     // Now Pro font & Pro theme & 365-day retention succeed
     const proCard = await client.request<{
       card: { id: string; theme: string; retentionDays: number | null };
     }>('POST', '/api/cards', {
-      token: starter.token,
+      token: owner.token,
       body: {
         quote: 'Pro atelier card',
         theme: 'pro-obsidian-brass',
@@ -706,6 +717,122 @@ test('Team folder isolation and strict Viewer RBAC even if viewer created the ca
       token: teammate.token,
     });
     assert.equal(viewerDelete.status, 404);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Team membership and Brand Kit changes notify affected members without leaking notifications', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'notify_owner',
+      fullName: 'Notify Owner',
+      email: 'notify_owner@example.com',
+    });
+    const member = await signupUser(client, {
+      username: 'notify_member',
+      fullName: 'Notify Member',
+      email: 'notify_member@example.com',
+    });
+    const outsider = await signupUser(client, {
+      username: 'notify_outsider',
+      fullName: 'Notify Outsider',
+      email: 'notify_outsider@example.com',
+    });
+
+    const created = await client.request<{ team: { id: string } }>('POST', '/api/teams', {
+      token: owner.token,
+      body: { name: 'Notification Studio' },
+    });
+    assert.equal(created.status, 201);
+    const teamId = created.data.team.id;
+
+    const unauthorizedInvite = await client.request<{ error: string }>(
+      'POST',
+      `/api/teams/${teamId}/members`,
+      { token: outsider.token, body: { identifier: 'notify_member' } }
+    );
+    assert.equal(unauthorizedInvite.status, 403);
+
+    const invited = await client.request('POST', `/api/teams/${teamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'notify_member', role: 'editor' },
+    });
+    assert.equal(invited.status, 200);
+
+    const memberNotifications = await client.request<{
+      notifications: Array<{ id: string; type: string; title: string; referenceId?: string }>;
+      unreadCount: number;
+    }>('GET', '/api/notifications', { token: member.token });
+    assert.equal(memberNotifications.status, 200);
+    assert.equal(memberNotifications.data.unreadCount, 1);
+    assert.deepEqual(
+      memberNotifications.data.notifications.map(({ type, title, referenceId }) => ({
+        type,
+        title,
+        referenceId,
+      })),
+      [{ type: 'team_membership', title: 'Added to Notification Studio', referenceId: teamId }]
+    );
+
+    const ownerBrandKitUpdate = await client.request('PATCH', `/api/teams/${teamId}/brand-kit`, {
+      token: owner.token,
+      body: { brandName: 'Shared Studio' },
+    });
+    assert.equal(ownerBrandKitUpdate.status, 200);
+    const memberAfterBrandKit = await client.request<{
+      notifications: Array<{ type: string; title: string }>;
+      unreadCount: number;
+    }>('GET', '/api/notifications', { token: member.token });
+    assert.equal(memberAfterBrandKit.data.unreadCount, 2);
+    assert.equal(memberAfterBrandKit.data.notifications[0].type, 'team_updated');
+
+    const viewerCannotUpdateBrandKit = await client.request(
+      'PATCH',
+      `/api/teams/${teamId}/brand-kit`,
+      { token: outsider.token, body: { brandName: 'Unauthorized' } }
+    );
+    assert.equal(viewerCannotUpdateBrandKit.status, 403);
+
+    const unauthorizedRemoval = await client.request(
+      'DELETE',
+      `/api/teams/${teamId}/members/${member.user.id}`,
+      { token: outsider.token }
+    );
+    assert.equal(unauthorizedRemoval.status, 403);
+
+    const removed = await client.request('DELETE', `/api/teams/${teamId}/members/${member.user.id}`, {
+      token: owner.token,
+    });
+    assert.equal(removed.status, 200);
+    const memberAfterRemoval = await client.request<{
+      notifications: Array<{ id: string; type: string; title: string; message: string }>;
+      unreadCount: number;
+    }>('GET', '/api/notifications', { token: member.token });
+    assert.equal(memberAfterRemoval.data.unreadCount, 3);
+    assert.equal(memberAfterRemoval.data.notifications[0].type, 'team_membership');
+    assert.equal(memberAfterRemoval.data.notifications[0].title, 'Removed from Notification Studio');
+    assert.match(memberAfterRemoval.data.notifications[0].message, /Notify Owner removed you/);
+
+    const outsiderNotifications = await client.request<{
+      notifications: Array<{ userId: string }>;
+    }>('GET', '/api/notifications', { token: outsider.token });
+    assert.equal(outsiderNotifications.data.notifications.length, 0);
+
+    const memberNoticeId = memberAfterRemoval.data.notifications[0].id;
+    const outsiderMarkRead = await client.request<{ notifications: Array<{ read?: boolean }> }>(
+      'POST',
+      '/api/notifications/mark-read',
+      { token: outsider.token, body: { notificationId: memberNoticeId } }
+    );
+    assert.equal(outsiderMarkRead.status, 200);
+    const memberStillUnread = await client.request<{ unreadCount: number }>(
+      'GET',
+      '/api/notifications',
+      { token: member.token }
+    );
+    assert.equal(memberStillUnread.data.unreadCount, 3);
   } finally {
     await cleanup();
   }
