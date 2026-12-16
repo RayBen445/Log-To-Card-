@@ -7,10 +7,25 @@ import {
   UserNotification,
 } from '../types/credits';
 
+async function safeParseJsonBody<T>(res: Response): Promise<(T & { error?: string }) | null> {
+  const raw = await res.text();
+  if (!raw.trim()) return null;
+  try {
+    return JSON.parse(raw) as T & { error?: string };
+  } catch {
+    return null;
+  }
+}
+
 async function parseCreditResponse<T>(res: Response): Promise<T> {
-  const json = (await res.json()) as T & { error?: string };
+  const json = await safeParseJsonBody<T>(res);
   if (!res.ok) {
-    throw new Error(json.error || 'Credit request failed.');
+    throw new Error(
+      json?.error || `Server error (${res.status}). Please try again shortly.`
+    );
+  }
+  if (!json) {
+    throw new Error('Unexpected non-JSON response from server.');
   }
   return json;
 }
@@ -111,20 +126,25 @@ export async function apiRedeemCode(
     },
     body: JSON.stringify(payload),
   });
-  const json = (await res.json()) as {
+  const json = await safeParseJsonBody<{
     error?: string;
     summary?: CreditSummary;
     creditsAwarded?: number;
     attempt?: RedemptionAttempt;
     transaction?: CreditTransaction;
     deduplicated?: boolean;
-  };
+  }>(res);
   if (!res.ok) {
-    const err = new Error(json.error || 'Could not redeem code.') as Error & {
+    const err = new Error(
+      json?.error || `Server error (${res.status}). Could not redeem code.`
+    ) as Error & {
       summary?: CreditSummary;
     };
-    err.summary = json.summary;
+    err.summary = json?.summary;
     throw err;
+  }
+  if (!json) {
+    throw new Error('Unexpected non-JSON response from server.');
   }
   return json as {
     creditsAwarded: number;
@@ -243,6 +263,8 @@ export async function apiOwnerUpdatePlatformConfig(
     Pick<
       PlatformConfig,
       | 'proRetentionDays'
+      | 'retentionWarningDays'
+      | 'autoDeleteExpiredCards'
       | 'proStorageLimit'
       | 'proCreditAllocation'
       | 'creditPurchasesEnabled'

@@ -35,13 +35,22 @@ import { CHANGELOG_RELEASES, ChangelogRelease } from '../src/data/changelogs.ts'
 import {
   CARD_CREATE_COST,
   chargeUserCredits,
+  createNotification,
   ensureAllUsersCreditsInitialized,
   ensureUserCreditsInitialized,
   getDefaultPlatformConfig,
   getUserCreditSummary,
   normalizePlatformConfig,
+  OFFICIAL_SYSTEM_USER_ID,
 } from './creditsService.ts';
 import { registerCreditRoutes } from './creditsRoutes.ts';
+import {
+  computeInitialCardRetention,
+  processCardRetention,
+  renewCardRetention,
+  syncUserCardsRetentionOnPlanChange,
+} from './retentionService.ts';
+import { sanitizeSvgPayload } from './svgSanitizer.ts';
 import {
   StoreData,
   StoredBrandKit,
@@ -483,6 +492,27 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
         : 0,
     createdAtMs: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : Date.now(),
     updatedAtMs: typeof raw.updatedAtMs === 'number' ? raw.updatedAtMs : Date.now(),
+    expiresAtMs:
+      raw.expiresAtMs === null
+        ? null
+        : typeof raw.expiresAtMs === 'number' && Number.isFinite(raw.expiresAtMs)
+          ? raw.expiresAtMs
+          : undefined,
+    retentionDays:
+      raw.retentionDays === null
+        ? null
+        : typeof raw.retentionDays === 'number' && Number.isFinite(raw.retentionDays)
+          ? Math.max(0, Math.round(raw.retentionDays))
+          : undefined,
+    lastRenewedAtMs:
+      typeof raw.lastRenewedAtMs === 'number' && Number.isFinite(raw.lastRenewedAtMs)
+        ? raw.lastRenewedAtMs
+        : undefined,
+    expirationWarningsSent: Array.isArray(raw.expirationWarningsSent)
+      ? raw.expirationWarningsSent.filter(
+          (n): n is number => typeof n === 'number' && Number.isFinite(n)
+        )
+      : undefined,
   };
 }
 
@@ -1154,13 +1184,117 @@ function isSafeImageUrl(url: string): boolean {
 }
 
 function userCanEditCard(store: StoreData, card: StoredCard, userId: string): boolean {
-  if (card.ownerId === userId) return true;
-  if (!card.teamId) return false;
-  const team = store.teams.find((t) => t.id === card.teamId);
-  if (!team) return false;
-  return team.members.some(
-    (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
+  if (card.teamId) {
+    const team = store.teams.find((t) => t.id === card.teamId);
+    if (!team) return false;
+    return team.members.some(
+      (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
+    );
+  }
+  return card.ownerId === userId;
+}
+
+function cardUsesProFeatures(input: {
+  theme: StoredCardTheme;
+  font: StoredCardFont;
+  customFontFamily?: string;
+  layout?: StoredCardLayout;
+}): boolean {
+  if (PRO_THEMES.has(input.theme) || PRO_FONTS.has(input.font)) return true;
+  if (input.customFontFamily && input.customFontFamily.trim().length > 0) return true;
+  const layout = input.layout;
+  if (!layout) return false;
+  if (layout.textAlign === 'right') return true;
+  if (layout.verticalAlign !== 'center') return true;
+  if (layout.paddingScale !== 'balanced') return true;
+  if (layout.accentStyle === 'quotes' || layout.accentStyle === 'frame') return true;
+  if (Math.abs((layout.fontScale ?? 1) - 1) > 0.001) return true;
+  return false;
+}
+
+function maybeGrantProCreditAllocation(store: StoreData, user: StoredUser, now = Date.now()) {
+  if (user.plan !== 'pro' || user.id === OFFICIAL_SYSTEM_USER_ID) return;
+  const cfg = normalizePlatformConfig(store.platformConfig);
+  const allocation = cfg.proCreditAllocation;
+  if (!allocation || allocation <= 0) return;
+
+  const refId = `pro_allocation_${user.id}`;
+  const alreadyGranted = store.creditLedger.some(
+    (t) => t.userId === user.id && t.referenceId === refId && t.status === 'completed'
   );
+  if (alreadyGranted) return;
+
+  ensureUserCreditsInitialized(store, user, now);
+  const prevBalance = user.creditsBalance ?? 0;
+  const nextBalance = prevBalance + allocation;
+  user.creditsBalance = nextBalance;
+  user.totalCreditsReceived = (user.totalCreditsReceived ?? 0) + allocation;
+
+  store.creditLedger.unshift({
+    id: `txn_${crypto.randomBytes(8).toString('hex')}`,
+    userId: user.id,
+    type: 'admin_adjustment',
+    amount: allocation,
+    previousBalance: prevBalance,
+    newBalance: nextBalance,
+    description: `Pro workspace credit allocation (+${allocation} credits)`,
+    referenceId: refId,
+    idempotencyKey: refId,
+    createdAtMs: now,
+    status: 'completed',
+  });
+
+  createNotification(store, {
+    userId: user.id,
+    type: 'credit_admin_adjustment',
+    title: `Pro workspace credits (+${allocation})`,
+    message: `Added ${allocation} Pro workspace credits to your account. New balance: ${nextBalance}.`,
+    referenceId: refId,
+    now,
+  });
+}
+
+function wrapExpressAsyncHandlers(app: Express): void {
+  const methods = ['get', 'post', 'put', 'patch', 'delete'] as const;
+  for (const method of methods) {
+    const original = (app[method] as (...args: unknown[]) => unknown).bind(app);
+    (app as unknown as Record<string, (...args: unknown[]) => unknown>)[method] = (
+      pathArg: unknown,
+      ...handlers: unknown[]
+    ) => {
+      if (handlers.length === 0) {
+        return original(pathArg);
+      }
+      const wrapped = handlers.map((fn) => {
+        if (typeof fn !== 'function') return fn;
+        return function wrappedHandler(
+          req: Request,
+          res: Response,
+          next: NextFunction
+        ) {
+          try {
+            const out = (fn as (r: Request, s: Response, n: NextFunction) => unknown)(
+              req,
+              res,
+              next
+            );
+            if (out && typeof (out as Promise<unknown>).catch === 'function') {
+              (out as Promise<unknown>).catch((err) => {
+                if (!res.headersSent) {
+                  next(err);
+                } else {
+                  console.error('Async route error after headers sent:', err);
+                }
+              });
+            }
+          } catch (err) {
+            next(err);
+          }
+        };
+      });
+      return original(pathArg, ...wrapped);
+    };
+  }
 }
 
 export function createApiApp(options?: { storePath?: string; disableR2?: boolean }): Express {
@@ -1175,6 +1309,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   const app = express();
   app.set('trust proxy', 1);
+  wrapExpressAsyncHandlers(app);
   app.use(cookieParser());
 
   // Large JSON limit ONLY for R2 image uploads; strict 64kb everywhere else
@@ -1727,6 +1862,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           customWatermark: brandKit.watermarkText || customWatermark,
           brandKit,
         };
+        syncUserCardsRetentionOnPlanChange(store, store.users[idx]);
+        maybeGrantProCreditAllocation(store, store.users[idx]);
         const cfg = normalizePlatformConfig(store.platformConfig);
         return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
       });
@@ -1804,6 +1941,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
           brandKit: nextBrandKit,
         };
+        if (nextPlan !== current.plan) {
+          syncUserCardsRetentionOnPlanChange(store, store.users[idx]);
+        }
+        maybeGrantProCreditAllocation(store, store.users[idx]);
         const cfg = normalizePlatformConfig(store.platformConfig);
         return { user: store.users[idx], proStorageLimit: cfg.proStorageLimit } as const;
       });
@@ -2242,8 +2383,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
 
-      const cleanBase64 = rawDataUrl.replace(/^data:image\/[a-zA-Z+]+;base64,/i, '');
+      const isSvgInput =
+        /^data:image\/svg\+xml/i.test(rawDataUrl) || rawDataUrl.startsWith('<svg');
+
       try {
+        if (isSvgInput) {
+          const sanitized = sanitizeSvgPayload(rawDataUrl);
+          if (!sanitized.ok) {
+            res.status(400).json({ error: sanitized.error });
+            return;
+          }
+          const result = await uploadCardAsset(req.authIdentity.uid, sanitized.buffer, 'svg');
+          res.status(201).json(result);
+          return;
+        }
+
+        const cleanBase64 = rawDataUrl.replace(/^data:image\/[a-zA-Z0-9.+_-]+;base64,/i, '');
         const buffer = Buffer.from(cleanBase64, 'base64');
         if (buffer.length < 16 || buffer.length > 3.5 * 1024 * 1024) {
           res.status(400).json({ error: 'Image must be between 16 bytes and 3.5 MB.' });
@@ -2260,7 +2415,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           buffer.subarray(8, 12).toString('ascii') === 'WEBP';
 
         if (!isPng && !isJpg && !isWebp) {
-          res.status(400).json({ error: 'Only PNG, JPEG, or WebP images are supported.' });
+          res
+            .status(400)
+            .json({ error: 'Only PNG, JPEG, WebP, or SVG images are supported.' });
           return;
         }
 
@@ -2288,6 +2445,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
     res.setHeader('Content-Type', found.contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (found.contentType.includes('svg')) {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+      );
+      res.setHeader('Content-Disposition', 'inline');
+    }
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(found.buffer);
   });
@@ -2369,7 +2533,23 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const teamId = typeof req.query['teamId'] === 'string' ? req.query['teamId'].trim() : '';
-      const store = await readStoreAsync();
+
+      const maintenance = await withStoreLock((lockedStore) => {
+        const outcome = processCardRetention(lockedStore);
+        return {
+          store: lockedStore,
+          deletedCards: outcome.deletedCards,
+        };
+      });
+      if (maintenance.deletedCards.length > 0) {
+        await Promise.allSettled(
+          maintenance.deletedCards
+            .filter((d) => Boolean(d.imageKey))
+            .map((d) => deleteCardPng(d.imageKey))
+        );
+      }
+
+      const store = maintenance.store;
 
       if (teamId) {
         const team = store.teams.find(
@@ -2465,10 +2645,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
       if (
         userPlan !== 'pro' &&
-        (PRO_THEMES.has(theme) || PRO_FONTS.has(font) || Boolean(customFontFamily))
+        cardUsesProFeatures({ theme, font, customFontFamily, layout })
       ) {
         res.status(403).json({
-          error: 'Premium themes, fonts, and custom font uploads require a Pro workspace.',
+          error:
+            'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro workspace.',
         });
         return;
       }
@@ -2552,6 +2733,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const now = Date.now();
+        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const retention = computeInitialCardRetention(store, ownerUser, now);
         const newCard: StoredCard = {
           id: newCardId,
           ownerId: userId,
@@ -2584,6 +2767,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           lastExportedAtMs: 0,
           createdAtMs: now,
           updatedAtMs: now,
+          expiresAtMs: retention.expiresAtMs,
+          retentionDays: retention.retentionDays,
+          expirationWarningsSent: [],
         };
 
         store.cards.unshift(newCard);
@@ -2628,6 +2814,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const current = store.cards[idx];
+        const callerPlan = req.authUser?.plan === 'pro' ? 'pro' : 'starter';
         const quote =
           typeof body['quote'] === 'string' && body['quote'].trim()
             ? body['quote'].trim().slice(0, 2400)
@@ -2665,6 +2852,18 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             : current.imageMedia;
         const layout =
           body['layout'] !== undefined ? normalizeLayout(body['layout']) : current.layout;
+
+        if (
+          callerPlan !== 'pro' &&
+          cardUsesProFeatures({ theme, font, customFontFamily, layout })
+        ) {
+          return {
+            errorStatus: 403,
+            error:
+              'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro workspace.',
+          } as const;
+        }
+
         const visibility =
           body['visibility'] === 'public' || body['visibility'] === 'private'
             ? body['visibility']
@@ -2833,6 +3032,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Card not found.' } as const;
         }
 
+        if (
+          userPlan !== 'pro' &&
+          cardUsesProFeatures({
+            theme: source.theme,
+            font: source.font,
+            customFontFamily: source.customFontFamily,
+            layout: source.layout,
+          })
+        ) {
+          return {
+            errorStatus: 403,
+            error:
+              'This card uses Pro typography or theme settings and cannot be duplicated on a Starter plan.',
+          } as const;
+        }
+
         const limit = userPlan === 'pro' ? cfg.proStorageLimit : 25;
         const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
         if (!source.teamId && userCardCount >= limit) {
@@ -2856,6 +3071,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const now = Date.now();
+        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const retention = computeInitialCardRetention(store, ownerUser, now);
         const clone: StoredCard = {
           ...source,
           id: cloneId,
@@ -2874,6 +3091,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           lastExportedAtMs: 0,
           createdAtMs: now,
           updatedAtMs: now,
+          expiresAtMs: retention.expiresAtMs,
+          retentionDays: retention.retentionDays,
+          lastRenewedAtMs: undefined,
+          expirationWarningsSent: [],
         };
         store.cards.unshift(clone);
         return {
@@ -2894,6 +3115,45 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         creditSummary: dupResult.creditSummary,
         transaction: dupResult.transaction,
         deduplicated: dupResult.deduplicated,
+      });
+    }
+  );
+
+  app.post(
+    '/api/cards/:id/renew',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const cardId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const idempotencyKey =
+        typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()
+          ? body['idempotencyKey'].trim().slice(0, 128)
+          : undefined;
+
+      const result = await withStoreLock((store) =>
+        renewCardRetention(store, {
+          userId,
+          cardId,
+          canEdit: userCanEditCard,
+          idempotencyKey,
+        })
+      );
+
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+
+      res.json({
+        card: result.card,
+        creditSummary: result.creditSummary,
+        transaction: result.transaction,
+        deduplicated: result.deduplicated,
       });
     }
   );
@@ -3156,9 +3416,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       const teamId = typeof req.query['teamId'] === 'string' ? req.query['teamId'].trim() : '';
       const store = await readStoreAsync();
-      const folders = teamId
-        ? store.folders.filter((f) => f.teamId === teamId)
-        : store.folders.filter((f) => f.ownerId === req.authUser?.id && !f.teamId);
+      if (teamId) {
+        const team = store.teams.find(
+          (t) =>
+            t.id === teamId &&
+            t.members.some((m) => m.userId === req.authUser?.id)
+        );
+        if (!team) {
+          res.status(403).json({ error: 'You do not have access to this team workspace.' });
+          return;
+        }
+        res.json({ folders: store.folders.filter((f) => f.teamId === teamId) });
+        return;
+      }
+      const folders = store.folders.filter((f) => f.ownerId === req.authUser?.id && !f.teamId);
       res.json({ folders });
     }
   );
@@ -3225,16 +3496,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!target) {
           return { errorStatus: 404, error: 'Folder not found.' } as const;
         }
-        const canDelete =
-          target.ownerId === userId ||
-          Boolean(
-            target.teamId &&
+        const canDelete = target.teamId
+          ? Boolean(
               store.teams
                 .find((t) => t.id === target.teamId)
                 ?.members.some(
                   (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
                 )
-          );
+            )
+          : target.ownerId === userId;
         if (!canDelete) {
           return { errorStatus: 403, error: 'Forbidden' } as const;
         }
@@ -4077,7 +4347,55 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     withStoreLock,
     requireAuth,
     requireOwnerAuth,
+    onBeforeCreditSummary: async (store) => {
+      const outcome = processCardRetention(store);
+      if (outcome.deletedCards.length > 0) {
+        void Promise.allSettled(
+          outcome.deletedCards
+            .filter((d) => Boolean(d.imageKey))
+            .map((d) => deleteCardPng(d.imageKey))
+        );
+      }
+    },
   });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use(
+    (err: unknown, req: Request, res: Response, _next: NextFunction) => {
+      console.error('Unhandled API error:', err);
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      const errObj = err as { type?: string; status?: number; statusCode?: number; message?: string };
+      const status =
+        errObj?.type === 'entity.too.large'
+          ? 413
+          : errObj?.type === 'entity.parse.failed'
+            ? 400
+            : typeof errObj?.status === 'number' && errObj.status >= 400
+              ? errObj.status
+              : typeof errObj?.statusCode === 'number' && errObj.statusCode >= 400
+                ? errObj.statusCode
+                : 500;
+      const message =
+        errObj?.type === 'entity.too.large'
+          ? 'Request payload is too large.'
+          : errObj?.type === 'entity.parse.failed'
+            ? 'Invalid JSON request body.'
+            : err instanceof Error && err.message
+              ? err.message
+              : 'Internal server error.';
+      if (req.path.startsWith('/api') || req.headers.accept?.includes('application/json')) {
+        res.status(status).json({ error: message });
+        return;
+      }
+      res.status(status).type('text/plain').send(message);
+    }
+  );
 
   return app;
 }

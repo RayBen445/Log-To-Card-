@@ -99,6 +99,18 @@ const ACCENT_SWATCHES = [
 ];
 
 async function readLogoDataUrl(file: File): Promise<string> {
+  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+  if (isSvg) {
+    if (file.size > 512 * 1024) {
+      throw new Error('SVG logo file must be 512 KB or smaller.');
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read SVG file.'));
+      reader.readAsDataURL(file);
+    });
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -465,7 +477,12 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     }
   };
 
-  const effectiveLimit = plan === 'pro' ? 500 : Math.max(25, storageLimit);
+  const effectiveLimit =
+    plan === initialPlan
+      ? storageLimit || (plan === 'pro' ? 500 : 25)
+      : plan === 'pro'
+        ? Math.max(500, storageLimit || 500)
+        : 25;
   const usagePct = Math.min(100, Math.round((savedCardCount / Math.max(1, effectiveLimit)) * 100));
 
   return (
@@ -663,13 +680,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   id: 'starter' as PlanTier,
                   title: 'Free Starter',
                   price: '$0 / mo',
-                  desc: 'Core + Festive Season themes, 5 core fonts, all creation modes, 1× PNG & ZIP exports, 25 saved cards.',
+                  desc: 'Core + Festive Season themes, 5 core fonts, 30 starter credits, 30-day retention (renewable for 2 credits), 1× PNG & ZIP exports, 25 saved cards.',
                 },
                 {
                   id: 'pro' as PlanTier,
                   title: 'Pro',
                   price: '$8 / mo',
-                  desc: '16 themes + 9 fonts + custom uploads, Brand Kits + logo badge, custom header marks, up to 4× ultra-high-resolution PNGs, 500 saved cards.',
+                  desc: '16 themes + 9 fonts + custom uploads, Brand Kits + SVG logo badge, extended Pro retention, up to 4× PNGs, 500 saved cards.',
                 },
               ]
             ).map((tier) => {
@@ -772,7 +789,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     <input
                       ref={logoInputRef}
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
                       className="hidden"
                       onChange={(e) => void handleUploadBrandLogo(e)}
                     />
@@ -787,7 +804,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       ) : (
                         <ImageIcon className="h-3.5 w-3.5" />
                       )}
-                      {brandKit.logoUrl ? 'Replace Logo' : 'Upload Logo (PNG/JPG)'}
+                      {brandKit.logoUrl ? 'Replace Logo' : 'Upload Logo (PNG/JPG/SVG)'}
                     </button>
                     {brandKit.logoUrl && (
                       <button

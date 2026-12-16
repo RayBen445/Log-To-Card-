@@ -50,6 +50,7 @@ import {
   getCardPixelDimensions,
   getQuoteOfTheDay,
   resolveCardLayout,
+  TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
 import {
@@ -78,6 +79,7 @@ interface HeroPlaygroundProps {
   editingCardId?: string | null;
   teams?: TeamWorkspace[];
   activeTeamId?: string | null;
+  activeTeamRole?: TeamMemberRole | null;
   onChangeActiveTeam?: (teamId: string | null) => void;
   onCancelEdit?: () => void;
   onNavigateSignIn: () => void;
@@ -96,6 +98,18 @@ const SAMPLE_THOUGHTS = [
 ];
 
 async function readFileAsResizedDataUrl(file: File, maxDim = 1600): Promise<string> {
+  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+  if (isSvg) {
+    if (file.size > 512 * 1024) {
+      throw new Error('SVG asset must be 512 KB or smaller.');
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read SVG file.'));
+      reader.readAsDataURL(file);
+    });
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -135,6 +149,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   editingCardId,
   teams = [],
   activeTeamId,
+  activeTeamRole = null,
   onChangeActiveTeam,
   onCancelEdit,
   onNavigateSignIn,
@@ -145,6 +160,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   createCardCost = 2,
 }) => {
   const isPro = plan === 'pro';
+  const isViewer = Boolean(activeTeamId && activeTeamRole === 'viewer');
   const layout = resolveCardLayout(card.layout);
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -200,6 +216,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     return CARD_THEME_LIST.filter((t) => t.collection === collectionTab);
   }, [collectionTab]);
 
+  const basePx = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
+  const activeScale = isPro ? exportScale : 1;
+  const activeMode = card.mode || 'quote';
+
   const activeWatermarkText = isPro
     ? (brandKit?.watermarkText || customWatermark || '').trim()
     : '';
@@ -248,9 +268,42 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     }
   };
 
+  const shortcutActionsRef = useRef({
+    handleCardIt: () => {},
+    handleExportPng: async () => {},
+  });
+  shortcutActionsRef.current = {
+    handleCardIt,
+    handleExportPng,
+  };
+
+  useEffect(() => {
+    if (!accessReady || !userLabel) return;
+    const onStudioKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || showPublishModal) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'Enter') {
+        e.preventDefault();
+        shortcutActionsRef.current.handleCardIt();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        void shortcutActionsRef.current.handleExportPng();
+      }
+    };
+    window.addEventListener('keydown', onStudioKeyDown);
+    return () => window.removeEventListener('keydown', onStudioKeyDown);
+  }, [accessReady, userLabel, showPublishModal]);
+
   const handleSave = async (saveAsNew = false) => {
     if (!userLabel) {
       onNavigateSignIn();
+      return;
+    }
+    if (isViewer) {
+      setActionError(
+        'You have Viewer access in this team workspace. Switch to Personal Workspace or ask a team owner for Editor access to save cards.'
+      );
       return;
     }
     if (isSaving) return;
@@ -513,10 +566,6 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setPulseKey((k) => k + 1);
   };
 
-  const basePx = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
-  const activeScale = isPro ? exportScale : 1;
-  const activeMode = card.mode || 'quote';
-
   if (!accessReady) {
     return (
       <section
@@ -698,6 +747,15 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             );
           })}
         </div>
+
+        {isViewer && (
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-zinc-300 bg-zinc-50 px-4 py-2 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300"
+          >
+            Team Viewer mode is active (read-only). You can preview and export PNGs locally; saving into this team workspace requires Editor or Owner access.
+          </div>
+        )}
 
         {editingCardId && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-2 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-[#18181D] dark:text-zinc-100">
@@ -996,8 +1054,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleSave(true)}
-                        disabled={isSaving}
-                        className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                        disabled={isSaving || isViewer}
+                        title={isViewer ? 'Viewer access cannot save to this team workspace' : undefined}
+                        className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                       >
                         Save as New ({createCardCost} cr)
                       </button>
@@ -1005,8 +1064,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleSave(false)}
-                      disabled={isSaving}
-                      className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      disabled={isSaving || isViewer}
+                      title={isViewer ? 'Viewer access cannot save to this team workspace' : undefined}
+                      className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                     >
                       {saveSuccess ? (
                         <>
@@ -1166,14 +1226,14 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       <input
                         ref={bgImageInputRef}
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
                         onChange={(e) => void handleUploadCardImage('bg', e)}
                         className="hidden"
                       />
                       <input
                         ref={logoImageInputRef}
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
                         onChange={(e) => void handleUploadCardImage('logo', e)}
                         className="hidden"
                       />

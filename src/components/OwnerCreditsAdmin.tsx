@@ -62,6 +62,8 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   // Platform config
   const [config, setConfig] = useState<PlatformConfig | null>(null);
   const [proRetentionInput, setProRetentionInput] = useState('');
+  const [warningDaysInput, setWarningDaysInput] = useState('7, 3, 1');
+  const [autoDeleteExpired, setAutoDeleteExpired] = useState(true);
   const [proStorageInput, setProStorageInput] = useState('500');
   const [proCreditsInput, setProCreditsInput] = useState('');
   const [purchasesEnabled, setPurchasesEnabled] = useState(false);
@@ -86,6 +88,13 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         setProRetentionInput(
           res.config.proRetentionDays !== null ? String(res.config.proRetentionDays) : ''
         );
+        setWarningDaysInput(
+          (res.config.retentionWarningDays && res.config.retentionWarningDays.length > 0
+            ? res.config.retentionWarningDays
+            : [7, 3, 1]
+          ).join(', ')
+        );
+        setAutoDeleteExpired(res.config.autoDeleteExpiredCards !== false);
         setProStorageInput(String(res.config.proStorageLimit));
         setProCreditsInput(
           res.config.proCreditAllocation !== null ? String(res.config.proCreditAllocation) : ''
@@ -197,13 +206,22 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
       const proCreditAllocation = proCreditsInput.trim()
         ? Number(proCreditsInput.trim())
         : null;
+      const parsedWarningDays = warningDaysInput
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 30);
       const res = await apiOwnerUpdatePlatformConfig(token, {
         proRetentionDays,
+        retentionWarningDays: parsedWarningDays.length > 0 ? parsedWarningDays : [7, 3, 1],
+        autoDeleteExpiredCards: autoDeleteExpired,
         proStorageLimit: Number(proStorageInput) || 500,
         proCreditAllocation,
         creditPurchasesEnabled: purchasesEnabled,
       });
       setConfig(res.config);
+      setWarningDaysInput(
+        (res.config.retentionWarningDays || [7, 3, 1]).join(', ')
+      );
       setNotice('Platform configuration saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save configuration.');
@@ -643,14 +661,15 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Pro Retention Days (&gt;30, blank = unset)
+                Pro Retention Days (&ge;30, blank = unlimited)
               </label>
               <input
                 type="number"
-                min={31}
+                min={30}
+                max={3650}
                 value={proRetentionInput}
                 onChange={(e) => setProRetentionInput(e.target.value)}
-                placeholder="Unset until Stage 3 approval"
+                placeholder="Blank = never expires"
                 className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
             </div>
@@ -663,7 +682,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 min={0}
                 value={proCreditsInput}
                 onChange={(e) => setProCreditsInput(e.target.value)}
-                placeholder="Unset until approved"
+                placeholder="Unset unless configured"
                 className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
             </div>
@@ -681,6 +700,31 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Expiration Warning Intervals (days before expiry)
+              </label>
+              <input
+                type="text"
+                value={warningDaysInput}
+                onChange={(e) => setWarningDaysInput(e.target.value)}
+                placeholder="7, 3, 1"
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer pt-4">
+              <input
+                type="checkbox"
+                checked={autoDeleteExpired}
+                onChange={(e) => setAutoDeleteExpired(e.target.checked)}
+                className="h-4 w-4 rounded border-zinc-300"
+              />
+              <span>Automatically delete cards that expire without renewal</span>
+            </label>
           </div>
 
           <label className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">

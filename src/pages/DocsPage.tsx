@@ -238,18 +238,36 @@ export const DocsPage: React.FC<DocsPageProps> = ({
 
               <div>
                 <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                  3. Export &amp; Cloud Storage Specs
+                  3. Export, Asset &amp; Cloud Storage Specs
                 </h2>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
                   <li>Format: Uncompressed lossless PNG (sRGB) + Multi-Card Bulk ZIP</li>
+                  <li>Uploaded Assets: PNG, JPEG, WebP &amp; sanitized SVG vector logos/backdrops</li>
                   <li>Square 1:1 Dimensions: 1200 × 1200 px (up to 4800 × 4800 px at 4×)</li>
                   <li>Wide 16:9 Dimensions: 1600 × 900 px (up to 6400 × 3600 px at 4×)</li>
                   <li>Portrait 4:5 Dimensions: 1200 × 1500 px (up to 4800 × 6000 px at 4×)</li>
                   <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 4320 × 7680 px at 4×)</li>
                   <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
-                  <li>Storage Allowance: 25 saved cards (Free Starter) / 500 cards (Pro)</li>
+                  <li>Storage Allowance: 25 saved cards (Free Starter) / 500+ cards (Pro)</li>
                   <li>Cloud Save: Cloudflare R2 PNG snapshots, backdrop/logo assets &amp; metadata</li>
+                </ul>
+              </div>
+
+              <div>
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  4. Credit Economy &amp; Card Retention
+                </h2>
+                <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+                  Every new Free Starter account receives a one-time allocation of <strong className="text-zinc-950 dark:text-white">30 credits</strong> (up to 15 newly saved cards). Editing saved cards and downloading PNG exports are always free.
+                </p>
+                <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
+                  <li>New card / Duplicate card: 2 credits</li>
+                  <li>Renew card retention (+30 days): 2 credits</li>
+                  <li>Edit existing card / Download PNG: 0 credits (Free)</li>
+                  <li>Free Card Retention: 30 days with 7d, 3d &amp; 24h alerts before auto-deletion</li>
+                  <li>Pro Retention: Extended retention policy configured by your workspace tier</li>
+                  <li>Sharing &amp; Codes: Transfer credits by @username, redeem promo codes, or retire unused credits in Account / Dashboard</li>
                 </ul>
               </div>
             </div>
@@ -267,11 +285,9 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               </div>
               <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 dark:divide-[#27272A] dark:border-[#27272A]">
                 {[
-                  { keys: '⌘ + Shift + L', desc: 'Clip highlighted webpage selection into LogToCard' },
-                  { keys: '⌘ + Enter', desc: 'Commit quote & pulse preview ("Card It")' },
-                  { keys: '⌘ + E', desc: 'Export current card as high-resolution PNG' },
-                  { keys: '1 – 8', desc: 'Switch between the eight studio card themes' },
-                  { keys: 'Tab', desc: 'Cycle aspect ratio between Square 1:1 and Wide 16:9' },
+                  { keys: '⌘ / Ctrl + Shift + L', desc: 'Clip highlighted webpage selection into LogToCard' },
+                  { keys: '⌘ / Ctrl + Enter', desc: 'Reframe & pulse preview inside Card Studio' },
+                  { keys: '⌘ / Ctrl + E', desc: 'Export current card as high-resolution PNG inside Card Studio' },
                 ].map((shortcut) => (
                   <div
                     key={shortcut.keys}

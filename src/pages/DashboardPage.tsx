@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bookmark,
   Check,
+  Clock,
   CloudUpload,
   Copy,
   Download,
@@ -36,6 +37,7 @@ import {
   CardThemeId,
   CardVisibility,
   FolderRecord,
+  TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
 import { CreditSummary } from '../types/credits';
@@ -54,6 +56,7 @@ interface DashboardPageProps {
   storageStatus: StorageStatus;
   teams: TeamWorkspace[];
   activeTeamId: string | null;
+  activeTeamRole?: TeamMemberRole | null;
   onChangeActiveTeam: (teamId: string | null) => void;
   folders: FolderRecord[];
   onCreateFolder: (name: string) => Promise<void>;
@@ -61,6 +64,8 @@ interface DashboardPageProps {
   onAssignFolder: (cardId: string, folderId: string | null) => Promise<void>;
   onDuplicateCard: (cardId: string) => Promise<void>;
   onRestoreVersion: (cardId: string, versionId: string) => Promise<void>;
+  onRenewCard?: (cardId: string) => Promise<void>;
+  renewCardCost?: number;
   getMediaToken: () => Promise<string | null>;
   onNavigateStudio: () => void;
   onNavigateAccount: () => void;
@@ -79,6 +84,51 @@ interface DashboardPageProps {
   onCreditSummaryChange: (summary: CreditSummary) => void;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function formatCardRetention(expiresAtMs?: number | null): {
+  label: string;
+  urgent: boolean;
+  critical: boolean;
+  expiringSoon: boolean;
+  canRenew: boolean;
+} {
+  if (expiresAtMs === null) {
+    return {
+      label: 'Permanent retention',
+      urgent: false,
+      critical: false,
+      expiringSoon: false,
+      canRenew: false,
+    };
+  }
+  if (typeof expiresAtMs !== 'number' || !Number.isFinite(expiresAtMs)) {
+    return {
+      label: '',
+      urgent: false,
+      critical: false,
+      expiringSoon: false,
+      canRenew: false,
+    };
+  }
+  const remainingMs = Math.max(0, expiresAtMs - Date.now());
+  const daysLeft = Math.ceil(remainingMs / DAY_MS);
+  const dateLabel = new Date(expiresAtMs).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+  return {
+    label:
+      daysLeft <= 1
+        ? `Expires ${dateLabel} · <=24h left`
+        : `Expires ${dateLabel} · ${daysLeft}d left`,
+    urgent: daysLeft <= 7,
+    critical: daysLeft <= 1,
+    expiringSoon: daysLeft <= 7,
+    canRenew: true,
+  };
+}
+
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   isSignedIn,
   userLabel,
@@ -91,6 +141,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   storageStatus,
   teams,
   activeTeamId,
+  activeTeamRole = null,
   onChangeActiveTeam,
   folders,
   onCreateFolder,
@@ -98,6 +149,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onAssignFolder,
   onDuplicateCard,
   onRestoreVersion,
+  onRenewCard,
+  renewCardCost = 2,
   getMediaToken,
   onNavigateStudio,
   onNavigateAccount,
@@ -140,6 +193,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     () => teams.find((t) => t.id === activeTeamId) || null,
     [teams, activeTeamId]
   );
+
+  const isViewer = Boolean(activeTeam && activeTeamRole === 'viewer');
+
+  const expiringCards = useMemo(() => {
+    return cards
+      .filter((c) => typeof c.expiresAtMs === 'number' && formatCardRetention(c.expiresAtMs).expiringSoon)
+      .sort((a, b) => (a.expiresAtMs || 0) - (b.expiresAtMs || 0));
+  }, [cards]);
 
   const effectiveBrandKit = activeTeam ? activeTeam.brandKit : brandKit;
 
@@ -395,6 +456,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <span className="inline-flex items-center gap-1 font-medium text-zinc-900 dark:text-zinc-100">
                   <Users className="h-3 w-3" />
                   {activeTeam.name}
+                  {isViewer && (
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      (Read-only)
+                    </span>
+                  )}
                 </span>
               </>
             )}
@@ -621,6 +687,51 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         )}
       </div>
 
+      {/* Team Viewer Read-Only Notice */}
+      {activeTeam && isViewer && (
+        <div
+          role="status"
+          className="mt-5 rounded-xl border border-zinc-300 bg-zinc-50 px-4 py-3 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300"
+        >
+          You have <strong className="font-semibold text-zinc-950 dark:text-white">Viewer</strong> access in{' '}
+          {activeTeam.name}. You can preview and export cards, while editing, archiving, folder management, renewals, and deletion are restricted to Owners and Editors.
+        </div>
+      )}
+
+      {/* Expiring Cards Alert Strip */}
+      {expiringCards.length > 0 && (
+        <div
+          role="status"
+          className="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
+        >
+          <div className="flex items-start sm:items-center gap-2">
+            <Clock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-0" />
+            <span>
+              <strong className="font-semibold tabular-nums">
+                {expiringCards.length} {expiringCards.length === 1 ? 'card expires' : 'cards expire'} within 7 days.
+              </strong>{' '}
+              Renew retention (+30 days for {renewCardCost} credits) to prevent automatic removal.
+            </span>
+          </div>
+          {onRenewCard && !isViewer && serverToken && (
+            <button
+              type="button"
+              disabled={busyCardId === expiringCards[0].id}
+              onClick={() =>
+                void handleAction(
+                  expiringCards[0].id,
+                  'Card retention renewed for +30 days.',
+                  () => onRenewCard(expiringCards[0].id)
+                )
+              }
+              className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              Renew next (+30d · {renewCardCost} cr)
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Credit Economy Overview, Transfers & Redemption */}
       <div className="mt-5">
         <CreditsSection
@@ -680,22 +791,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               >
                 {folder.name} ({folderCount})
               </button>
-              <button
-                type="button"
-                aria-label={`Delete folder ${folder.name}`}
-                onClick={() => {
-                  if (activeFolderId === folder.id) setActiveFolderId('all');
-                  void onDeleteFolder(folder.id);
-                }}
-                className="inline-flex h-[32px] w-7 items-center justify-center rounded-r-md border border-l-0 border-zinc-200 bg-white text-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:text-white cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              {!isViewer && (
+                <button
+                  type="button"
+                  aria-label={`Delete folder ${folder.name}`}
+                  onClick={() => {
+                    if (activeFolderId === folder.id) setActiveFolderId('all');
+                    void onDeleteFolder(folder.id);
+                  }}
+                  className="inline-flex h-[32px] w-7 items-center justify-center rounded-r-md border border-l-0 border-zinc-200 bg-white text-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:text-white cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
           );
         })}
 
-        {showNewFolderInput ? (
+        {!isViewer && (showNewFolderInput ? (
           <form onSubmit={(e) => void handleCreateFolderSubmit(e)} className="inline-flex items-center gap-1.5">
             <input
               type="text"
@@ -733,7 +846,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <FolderPlus className="h-3.5 w-3.5" />
             New Folder
           </button>
-        )}
+        ))}
       </div>
 
       {/* Filters & Bulk Export Toolbar */}
@@ -870,6 +983,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             const confirmingDelete = confirmDeleteId === item.id;
             const isSelected = selectedIds.has(item.id);
             const versionCount = item.versions?.length || 0;
+            const retention = formatCardRetention(item.expiresAtMs);
 
             return (
               <article
@@ -929,6 +1043,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <p className="mt-0.5 text-xs text-zinc-500 truncate">
                       {item.author || 'Captured note'}
                     </p>
+                    {retention.label && (
+                      <p
+                        className={`mt-1.5 flex items-center gap-1 font-mono text-[11px] tabular-nums ${
+                          retention.critical
+                            ? 'font-semibold text-[#DC2626] dark:text-red-400'
+                            : retention.urgent
+                              ? 'font-semibold text-[#D97706] dark:text-amber-400'
+                              : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        <Clock className="h-3 w-3 shrink-0" />
+                        <span>{retention.label}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -945,7 +1073,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       <select
                         id={`card-folder-${item.id}`}
                         value={item.folderId || ''}
-                        disabled={isBusy}
+                        disabled={isBusy || isViewer}
                         onChange={(e) => {
                           const folderId = e.target.value || null;
                           void handleAction(
@@ -954,7 +1082,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             () => onAssignFolder(item.id, folderId)
                           );
                         }}
-                        className="min-h-[34px] max-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] cursor-pointer"
+                        className="min-h-[34px] max-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] cursor-pointer disabled:cursor-not-allowed"
                       >
                         <option value="">Unfiled</option>
                         {folders.map((f) => (
@@ -976,7 +1104,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <select
                       id={`card-visibility-${item.id}`}
                       value={item.visibility || 'private'}
-                      disabled={isBusy}
+                      disabled={isBusy || isViewer}
                       onChange={(event) => {
                         const visibility = event.target.value as CardVisibility;
                         void handleAction(
@@ -987,7 +1115,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           () => onSetVisibility(item.id, visibility)
                         );
                       }}
-                      className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
+                      className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer disabled:cursor-not-allowed"
                     >
                       <option value="private">Private</option>
                       <option value="public">Public</option>
@@ -999,25 +1127,49 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-[#27272A] flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={isBusy}
+                    disabled={isBusy || isViewer}
+                    title={isViewer ? 'Viewer access is read-only' : 'Edit in Studio'}
                     onClick={() => onEditCard(item)}
-                    className="inline-flex flex-1 min-h-[36px] items-center justify-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    className="inline-flex flex-1 min-h-[36px] items-center justify-center gap-1 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                   >
                     Edit
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
 
+                  {retention.canRenew && onRenewCard && serverToken && (
+                    <button
+                      type="button"
+                      disabled={isBusy || isViewer}
+                      title={
+                        isViewer
+                          ? 'Viewer access is read-only'
+                          : `Renew card retention for +30 days (${renewCardCost} credits)`
+                      }
+                      onClick={() =>
+                        void handleAction(
+                          item.id,
+                          'Card retention renewed for +30 days.',
+                          () => onRenewCard(item.id)
+                        )
+                      }
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px] font-medium tabular-nums text-zinc-800 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                    >
+                      <Clock className="h-3 w-3" />
+                      Renew +30d ({renewCardCost} cr)
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    disabled={isBusy}
-                    title="Duplicate card"
+                    disabled={isBusy || isViewer}
+                    title={isViewer ? 'Viewer access is read-only' : 'Duplicate card'}
                     aria-label="Duplicate card"
                     onClick={() =>
                       void handleAction(item.id, 'Card duplicated.', () =>
                         onDuplicateCard(item.id)
                       )
                     }
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Copy className="h-3.5 w-3.5" />
                   </button>
@@ -1025,11 +1177,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {versionCount > 0 && (
                     <button
                       type="button"
-                      disabled={isBusy}
-                      title="Version history"
+                      disabled={isBusy || isViewer}
+                      title={isViewer ? 'Viewer access is read-only' : 'Version history'}
                       aria-label={`Version history (${versionCount})`}
                       onClick={() => setHistoryCard(item)}
-                      className="inline-flex h-9 px-2 items-center justify-center gap-1 rounded-lg border border-zinc-200 text-[11px] font-mono tabular-nums text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                      className="inline-flex h-9 px-2 items-center justify-center gap-1 rounded-lg border border-zinc-200 text-[11px] font-mono tabular-nums text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       <History className="h-3.5 w-3.5" />
                       {versionCount}
@@ -1061,8 +1213,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <button
                     type="button"
-                    disabled={isBusy}
-                    title={item.imageUrl ? 'Re-upload PNG to R2' : 'Save PNG to R2'}
+                    disabled={isBusy || isViewer}
+                    title={
+                      isViewer
+                        ? 'Viewer access is read-only'
+                        : item.imageUrl
+                          ? 'Re-upload PNG to R2'
+                          : 'Save PNG to R2'
+                    }
                     onClick={() =>
                       void handleAction(
                         item.id,
@@ -1070,7 +1228,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         () => onUploadCardImage(item)
                       )
                     }
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     aria-label="Save PNG snapshot to R2"
                   >
                     <CloudUpload className="h-3.5 w-3.5" />
@@ -1126,8 +1284,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <button
                     type="button"
-                    disabled={isBusy}
-                    title={item.archived ? 'Restore card' : 'Archive card'}
+                    disabled={isBusy || isViewer}
+                    title={
+                      isViewer
+                        ? 'Viewer access is read-only'
+                        : item.archived
+                          ? 'Restore card'
+                          : 'Archive card'
+                    }
                     onClick={() =>
                       void handleAction(
                         item.id,
@@ -1135,7 +1299,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         () => onToggleArchive(item.id, !item.archived)
                       )
                     }
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     aria-label={item.archived ? 'Unarchive card' : 'Archive card'}
                   >
                     {item.archived ? (
@@ -1148,7 +1312,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {confirmingDelete ? (
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || isViewer}
                       onClick={() => {
                         setConfirmDeleteId(null);
                         void handleAction(item.id, 'Card deleted.', () =>
@@ -1162,11 +1326,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || isViewer}
                       onClick={() => setConfirmDeleteId(item.id)}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       aria-label="Delete card"
-                      title="Delete card"
+                      title={isViewer ? 'Viewer access is read-only' : 'Delete card'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

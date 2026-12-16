@@ -1,0 +1,599 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createApiApp } from '../server/createApp.ts';
+import { DAY_MS, processCardRetention } from '../server/retentionService.ts';
+import { StoreData } from '../server/storeTypes.ts';
+
+interface TestClient {
+  baseUrl: string;
+  storePath: string;
+  close: () => Promise<void>;
+  request: <T = Record<string, unknown>>(
+    method: string,
+    urlPath: string,
+    options?: {
+      token?: string;
+      body?: unknown;
+      rawBody?: string;
+      contentType?: string;
+    }
+  ) => Promise<{ status: number; contentType: string; text: string; data: T }>;
+}
+
+async function createTestServer(): Promise<{
+  client: TestClient;
+  cleanup: () => Promise<void>;
+}> {
+  const tempDir = await fs.mkdtemp(
+    path.join(os.tmpdir(), 'logtocard-platform-test-')
+  );
+  const storePath = path.join(tempDir, 'store.json');
+  const app = createApiApp({ storePath, disableR2: true });
+  const server = http.createServer(app);
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') {
+    throw new Error('Failed to bind test HTTP server.');
+  }
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const client: TestClient = {
+    baseUrl,
+    storePath,
+    async close() {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    },
+    async request<T = Record<string, unknown>>(
+      method: string,
+      urlPath: string,
+      options?: {
+        token?: string;
+        body?: unknown;
+        rawBody?: string;
+        contentType?: string;
+      }
+    ) {
+      const headers: Record<string, string> = {};
+      if (options?.token) headers.Authorization = `Bearer ${options.token}`;
+      let payload: string | undefined;
+      if (options?.rawBody !== undefined) {
+        headers['Content-Type'] = options.contentType || 'application/json';
+        payload = options.rawBody;
+      } else if (options?.body !== undefined) {
+        headers['Content-Type'] = options.contentType || 'application/json';
+        payload = JSON.stringify(options.body);
+      }
+
+      const res = await fetch(`${baseUrl}${urlPath}`, {
+        method,
+        headers,
+        body: payload,
+      });
+      const text = await res.text();
+      const contentType = res.headers.get('content-type') || '';
+      let data = {} as T;
+      if (text && contentType.includes('application/json')) {
+        data = JSON.parse(text) as T;
+      }
+      return { status: res.status, contentType, text, data };
+    },
+  };
+
+  return {
+    client,
+    async cleanup() {
+      await client.close();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function signupUser(
+  client: TestClient,
+  input: { username: string; fullName: string; email: string }
+) {
+  const res = await client.request<{
+    token: string;
+    user: { id: string; username: string; creditsBalance: number; plan: string };
+    error?: string;
+  }>('POST', '/api/auth/signup', {
+    body: {
+      username: input.username,
+      fullName: input.fullName,
+      email: input.email,
+      password: 'Password123',
+      confirmPassword: 'Password123',
+    },
+  });
+  assert.equal(
+    res.status,
+    201,
+    `Expected 201 signup, got ${res.status}: ${res.data.error}`
+  );
+  return res.data;
+}
+
+test('Initial 30-day expiry, official exemption, +30d renewal, idempotency, and 402 low-balance guard', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const alice = await signupUser(client, {
+      username: 'ret_alice',
+      fullName: 'Retention Alice',
+      email: 'ret_alice@example.com',
+    });
+
+    // Official changelog cards seeded in explore must have no expiration
+    const explore = await client.request<{
+      cards: Array<{ ownerUsername?: string; expiresAtMs?: number | null }>;
+    }>('GET', '/api/explore');
+    assert.equal(explore.status, 200);
+    const official = explore.data.cards.find((c) => c.ownerUsername === 'logtocard');
+    assert.ok(official, 'Expected seeded @logtocard card');
+    assert.equal(official.expiresAtMs ?? null, null);
+
+    // Newly created Free card starts with 30-day retention
+    const beforeCreate = Date.now();
+    const created = await client.request<{
+      card: { id: string; expiresAtMs: number | null; retentionDays: number | null };
+      creditSummary: { balance: number };
+    }>('POST', '/api/cards', {
+      token: alice.token,
+      body: {
+        quote: 'Retain my quote for thirty days',
+        author: '@ret_alice',
+        theme: 'midnight-dark',
+        font: 'sans',
+        aspectRatio: '1:1',
+        idempotencyKey: 'ret_create_1',
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.card.retentionDays, 30);
+    assert.ok(typeof created.data.card.expiresAtMs === 'number');
+    assert.ok(created.data.card.expiresAtMs >= beforeCreate + 29 * DAY_MS);
+    assert.equal(created.data.creditSummary.balance, 28);
+
+    // Renew +30d deducts 2 credits and deduplicates on matching idempotencyKey
+    const firstExpiry = created.data.card.expiresAtMs!;
+    const renew1 = await client.request<{
+      card: { expiresAtMs: number; retentionDays: number };
+      creditSummary: { balance: number };
+      deduplicated: boolean;
+    }>('POST', `/api/cards/${created.data.card.id}/renew`, {
+      token: alice.token,
+      body: { idempotencyKey: 'rnw_key_1' },
+    });
+    assert.equal(renew1.status, 200);
+    assert.equal(renew1.data.deduplicated, false);
+    assert.equal(renew1.data.creditSummary.balance, 26);
+    assert.ok(renew1.data.card.expiresAtMs >= firstExpiry + 29 * DAY_MS);
+
+    const renewDup = await client.request<{
+      creditSummary: { balance: number };
+      deduplicated: boolean;
+    }>('POST', `/api/cards/${created.data.card.id}/renew`, {
+      token: alice.token,
+      body: { idempotencyKey: 'rnw_key_1' },
+    });
+    assert.equal(renewDup.status, 200);
+    assert.equal(renewDup.data.deduplicated, true);
+    assert.equal(renewDup.data.creditSummary.balance, 26);
+
+    // Burn remaining 26 credits and confirm renewal fails with 402
+    const burn = await client.request('POST', '/api/credits/remove', {
+      token: alice.token,
+      body: { amount: 26, confirmed: true, idempotencyKey: 'burn_all_26' },
+    });
+    assert.equal(burn.status, 200);
+
+    const lowRenew = await client.request<{ error: string }>(
+      'POST',
+      `/api/cards/${created.data.card.id}/renew`,
+      {
+        token: alice.token,
+        body: { idempotencyKey: 'rnw_key_low' },
+      }
+    );
+    assert.equal(lowRenew.status, 402);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('processCardRetention triggers non-duplicate [7, 3, 1] warnings, custom warning config, and expired cleanup', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'ret_owner',
+      fullName: 'Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const bob = await signupUser(client, {
+      username: 'ret_bob',
+      fullName: 'Bob',
+      email: 'ret_bob@example.com',
+    });
+
+    // Configure custom warning schedule [10, 2]
+    const cfgRes = await client.request('PATCH', '/api/owner/platform-config', {
+      token: owner.token,
+      body: {
+        retentionWarningDays: [10, 2],
+        autoDeleteExpiredCards: true,
+      },
+    });
+    assert.equal(cfgRes.status, 200);
+
+    const cardRes = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: bob.token,
+        body: { quote: 'Expiring soon card', author: '@ret_bob' },
+      }
+    );
+    assert.equal(cardRes.status, 201);
+    const cardId = cardRes.data.card.id;
+
+    // Directly simulate approaching 9d left and expired states against the store helper
+    const raw = await fs.readFile(client.storePath, 'utf8');
+    const store = JSON.parse(raw) as StoreData;
+    const now = Date.now();
+    const targetCard = store.cards.find((c) => c.id === cardId)!;
+    targetCard.expiresAtMs = now + 9 * DAY_MS;
+
+    const pass1 = processCardRetention(store, { now });
+    assert.equal(pass1.warningsSent, 1);
+    assert.deepEqual(targetCard.expirationWarningsSent, [10]);
+
+    // Running again at same timestamp must NOT duplicate notification
+    const pass1Dup = processCardRetention(store, { now });
+    assert.equal(pass1Dup.warningsSent, 0);
+
+    // At 36h left, triggers threshold 2 without re-sending 10
+    targetCard.expiresAtMs = now + Math.round(1.5 * DAY_MS);
+    const pass2 = processCardRetention(store, { now });
+    assert.equal(pass2.warningsSent, 1);
+    assert.deepEqual(targetCard.expirationWarningsSent, [10, 2]);
+
+    // Once expired, auto-delete removes the card and emits deletion notice
+    targetCard.expiresAtMs = now - 1000;
+    const pass3 = processCardRetention(store, { now });
+    assert.equal(pass3.deletedCards.length, 1);
+    assert.equal(pass3.deletedCards[0].id, cardId);
+    assert.equal(store.cards.some((c) => c.id === cardId), false);
+    assert.ok(
+      store.notifications.some(
+        (n) => n.userId === bob.user.id && n.title === 'Expired card removed'
+      )
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Pro tier enforcement on create/update/duplicate and owner Pro config allocation', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'tier_owner',
+      fullName: 'Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const starter = await signupUser(client, {
+      username: 'tier_starter',
+      fullName: 'Starter User',
+      email: 'starter_tier@example.com',
+    });
+
+    // Owner configures Pro credit allocation = 100, retention = 365 days, storage = 750
+    const cfg = await client.request('PATCH', '/api/owner/platform-config', {
+      token: owner.token,
+      body: {
+        proCreditAllocation: 100,
+        proRetentionDays: 365,
+        proStorageLimit: 750,
+      },
+    });
+    assert.equal(cfg.status, 200);
+
+    // Starter tries to create with Pro theme -> 403
+    const proThemeCreate = await client.request<{ error: string }>(
+      'POST',
+      '/api/cards',
+      {
+        token: starter.token,
+        body: {
+          quote: 'Blocked pro theme',
+          theme: 'pro-obsidian-brass',
+        },
+      }
+    );
+    assert.equal(proThemeCreate.status, 403);
+
+    // Starter tries to create with Pro layout right alignment -> 403
+    const proAlignCreate = await client.request<{ error: string }>(
+      'POST',
+      '/api/cards',
+      {
+        token: starter.token,
+        body: {
+          quote: 'Blocked pro alignment',
+          layout: { textAlign: 'right' },
+        },
+      }
+    );
+    assert.equal(proAlignCreate.status, 403);
+
+    // Starter creates valid card, then tries PUT with Pro font -> 403
+    const okCreate = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: starter.token,
+        body: {
+          quote: 'Core free card',
+          theme: 'midnight-dark',
+          font: 'sans',
+        },
+      }
+    );
+    assert.equal(okCreate.status, 201);
+
+    const proFontPut = await client.request<{ error: string }>(
+      'PUT',
+      `/api/cards/${okCreate.data.card.id}`,
+      {
+        token: starter.token,
+        body: {
+          font: 'fraunces',
+        },
+      }
+    );
+    assert.equal(proFontPut.status, 403);
+
+    // Upgrade user to Pro via /api/workspace -> receives 100 Pro allocation (once) + 750 storageLimit
+    const upgrade = await client.request<{
+      user: {
+        plan: string;
+        storageLimit: number;
+        creditsBalance: number;
+      };
+    }>('POST', '/api/workspace', {
+      token: starter.token,
+      body: { plan: 'pro', customWatermark: 'studio.starter' },
+    });
+    assert.equal(upgrade.status, 200);
+    assert.equal(upgrade.data.user.plan, 'pro');
+    assert.equal(upgrade.data.user.storageLimit, 750);
+    assert.equal(upgrade.data.user.creditsBalance, 128); // 28 remaining + 100 Pro grant
+
+    // Saving Pro again must NOT grant the 100 Pro allocation twice
+    const upgradeAgain = await client.request<{
+      user: { creditsBalance: number };
+    }>('POST', '/api/workspace', {
+      token: starter.token,
+      body: { plan: 'pro', customWatermark: 'studio.starter2' },
+    });
+    assert.equal(upgradeAgain.status, 200);
+    assert.equal(upgradeAgain.data.user.creditsBalance, 128);
+
+    // Now Pro font & Pro theme & 365-day retention succeed
+    const proCard = await client.request<{
+      card: { id: string; theme: string; retentionDays: number | null };
+    }>('POST', '/api/cards', {
+      token: starter.token,
+      body: {
+        quote: 'Pro atelier card',
+        theme: 'pro-obsidian-brass',
+        font: 'fraunces',
+        layout: { textAlign: 'right' },
+      },
+    });
+    assert.equal(proCard.status, 201);
+    assert.equal(proCard.data.card.theme, 'pro-obsidian-brass');
+    assert.equal(proCard.data.card.retentionDays, 365);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('SVG upload sanitization, safe sandbox serving headers, and rejection of unsafe XML/DOCTYPE', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const user = await signupUser(client, {
+      username: 'svg_creator',
+      fullName: 'SVG Creator',
+      email: 'svg@example.com',
+    });
+
+    const dirtySvg = `<svg viewBox="0 0 64 64"><script>alert(1)</script><foreignObject><div>xss</div></foreignObject><circle cx="32" cy="32" r="24" fill="#111" onload="alert(2)" /></svg>`;
+    const encodedDirty = `data:image/svg+xml;base64,${Buffer.from(dirtySvg, 'utf8').toString('base64')}`;
+
+    const upRes = await client.request<{
+      assetKey: string;
+      assetUrl: string;
+      storage: string;
+    }>('POST', '/api/media/upload-asset', {
+      token: user.token,
+      body: { imageBase64: encodedDirty },
+    });
+    assert.equal(upRes.status, 201);
+    assert.ok(upRes.data.assetKey.endsWith('.svg'));
+    assert.ok(upRes.data.assetUrl.endsWith('.svg'));
+
+    const assetFetch = await fetch(`${client.baseUrl}${upRes.data.assetUrl}`);
+    assert.equal(assetFetch.status, 200);
+    assert.ok(
+      (assetFetch.headers.get('content-type') || '').includes('image/svg+xml')
+    );
+    assert.equal(assetFetch.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok(
+      (assetFetch.headers.get('content-security-policy') || '').includes('sandbox')
+    );
+    const servedSvg = await assetFetch.text();
+    assert.equal(servedSvg.includes('<script'), false);
+    assert.equal(servedSvg.includes('foreignObject'), false);
+    assert.equal(servedSvg.includes('onload='), false);
+    assert.ok(servedSvg.includes('<circle'));
+
+    // Reject SVG with <!ENTITY / <!DOCTYPE declarations
+    const xxeSvg = `<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg viewBox="0 0 10 10"><text>&xxe;</text></svg>`;
+    const xxeRes = await client.request<{ error: string }>(
+      'POST',
+      '/api/media/upload-asset',
+      {
+        token: user.token,
+        body: {
+          imageBase64: `data:image/svg+xml;base64,${Buffer.from(xxeSvg, 'utf8').toString('base64')}`,
+        },
+      }
+    );
+    assert.equal(xxeRes.status, 400);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Team folder isolation and strict Viewer RBAC even if viewer created the card earlier', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const teamOwner = await signupUser(client, {
+      username: 'team_lead',
+      fullName: 'Team Lead',
+      email: 'team_lead@example.com',
+    });
+    const teammate = await signupUser(client, {
+      username: 'team_mate',
+      fullName: 'Team Mate',
+      email: 'team_mate@example.com',
+    });
+    const outsider = await signupUser(client, {
+      username: 'team_outsider',
+      fullName: 'Outsider',
+      email: 'team_outsider@example.com',
+    });
+
+    const teamRes = await client.request<{ team: { id: string } }>(
+      'POST',
+      '/api/teams',
+      {
+        token: teamOwner.token,
+        body: { name: 'Editorial Desk' },
+      }
+    );
+    assert.equal(teamRes.status, 201);
+    const teamId = teamRes.data.team.id;
+
+    // Non-member cannot list team folders
+    const leakRes = await client.request<{ error: string }>(
+      'GET',
+      `/api/folders?teamId=${encodeURIComponent(teamId)}`,
+      { token: outsider.token }
+    );
+    assert.equal(leakRes.status, 403);
+
+    // Invite teammate as editor; teammate creates a team card
+    const invEditor = await client.request(
+      'POST',
+      `/api/teams/${teamId}/members`,
+      {
+        token: teamOwner.token,
+        body: { identifier: 'team_mate', role: 'editor' },
+      }
+    );
+    assert.equal(invEditor.status, 200);
+
+    const teamCard = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: teammate.token,
+        body: {
+          quote: 'Team collaborative card',
+          teamId,
+        },
+      }
+    );
+    assert.equal(teamCard.status, 201);
+    const cardId = teamCard.data.card.id;
+
+    // Downgrade teammate to viewer (remove & re-invite as viewer)
+    await client.request(
+      'DELETE',
+      `/api/teams/${teamId}/members/${teammate.user.id}`,
+      { token: teamOwner.token }
+    );
+    const invViewer = await client.request(
+      'POST',
+      `/api/teams/${teamId}/members`,
+      {
+        token: teamOwner.token,
+        body: { identifier: 'team_mate', role: 'viewer' },
+      }
+    );
+    assert.equal(invViewer.status, 200);
+
+    // Viewer can still read team folders & cards, but CANNOT edit, patch, renew, or delete the team card
+    const viewerFolders = await client.request('GET', `/api/folders?teamId=${teamId}`, {
+      token: teammate.token,
+    });
+    assert.equal(viewerFolders.status, 200);
+
+    const viewerPut = await client.request('PUT', `/api/cards/${cardId}`, {
+      token: teammate.token,
+      body: { quote: 'Should fail for downgraded viewer' },
+    });
+    assert.equal(viewerPut.status, 404);
+
+    const viewerPatch = await client.request('PATCH', `/api/cards/${cardId}`, {
+      token: teammate.token,
+      body: { visibility: 'public' },
+    });
+    assert.equal(viewerPatch.status, 404);
+
+    const viewerDelete = await client.request('DELETE', `/api/cards/${cardId}`, {
+      token: teammate.token,
+    });
+    assert.equal(viewerDelete.status, 404);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Malformed JSON bodies and unknown /api routes always return structured JSON errors', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const badJson = await client.request<{ error: string }>(
+      'POST',
+      '/api/auth/signin',
+      {
+        rawBody: '{"identifier": "broken',
+        contentType: 'application/json',
+      }
+    );
+    assert.equal(badJson.status, 400);
+    assert.ok(badJson.contentType.includes('application/json'));
+    assert.equal(typeof badJson.data.error, 'string');
+
+    const notFound = await client.request<{ error: string }>(
+      'GET',
+      '/api/non-existent-route'
+    );
+    assert.equal(notFound.status, 404);
+    assert.ok(notFound.contentType.includes('application/json'));
+    assert.equal(typeof notFound.data.error, 'string');
+  } finally {
+    await cleanup();
+  }
+});

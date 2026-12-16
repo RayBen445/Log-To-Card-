@@ -50,6 +50,7 @@ import {
   apiGetTeams,
   apiKontyraLogout,
   apiPatchCard,
+  apiRenewCardRetention,
   apiRestoreCardVersion,
   apiSaveCardWithCredits,
   apiSignIn,
@@ -88,6 +89,7 @@ import {
   DEFAULT_BRAND_KIT,
   FolderRecord,
   resolveCardLayout,
+  TeamMemberRole,
   TeamWorkspace,
 } from './types/card';
 import { AppPage, ClipQueryParams, DocPageId, ParsedRoute, parsePathname } from './types/routes';
@@ -428,6 +430,12 @@ function MainApp() {
       : null;
 
   const activeTeam = teams.find((t) => t.id === activeTeamId) || null;
+  const activeTeamRole: TeamMemberRole | null =
+    activeTeam && serverUser
+      ? activeTeam.ownerId === serverUser.id
+        ? 'owner'
+        : activeTeam.members.find((m) => m.userId === serverUser.id)?.role || null
+      : null;
   const activePlan: PlanTier = serverUser ? serverUser.plan : fbWorkspace.plan;
   const activeWatermark = activeTeam
     ? activeTeam.brandKit.watermarkText
@@ -929,6 +937,23 @@ function MainApp() {
     setSavedCards((prev) => prev.map((c) => (c.id === cardId ? restored : c)));
   };
 
+  const handleRenewCardRetention = async (cardId: string) => {
+    if (!serverToken || !serverUser) return;
+    const renewed = await apiRenewCardRetention(
+      serverToken,
+      cardId,
+      createIdempotencyKey('rnw')
+    );
+    setSavedCards((prev) =>
+      prev.map((c) => (c.id === cardId ? renewed.card : c))
+    );
+    if (renewed.creditSummary) {
+      applyCreditSummary(renewed.creditSummary);
+    } else {
+      void refreshCreditSummary();
+    }
+  };
+
   const handleTrackExport = (cardId: string) => {
     setSavedCards((prev) =>
       prev.map((c) =>
@@ -964,6 +989,10 @@ function MainApp() {
             : prev
         );
       }
+      void refreshCreditSummary();
+      void apiGetCards(serverToken, activeTeamId)
+        .then((nextCards) => setSavedCards(nextCards))
+        .catch(() => {});
       return;
     }
     if (!fbUser) return;
@@ -1006,6 +1035,10 @@ function MainApp() {
     if (serverToken && serverUser) {
       const updated = await apiUpdateAccount(serverToken, { plan });
       setServerUser(updated);
+      void refreshCreditSummary();
+      void apiGetCards(serverToken, activeTeamId)
+        .then((nextCards) => setSavedCards(nextCards))
+        .catch(() => {});
     } else if (fbUid) {
       await updateWorkspacePreferences(fbUid, { plan });
       setFbWorkspace((prev) => ({ ...prev, plan }));
@@ -1119,6 +1152,7 @@ function MainApp() {
                 editingCardId={editingCardId}
                 teams={teams}
                 activeTeamId={activeTeamId}
+                activeTeamRole={activeTeamRole}
                 onChangeActiveTeam={setActiveTeamId}
                 onCancelEdit={() => setEditingCardId(null)}
                 onNavigateSignIn={() => navigate('signin')}
@@ -1234,6 +1268,7 @@ function MainApp() {
               storageStatus={storageStatus}
               teams={teams}
               activeTeamId={activeTeamId}
+              activeTeamRole={activeTeamRole}
               onChangeActiveTeam={setActiveTeamId}
               folders={folders}
               onCreateFolder={handleCreateFolder}
@@ -1241,6 +1276,8 @@ function MainApp() {
               onAssignFolder={handleAssignFolder}
               onDuplicateCard={handleDuplicateCard}
               onRestoreVersion={handleRestoreVersion}
+              onRenewCard={handleRenewCardRetention}
+              renewCardCost={creditSummary?.costs.renewRetention ?? 2}
               getMediaToken={getMediaToken}
               onNavigateStudio={() => navigate('studio')}
               onNavigateAccount={() => navigate('account')}

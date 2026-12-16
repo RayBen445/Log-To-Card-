@@ -10,17 +10,17 @@ interface PricingSectionProps {
 const STARTER_FEATURES = [
   '12 Core & Festive Season themes + 4 templates',
   '5 built-in fonts with Left & Center alignment',
-  '1:1 Square & 16:9 Wide PNG exports (1×)',
-  '25 cloud-saved cards & Explore public gallery',
-  'Permanent LogToCard · Kontyra attribution mark',
+  '30 starter credits (2 credits/new card, free edits & PNG exports)',
+  '30-day card retention with 2-credit renewal + 25 cloud-saved cards',
+  'PNG/JPG/WebP & SVG logo uploads + permanent LogToCard · Kontyra mark',
 ];
 
 const PRO_FEATURES = [
   'Everything in Free Starter',
   '4 Pro Studio themes, luxury fonts & custom font uploads (.woff2/.ttf)',
-  'Custom Brand Kit, accent colors & header watermark',
+  'Custom Brand Kit, SVG logo badges & header watermark',
   '2× Retina & 4× ultra-high-resolution PNG exports',
-  'Advanced positioning, layering & 500 saved cards + Analytics',
+  'Extended Pro card retention, advanced positioning & 500 saved cards + Analytics',
 ];
 
 export const PricingSection: React.FC<PricingSectionProps> = ({

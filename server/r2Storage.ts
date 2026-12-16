@@ -234,7 +234,7 @@ function resolveLocalMediaPath(
     !safeFolder ||
     !safeOwner ||
     !safeFile ||
-    !/\.(png|jpg|webp)$/i.test(safeFile)
+    !/\.(png|jpg|webp|svg)$/i.test(safeFile)
   ) {
     throw new Error('Invalid media path');
   }
@@ -249,7 +249,7 @@ function resolveLocalMediaPath(
 export async function uploadCardAsset(
   ownerId: string,
   buffer: Buffer,
-  ext: 'png' | 'jpg' | 'webp'
+  ext: 'png' | 'jpg' | 'webp' | 'svg'
 ): Promise<{ assetKey: string; assetUrl: string; storage: 'r2' | 'local' }> {
   const safeOwner = sanitizeSegment(ownerId);
   if (!safeOwner) {
@@ -257,7 +257,13 @@ export async function uploadCardAsset(
   }
   const { accountId, apiToken, bucketName, publicUrl, folderPrefix } = getR2Env();
   const contentType =
-    ext === 'jpg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+    ext === 'jpg'
+      ? 'image/jpeg'
+      : ext === 'webp'
+        ? 'image/webp'
+        : ext === 'svg'
+          ? 'image/svg+xml; charset=utf-8'
+          : 'image/png';
   const fileId = `asset-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
   const assetKey = `${folderPrefix}/assets_${safeOwner}/${fileId}`;
   const hasHttpsPublicUrl = Boolean(publicUrl && publicUrl.startsWith('https://'));
@@ -317,7 +323,7 @@ export async function deleteCardAssetObject(assetKey: string): Promise<boolean> 
     prefix !== folderPrefix ||
     !safeOwnerFolder.startsWith('assets_') ||
     !safeFile ||
-    !/\.(png|jpg|webp)$/i.test(safeFile)
+    !/\.(png|jpg|webp|svg)$/i.test(safeFile)
   ) {
     return false;
   }
@@ -352,14 +358,16 @@ export async function readCardAsset(
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
   const safeOwner = sanitizeSegment(ownerId);
   const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
-  if (!safeOwner || !safeFile || !/\.(png|jpg|webp)$/i.test(safeFile)) {
+  if (!safeOwner || !safeFile || !/\.(png|jpg|webp|svg)$/i.test(safeFile)) {
     return null;
   }
   const contentType = safeFile.endsWith('.jpg')
     ? 'image/jpeg'
     : safeFile.endsWith('.webp')
       ? 'image/webp'
-      : 'image/png';
+      : safeFile.endsWith('.svg')
+        ? 'image/svg+xml; charset=utf-8'
+        : 'image/png';
 
   const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
   const key = `${folderPrefix}/assets_${safeOwner}/${safeFile}`;

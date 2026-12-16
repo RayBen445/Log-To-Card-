@@ -66,6 +66,9 @@ export interface SavedCardRecord extends CardState {
   lastExportedAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
+  expiresAtMs?: number | null;
+  retentionDays?: number | null;
+  lastRenewedAtMs?: number;
 }
 
 export interface ServerCard extends CardState {
@@ -456,9 +459,22 @@ export function subscribeSavedCards(
 // --- Server Auth, Kontyra SSO, Account, Cards & R2 Media Helpers ---
 
 async function parseApiResponse<T>(res: Response): Promise<T> {
-  const json = (await res.json()) as T & { error?: string };
+  const raw = await res.text();
+  let json: (T & { error?: string }) | null = null;
+  if (raw.trim()) {
+    try {
+      json = JSON.parse(raw) as T & { error?: string };
+    } catch {
+      json = null;
+    }
+  }
   if (!res.ok) {
-    throw new Error(json.error || 'Request failed.');
+    throw new Error(
+      json?.error || `Server error (${res.status}). Please try again shortly.`
+    );
+  }
+  if (!json) {
+    throw new Error('Unexpected non-JSON response from server.');
   }
   return json;
 }
@@ -737,6 +753,32 @@ export async function apiDuplicateCard(
 ): Promise<SavedCardRecord> {
   const data = await apiDuplicateCardWithCredits(token, cardId, idempotencyKey);
   return data.card;
+}
+
+export async function apiRenewCardRetention(
+  token: string,
+  cardId: string,
+  idempotencyKey?: string
+): Promise<{
+  card: SavedCardRecord;
+  creditSummary?: CreditSummary;
+  transaction?: CreditTransaction;
+  deduplicated?: boolean;
+}> {
+  const res = await fetch(`/api/cards/${encodeURIComponent(cardId)}/renew`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(idempotencyKey ? { idempotencyKey } : {}),
+  });
+  return parseApiResponse<{
+    card: SavedCardRecord;
+    creditSummary?: CreditSummary;
+    transaction?: CreditTransaction;
+    deduplicated?: boolean;
+  }>(res);
 }
 
 export async function apiRestoreCardVersion(

@@ -131,6 +131,10 @@ export interface StoredCard {
   lastExportedAtMs: number;
   createdAtMs: number;
   updatedAtMs: number;
+  expiresAtMs?: number | null;
+  retentionDays?: number | null;
+  lastRenewedAtMs?: number;
+  expirationWarningsSent?: number[];
 }
 
 export interface StoredFolder {
@@ -321,6 +325,8 @@ export interface StoredPlatformConfig {
   cardRenewCost: number;
   freeRetentionDays: number;
   proRetentionDays: number | null;
+  retentionWarningDays: number[];
+  autoDeleteExpiredCards: boolean;
   proStorageLimit: number;
   proCreditAllocation: number | null;
   creditPurchasesEnabled: boolean;

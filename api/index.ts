@@ -1,7 +1,25 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Express, Request, Response } from 'express';
 import { createApiApp } from '../server/createApp.ts';
 
-const app = createApiApp();
+let cachedApp: Express | null = null;
+
+function getApp(): Express {
+  if (!cachedApp) {
+    cachedApp = createApiApp();
+  }
+  return cachedApp;
+}
+
+function sendJsonFallbackError(res: ServerResponse, status: number, message: string) {
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify({ error: message }));
+}
 
 export default function handler(req: IncomingMessage, res: ServerResponse) {
   if (req.url) {
@@ -20,5 +38,23 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
     }
   }
 
-  return app(req, res);
+  try {
+    const app = getApp();
+    return app(req as Request, res as Response, (err?: unknown) => {
+      console.error('Unhandled Express handler error:', err);
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'A server error occurred while processing this request.';
+      sendJsonFallbackError(res, 500, message);
+    });
+  } catch (err) {
+    console.error('API function invocation failed:', err);
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'API server failed to initialize.';
+    sendJsonFallbackError(res, 500, message);
+    return undefined;
+  }
 }

@@ -15,6 +15,8 @@ export const CARD_CREATE_COST = 2;
 export const CARD_RENEW_COST = 2;
 export const OFFICIAL_SYSTEM_USER_ID = 'usr_logtocard_official';
 
+export const DEFAULT_RETENTION_WARNING_DAYS = [7, 3, 1];
+
 export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig {
   return {
     freeInitialCredits: INITIAL_FREE_CREDITS,
@@ -22,6 +24,8 @@ export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig
     cardRenewCost: CARD_RENEW_COST,
     freeRetentionDays: 30,
     proRetentionDays: null,
+    retentionWarningDays: [...DEFAULT_RETENTION_WARNING_DAYS],
+    autoDeleteExpiredCards: true,
     proStorageLimit: 500,
     proCreditAllocation: null,
     creditPurchasesEnabled: false,
@@ -40,9 +44,20 @@ export function normalizePlatformConfig(
   const proRetentionDays =
     typeof raw.proRetentionDays === 'number' &&
     Number.isFinite(raw.proRetentionDays) &&
-    raw.proRetentionDays > 30
-      ? Math.round(raw.proRetentionDays)
+    raw.proRetentionDays >= 30
+      ? Math.min(3650, Math.round(raw.proRetentionDays))
       : null;
+  const retentionWarningDays = Array.isArray(raw.retentionWarningDays)
+    ? Array.from(
+        new Set(
+          raw.retentionWarningDays
+            .map((d) => (typeof d === 'number' && Number.isFinite(d) ? Math.round(d) : NaN))
+            .filter((d) => Number.isInteger(d) && d >= 1 && d <= 30)
+        )
+      )
+        .sort((a, b) => b - a)
+        .slice(0, 6)
+    : [];
   const proCreditAllocation =
     typeof raw.proCreditAllocation === 'number' &&
     Number.isFinite(raw.proCreditAllocation) &&
@@ -62,6 +77,12 @@ export function normalizePlatformConfig(
     cardRenewCost: CARD_RENEW_COST,
     freeRetentionDays: 30,
     proRetentionDays,
+    retentionWarningDays:
+      retentionWarningDays.length > 0
+        ? retentionWarningDays
+        : [...DEFAULT_RETENTION_WARNING_DAYS],
+    autoDeleteExpiredCards:
+      typeof raw.autoDeleteExpiredCards === 'boolean' ? raw.autoDeleteExpiredCards : true,
     proStorageLimit,
     proCreditAllocation,
     creditPurchasesEnabled: Boolean(raw.creditPurchasesEnabled),
