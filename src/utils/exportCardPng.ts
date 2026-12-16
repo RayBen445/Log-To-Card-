@@ -2,9 +2,12 @@ import {
   CARD_THEMES,
   CardFontId,
   CardLayoutConfig,
+  CardTextRangeStylePatch,
   CardState,
+  CardShapeElement,
   CardThemeId,
   getCardPixelDimensions,
+  getCardTextRuns,
   resolveCardLayout,
 } from '../types/card';
 import { registerAllStoredCustomFonts } from './customFonts';
@@ -110,6 +113,51 @@ function resolveEffectivePattern(
   return 'none';
 }
 
+export async function drawCardImageLayers(
+  ctx: CanvasRenderingContext2D,
+  card: CardState,
+  width: number,
+  height: number
+): Promise<void> {
+  for (const layer of card.imageMedia?.imageLayers || []) {
+    const image = await loadImageForCanvas(layer.imageUrl);
+    if (!image || image.naturalWidth <= 0 || image.naturalHeight <= 0) continue;
+    const boxWidth = (width * layer.width) / 100;
+    const boxHeight = (height * layer.height) / 100;
+    ctx.save();
+    ctx.translate((width * layer.x) / 100, (height * layer.y) / 100);
+    ctx.rotate((layer.rotation * Math.PI) / 180);
+    ctx.globalAlpha *= layer.opacity;
+    ctx.beginPath();
+    ctx.rect(-boxWidth / 2, -boxHeight / 2, boxWidth, boxHeight);
+    ctx.clip();
+    ctx.filter = [
+      `blur(${layer.effects.blur}px)`,
+      `brightness(${layer.effects.brightness}%)`,
+      `contrast(${layer.effects.contrast}%)`,
+      `saturate(${layer.effects.saturation}%)`,
+      `grayscale(${layer.effects.grayscale}%)`,
+    ].join(' ');
+    if (layer.fit === 'fill') {
+      ctx.drawImage(image, -boxWidth / 2, -boxHeight / 2, boxWidth, boxHeight);
+    } else {
+      const scale = layer.fit === 'cover'
+        ? Math.max(boxWidth / image.naturalWidth, boxHeight / image.naturalHeight)
+        : Math.min(boxWidth / image.naturalWidth, boxHeight / image.naturalHeight);
+      const drawWidth = image.naturalWidth * scale;
+      const drawHeight = image.naturalHeight * scale;
+      ctx.drawImage(image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+    }
+    ctx.filter = 'none';
+    if (layer.effects.overlayColor && layer.effects.overlayOpacity > 0) {
+      ctx.globalAlpha = layer.opacity * layer.effects.overlayOpacity;
+      ctx.fillStyle = layer.effects.overlayColor;
+      ctx.fillRect(-boxWidth / 2, -boxHeight / 2, boxWidth, boxHeight);
+    }
+    ctx.restore();
+  }
+}
+
 function seededPoint(index: number, seedOffset: number): number {
   const x = Math.sin(index * 127.1 + seedOffset * 311.7) * 43758.5453;
   return x - Math.floor(x);
@@ -210,6 +258,78 @@ export interface RenderCardOptions {
   brandAccentColor?: string;
   brandLogoUrl?: string;
   scale?: 1 | 2 | 3 | 4;
+  format?: 'png' | 'jpg' | 'webp';
+  quality?: number;
+}
+
+export function drawCardShapes(
+  ctx: CanvasRenderingContext2D,
+  shapes: CardShapeElement[],
+  width: number,
+  height: number
+): void {
+  for (const shape of shapes) {
+    if (!shape.visible) continue;
+    const shapeWidth = (width * shape.width) / 100;
+    const shapeHeight = (height * shape.height) / 100;
+    const strokeWidth = (width * shape.borderWidth) / 1000;
+    ctx.save();
+    ctx.translate((width * shape.x) / 100, (height * shape.y) / 100);
+    ctx.rotate((shape.rotation * Math.PI) / 180);
+    ctx.globalAlpha *= shape.opacity;
+    ctx.fillStyle = shape.fillColor;
+    ctx.strokeStyle = shape.borderColor;
+    ctx.lineWidth = strokeWidth;
+    ctx.setLineDash(shape.borderStyle === 'dashed' ? [strokeWidth * 4 || 8, strokeWidth * 2 || 5] : []);
+    const left = -shapeWidth / 2;
+    const top = -shapeHeight / 2;
+
+    if (shape.type === 'line') {
+      ctx.beginPath();
+      ctx.moveTo(left, 0);
+      ctx.lineTo(-left, 0);
+      ctx.lineWidth = Math.max(strokeWidth, shapeHeight);
+      ctx.strokeStyle = shape.borderWidth ? shape.borderColor : shape.fillColor;
+      ctx.stroke();
+    } else if (shape.type === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, shapeWidth / 2, shapeHeight / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (strokeWidth) ctx.stroke();
+    } else if (shape.type === 'rectangle' || shape.type === 'rounded-rectangle') {
+      const radius = shape.type === 'rounded-rectangle' ? Math.min(shapeWidth, shapeHeight) * 0.18 : 0;
+      ctx.beginPath();
+      ctx.roundRect(left, top, shapeWidth, shapeHeight, radius);
+      ctx.fill();
+      if (strokeWidth) ctx.stroke();
+    } else if (shape.type === 'heart') {
+      ctx.beginPath();
+      ctx.moveTo(0, shapeHeight * 0.42);
+      ctx.bezierCurveTo(-shapeWidth * 0.12, shapeHeight * 0.24, -shapeWidth * 0.55, -shapeHeight * 0.06, -shapeWidth * 0.42, -shapeHeight * 0.3);
+      ctx.bezierCurveTo(-shapeWidth * 0.28, -shapeHeight * 0.56, -shapeWidth * 0.04, -shapeHeight * 0.46, 0, -shapeHeight * 0.28);
+      ctx.bezierCurveTo(shapeWidth * 0.04, -shapeHeight * 0.46, shapeWidth * 0.28, -shapeHeight * 0.56, shapeWidth * 0.42, -shapeHeight * 0.3);
+      ctx.bezierCurveTo(shapeWidth * 0.55, -shapeHeight * 0.06, shapeWidth * 0.12, shapeHeight * 0.24, 0, shapeHeight * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      if (strokeWidth) ctx.stroke();
+    } else {
+      const points = shape.type === 'triangle'
+        ? [[0, -shapeHeight / 2], [shapeWidth / 2, shapeHeight / 2], [-shapeWidth / 2, shapeHeight / 2]]
+        : shape.type === 'sparkle'
+          ? [[0, -shapeHeight / 2], [shapeWidth * 0.12, -shapeHeight * 0.12], [shapeWidth / 2, 0], [shapeWidth * 0.12, shapeHeight * 0.12], [0, shapeHeight / 2], [-shapeWidth * 0.12, shapeHeight * 0.12], [-shapeWidth / 2, 0], [-shapeWidth * 0.12, -shapeHeight * 0.12]]
+          : Array.from({ length: 10 }, (_, index) => {
+              const radius = index % 2 === 0 ? 0.5 : 0.22;
+              const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+              return [Math.cos(angle) * shapeWidth * radius, Math.sin(angle) * shapeHeight * radius];
+            });
+      ctx.beginPath();
+      points.forEach(([x, y], index) => index ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.closePath();
+      ctx.fill();
+      if (strokeWidth) ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 export async function renderCardToDataUrl(
@@ -696,14 +816,156 @@ export async function renderCardToDataUrl(
   const wmWidth = ctx.measureText(permanentAttribution).width;
   ctx.fillText(permanentAttribution, width - outerPad - wmWidth, footerTextY);
 
-  return canvas.toDataURL('image/png');
+  drawCardShapes(ctx, card.shapes || [], width, height);
+  await drawCardImageLayers(ctx, card, width, height);
+
+  for (const layer of card.textLayers || []) {
+    if (!layer.visible || !layer.text.trim()) continue;
+    ctx.save();
+    ctx.translate((width * layer.x) / 100, (height * layer.y) / 100);
+    ctx.rotate((layer.rotation * Math.PI) / 180);
+    const layerFontSize = Math.max(1, (width * layer.fontSize) / 100);
+    const fontFamily = getCanvasFontFamily(layer.font, layer.customFontFamily);
+    if ('letterSpacing' in ctx) {
+      (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
+        `${(width * layer.letterSpacing) / 1000}px`;
+    }
+    ctx.textBaseline = 'middle';
+    const lineHeight = layerFontSize * layer.lineHeight;
+    const maxWidth = width * 0.9;
+    const lines: Array<Array<{ text: string; style?: CardTextRangeStylePatch }>> = [[]];
+    const lineWidths = [0];
+    const setRunFont = (style?: CardTextRangeStylePatch) => {
+      const baseWeight = layer.fontWeight || (layer.bold ? 700 : 400);
+      const weight = style?.bold === undefined ? baseWeight : style.bold ? 700 : 400;
+      ctx.font = `${style?.italic ?? layer.italic ? 'italic ' : ''}${weight} ${layerFontSize}px ${fontFamily}`;
+    };
+
+    for (const run of getCardTextRuns(layer.text, layer.textStyles)) {
+      const tokens = run.text.match(/\n|[^\S\n]+|[^\s]+/g) || [];
+      for (const token of tokens) {
+        if (token === '\n') {
+          lines.push([]);
+          lineWidths.push(0);
+          continue;
+        }
+        setRunFont(run.style);
+        const tokenWidth = ctx.measureText(token).width;
+        const lineIndex = lines.length - 1;
+        if (lineWidths[lineIndex] > 0 && lineWidths[lineIndex] + tokenWidth > maxWidth) {
+          lines.push([]);
+          lineWidths.push(0);
+        }
+        const currentLine = lines.length - 1;
+        lines[currentLine].push({ text: token, style: run.style });
+        lineWidths[currentLine] += tokenWidth;
+      }
+    }
+
+    const firstLineY = -((lines.length - 1) * lineHeight) / 2;
+    for (const [lineIndex, line] of lines.entries()) {
+      const y = firstLineY + lineIndex * lineHeight;
+      const lineWidth = lineWidths[lineIndex];
+      let x =
+        layer.align === 'center'
+          ? -lineWidth / 2
+          : layer.align === 'right'
+            ? -lineWidth
+            : 0;
+      for (const run of line) {
+        const style = run.style;
+        setRunFont(style);
+        const runWidth = ctx.measureText(run.text).width;
+        ctx.globalAlpha =
+          layer.opacity *
+          (style?.opacity ?? 1) *
+          (!style?.color ? layer.gradient?.opacity ?? 1 : 1);
+        ctx.shadowColor = layer.shadow?.color || 'transparent';
+        ctx.shadowBlur = (width * (layer.shadow?.blur || 0)) / 1000;
+        ctx.shadowOffsetX = (width * (layer.shadow?.offsetX || 0)) / 1000;
+        ctx.shadowOffsetY = (width * (layer.shadow?.offsetY || 0)) / 1000;
+        if (style?.highlightColor) {
+          ctx.fillStyle = style.highlightColor;
+          ctx.fillRect(x - 2, y - lineHeight * 0.42, runWidth + 4, lineHeight * 0.84);
+        }
+
+        if (style?.color) {
+          ctx.fillStyle = style.color;
+        } else if (layer.gradient) {
+          if (layer.gradient.type === 'radial') {
+            const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, width * 0.45);
+            for (const stop of layer.gradient.stops || [
+              { color: layer.gradient.from, position: 0 },
+              { color: layer.gradient.to, position: 100 },
+            ]) {
+              gradient.addColorStop(stop.position / 100, stop.color);
+            }
+            ctx.fillStyle = gradient;
+          } else {
+            const radians = ((layer.gradient.angle - 90) * Math.PI) / 180;
+            const halfWidth = width * 0.45;
+            const dx = Math.cos(radians) * halfWidth;
+            const dy = Math.sin(radians) * halfWidth;
+            const gradient = ctx.createLinearGradient(-dx, -dy, dx, dy);
+            for (const stop of layer.gradient.stops || [
+              { color: layer.gradient.from, position: 0 },
+              { color: layer.gradient.to, position: 100 },
+            ]) {
+              gradient.addColorStop(stop.position / 100, stop.color);
+            }
+            ctx.fillStyle = gradient;
+          }
+        } else {
+          ctx.fillStyle = layer.color;
+        }
+        ctx.textAlign = 'left';
+        ctx.shadowColor = layer.shadow?.color || 'transparent';
+        if (layer.outline && layer.outline.width > 0) {
+          ctx.strokeStyle = layer.outline.color;
+          ctx.lineWidth = (width * layer.outline.width) / 1000;
+          ctx.strokeText(run.text, x, y, maxWidth);
+        }
+        ctx.fillText(run.text, x, y, maxWidth);
+        if (style?.underline) {
+          ctx.strokeStyle = style.color || layer.color;
+          ctx.lineWidth = Math.max(1, layerFontSize / 16);
+          ctx.beginPath();
+          ctx.moveTo(x, y + lineHeight * 0.28);
+          ctx.lineTo(x + runWidth, y + lineHeight * 0.28);
+          ctx.stroke();
+        }
+        x += runWidth;
+      }
+    }
+    ctx.restore();
+  }
+
+  const format = opts.format || 'png';
+  const mimeType =
+    format === 'jpg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
+  const quality =
+    typeof opts.quality === 'number' && Number.isFinite(opts.quality)
+      ? Math.min(1, Math.max(0.1, opts.quality))
+      : 0.92;
+  const dataUrl = canvas.toDataURL(mimeType, quality);
+  if (!dataUrl.startsWith(`data:${mimeType};`)) {
+    throw new Error(`This browser cannot export ${format.toUpperCase()} images.`);
+  }
+  return dataUrl;
 }
 
-export async function exportCardToPng(
+export async function exportCardToImage(
   card: CardState,
-  customWatermarkOrOptions?: string | RenderCardOptions
+  customWatermarkOrOptions?: string | RenderCardOptions,
+  requestedFormat?: 'png' | 'jpg' | 'webp'
 ): Promise<void> {
-  const dataUrl = await renderCardToDataUrl(card, customWatermarkOrOptions);
+  const baseOptions =
+    typeof customWatermarkOrOptions === 'string'
+      ? { customWatermark: customWatermarkOrOptions }
+      : customWatermarkOrOptions || {};
+  const format = requestedFormat || baseOptions.format || 'png';
+  const options = { ...baseOptions, format };
+  const dataUrl = await renderCardToDataUrl(card, options);
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
   const link = document.createElement('a');
   const slug = rawQuote
@@ -711,9 +973,16 @@ export async function exportCardToPng(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 32);
-  link.download = `logtocard-${slug || 'card'}.png`;
+  link.download = `logtocard-${slug || 'card'}.${format}`;
   link.href = dataUrl;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+}
+
+export async function exportCardToPng(
+  card: CardState,
+  customWatermarkOrOptions?: string | RenderCardOptions
+): Promise<void> {
+  await exportCardToImage(card, customWatermarkOrOptions, 'png');
 }

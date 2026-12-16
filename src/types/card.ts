@@ -31,7 +31,7 @@ export type CardFontId =
 
 export type CardAspectRatio = '1:1' | '16:9' | '4:5' | '9:16' | 'custom';
 
-export type CardVisibility = 'private' | 'public';
+export type CardVisibility = 'private' | 'public' | 'close_friends' | 'early_access';
 
 export type CardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
 
@@ -52,6 +52,32 @@ export interface CardMediaConfig {
   backgroundImageUrl?: string;
   logoImageUrl?: string;
   overlayOpacity?: number;
+  imageLayers?: CardImageLayer[];
+}
+
+export type CardImageFit = 'cover' | 'contain' | 'fill';
+
+export interface CardImageLayer {
+  id: string;
+  name: string;
+  imageUrl: string;
+  assetKey: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fit: CardImageFit;
+  rotation: number;
+  opacity: number;
+  effects: {
+    blur: number;
+    brightness: number;
+    contrast: number;
+    saturation: number;
+    grayscale: number;
+    overlayColor?: string;
+    overlayOpacity: number;
+  };
 }
 
 export type CardTextAlign = 'left' | 'center' | 'right';
@@ -68,6 +94,459 @@ export interface CardLayoutConfig {
   accentStyle: CardAccentStyle;
   backdropStrength: number;
   patternOverlay: CardPatternOverlay;
+}
+
+export interface CardTextLayer {
+  id: string;
+  name: string;
+  text: string;
+  font: CardFontId;
+  customFontFamily?: string;
+  fontSize: number;
+  color: string;
+  gradient?: {
+    type?: 'linear' | 'radial';
+    from: string;
+    to: string;
+    angle: number;
+    opacity?: number;
+    stops?: Array<{ color: string; position: number }>;
+  };
+  textStyles?: CardTextRangeStyle[];
+  fontWeight?: number;
+  x: number;
+  y: number;
+  rotation: number;
+  opacity: number;
+  align: CardTextAlign;
+  bold: boolean;
+  italic: boolean;
+  letterSpacing: number;
+  lineHeight: number;
+  shadow?: {
+    color: string;
+    blur: number;
+    offsetX: number;
+    offsetY: number;
+  };
+  outline?: {
+    color: string;
+    width: number;
+  };
+  visible: boolean;
+  locked: boolean;
+}
+
+export type CardShapeType =
+  | 'circle'
+  | 'rectangle'
+  | 'rounded-rectangle'
+  | 'line'
+  | 'star'
+  | 'heart'
+  | 'sparkle'
+  | 'triangle';
+
+export interface CardShapeElement {
+  id: string;
+  name: string;
+  type: CardShapeType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  fillColor: string;
+  opacity: number;
+  borderColor: string;
+  borderWidth: number;
+  borderStyle: 'solid' | 'dashed';
+  visible: boolean;
+  locked: boolean;
+}
+
+export interface CardTextRangeStyle {
+  start: number;
+  end: number;
+  color?: string;
+  opacity?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  highlightColor?: string;
+}
+
+export type CardTextRangeStylePatch = Omit<CardTextRangeStyle, 'start' | 'end'>;
+
+export interface CardTextRun {
+  text: string;
+  style?: CardTextRangeStylePatch;
+}
+
+function isCardHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+}
+
+function compressTextRangeStyles(
+  styles: Array<CardTextRangeStylePatch | undefined>
+): CardTextRangeStyle[] {
+  const result: CardTextRangeStyle[] = [];
+  for (let index = 0; index < styles.length; index += 1) {
+    const style = styles[index];
+    if (!style || !Object.keys(style).length) continue;
+    const previous = result[result.length - 1];
+    const { color, bold, italic, underline, highlightColor } = style;
+    if (
+      previous &&
+      previous.end === index &&
+      previous.color === color &&
+      previous.opacity === style.opacity &&
+      previous.bold === bold &&
+      previous.italic === italic &&
+      previous.underline === underline &&
+      previous.highlightColor === highlightColor
+    ) {
+      previous.end = index + 1;
+    } else {
+      const normalizedStyle: CardTextRangeStylePatch = {};
+      if (color !== undefined) normalizedStyle.color = color;
+      if (style.opacity !== undefined) normalizedStyle.opacity = style.opacity;
+      if (bold !== undefined) normalizedStyle.bold = bold;
+      if (italic !== undefined) normalizedStyle.italic = italic;
+      if (underline !== undefined) normalizedStyle.underline = underline;
+      if (highlightColor !== undefined) normalizedStyle.highlightColor = highlightColor;
+      result.push({
+        start: index,
+        end: index + 1,
+        ...normalizedStyle,
+      });
+    }
+  }
+  return result;
+}
+
+export function normalizeCardTextRangeStyles(
+  raw: unknown,
+  textLength: number
+): CardTextRangeStyle[] {
+  if (!Array.isArray(raw) || textLength < 1) return [];
+  const characters: Array<CardTextRangeStylePatch | undefined> = Array(textLength);
+  for (const item of raw.slice(0, 200)) {
+    if (!item || typeof item !== 'object') continue;
+    const value = item as Record<string, unknown>;
+    if (
+      typeof value['start'] !== 'number' ||
+      typeof value['end'] !== 'number' ||
+      !Number.isFinite(value['start']) ||
+      !Number.isFinite(value['end'])
+    ) {
+      continue;
+    }
+    const start = Math.max(0, Math.floor(value['start']));
+    const end = Math.min(textLength, Math.floor(value['end']));
+    if (end <= start) continue;
+    const style: CardTextRangeStylePatch = {};
+    if (isCardHexColor(value['color'])) style.color = value['color'];
+    if (typeof value['opacity'] === 'number' && Number.isFinite(value['opacity'])) {
+      style.opacity = Math.min(1, Math.max(0, value['opacity']));
+    }
+    if (value['bold'] === true || value['bold'] === false) style.bold = value['bold'];
+    if (value['italic'] === true || value['italic'] === false) style.italic = value['italic'];
+    if (value['underline'] === true || value['underline'] === false) {
+      style.underline = value['underline'];
+    }
+    if (isCardHexColor(value['highlightColor'])) {
+      style.highlightColor = value['highlightColor'];
+    }
+    if (!Object.keys(style).length) continue;
+    for (let index = start; index < end; index += 1) {
+      characters[index] = { ...characters[index], ...style };
+    }
+  }
+  return compressTextRangeStyles(characters);
+}
+
+export function applyCardTextRangeStyle(
+  raw: unknown,
+  textLength: number,
+  start: number,
+  end: number,
+  patch: CardTextRangeStylePatch
+): CardTextRangeStyle[] {
+  const styles = normalizeCardTextRangeStyles(raw, textLength);
+  const characters: Array<CardTextRangeStylePatch | undefined> = Array(textLength);
+  for (const style of styles) {
+    for (let index = style.start; index < style.end; index += 1) {
+      characters[index] = {
+        color: style.color,
+        opacity: style.opacity,
+        bold: style.bold,
+        italic: style.italic,
+        underline: style.underline,
+        highlightColor: style.highlightColor,
+      };
+    }
+  }
+  const safeStart = Math.max(0, Math.min(textLength, Math.floor(start)));
+  const safeEnd = Math.max(safeStart, Math.min(textLength, Math.floor(end)));
+  for (let index = safeStart; index < safeEnd; index += 1) {
+    const next = { ...characters[index] };
+    for (const key of Object.keys(patch) as Array<keyof CardTextRangeStylePatch>) {
+      const value = patch[key];
+      if (value === undefined) delete next[key];
+      else Object.assign(next, { [key]: value });
+    }
+    characters[index] = next;
+  }
+  return compressTextRangeStyles(characters);
+}
+
+export function remapCardTextRangeStyles(
+  raw: unknown,
+  oldText: string,
+  newText: string
+): CardTextRangeStyle[] {
+  const previous = normalizeCardTextRangeStyles(raw, oldText.length);
+  if (!previous.length || !newText.length) return [];
+  const previousCharacters: Array<CardTextRangeStylePatch | undefined> = Array(oldText.length);
+  for (const style of previous) {
+    for (let index = style.start; index < style.end; index += 1) {
+      previousCharacters[index] = {
+        color: style.color,
+        opacity: style.opacity,
+        bold: style.bold,
+        italic: style.italic,
+        underline: style.underline,
+        highlightColor: style.highlightColor,
+      };
+    }
+  }
+  let prefix = 0;
+  while (
+    prefix < oldText.length &&
+    prefix < newText.length &&
+    oldText[prefix] === newText[prefix]
+  ) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < oldText.length - prefix &&
+    suffix < newText.length - prefix &&
+    oldText[oldText.length - suffix - 1] === newText[newText.length - suffix - 1]
+  ) {
+    suffix += 1;
+  }
+  const oldSuffixStart = oldText.length - suffix;
+  const newSuffixStart = newText.length - suffix;
+  if (prefix === 0 && suffix === 0) return [];
+  const fallbackIndex =
+    oldSuffixStart > prefix ? prefix : Math.max(0, prefix - 1);
+  const nextCharacters = Array.from({ length: newText.length }, (_, index) => {
+    const oldIndex =
+      index < prefix
+        ? index
+        : index >= newSuffixStart
+          ? oldSuffixStart + index - newSuffixStart
+          : fallbackIndex;
+    const style = previousCharacters[oldIndex];
+    return style ? { ...style } : undefined;
+  });
+  return compressTextRangeStyles(nextCharacters);
+}
+
+export function getCardTextRuns(
+  text: string,
+  raw: unknown
+): CardTextRun[] {
+  if (!text) return [];
+  const styles = normalizeCardTextRangeStyles(raw, text.length);
+  const runs: CardTextRun[] = [];
+  let cursor = 0;
+  for (const style of styles) {
+    if (style.start > cursor) {
+      runs.push({ text: text.slice(cursor, style.start) });
+    }
+    const { start, end, ...runStyle } = style;
+    runs.push({ text: text.slice(start, end), style: runStyle });
+    cursor = end;
+  }
+  if (cursor < text.length) runs.push({ text: text.slice(cursor) });
+  return runs;
+}
+
+export function normalizeCardTextLayers(raw: unknown): CardTextLayer[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 20).flatMap((item, index) => {
+    if (!item || typeof item !== 'object') return [];
+    const value = item as Record<string, unknown>;
+    const text = typeof value['text'] === 'string' ? value['text'].slice(0, 1000) : '';
+    if (!text) return [];
+    const color = typeof value['color'] === 'string' && /^#[\da-f]{6}$/i.test(value['color'])
+      ? value['color']
+      : '#FFFFFF';
+    const font = CARD_FONTS.some((item) => item.id === value['font'])
+      ? (value['font'] as CardFontId)
+      : 'sans';
+    const align =
+      value['align'] === 'left' || value['align'] === 'right' ? value['align'] : 'center';
+    const gradientValue =
+      value['gradient'] && typeof value['gradient'] === 'object'
+        ? (value['gradient'] as Record<string, unknown>)
+        : undefined;
+    const gradientFrom =
+      typeof gradientValue?.['from'] === 'string' && /^#[\da-f]{6}$/i.test(gradientValue['from'])
+        ? gradientValue['from']
+        : undefined;
+    const gradientTo =
+      typeof gradientValue?.['to'] === 'string' && /^#[\da-f]{6}$/i.test(gradientValue['to'])
+        ? gradientValue['to']
+        : undefined;
+    const gradientStops = Array.isArray(gradientValue?.['stops'])
+      ? gradientValue['stops'].slice(0, 8).flatMap((stop) => {
+          if (!stop || typeof stop !== 'object') return [];
+          const value = stop as Record<string, unknown>;
+          if (!isCardHexColor(value['color']) || typeof value['position'] !== 'number') {
+            return [];
+          }
+          return [{
+            color: value['color'],
+            position: Math.min(100, Math.max(0, value['position'])),
+          }];
+        })
+      : undefined;
+    const shadowValue =
+      value['shadow'] && typeof value['shadow'] === 'object'
+        ? (value['shadow'] as Record<string, unknown>)
+        : undefined;
+    const shadowColor =
+      typeof shadowValue?.['color'] === 'string' && /^#[\da-f]{6}$/i.test(shadowValue['color'])
+        ? shadowValue['color']
+        : undefined;
+    const outlineValue =
+      value['outline'] && typeof value['outline'] === 'object'
+        ? (value['outline'] as Record<string, unknown>)
+        : undefined;
+    const outlineColor =
+      typeof outlineValue?.['color'] === 'string' && /^#[\da-f]{6}$/i.test(outlineValue['color'])
+        ? outlineValue['color']
+        : undefined;
+    const number = (input: unknown, fallback: number, min: number, max: number) =>
+      typeof input === 'number' && Number.isFinite(input)
+        ? Math.min(max, Math.max(min, input))
+        : fallback;
+    const id =
+      typeof value['id'] === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value['id'])
+        ? value['id']
+        : `text-layer-${index + 1}`;
+
+    return [{
+      id,
+      name: typeof value['name'] === 'string' ? value['name'].trim().slice(0, 48) || `Text ${index + 1}` : `Text ${index + 1}`,
+      text,
+      font,
+      customFontFamily:
+        typeof value['customFontFamily'] === 'string'
+          ? value['customFontFamily'].trim().slice(0, 80)
+          : undefined,
+      fontSize: number(value['fontSize'], 5, 1, 24),
+      fontWeight:
+        typeof value['fontWeight'] === 'number'
+          ? number(value['fontWeight'], 400, 100, 900)
+          : undefined,
+      color,
+      gradient:
+        gradientFrom && gradientTo
+          ? {
+              type: gradientValue?.['type'] === 'radial' ? 'radial' : 'linear',
+              from: gradientFrom,
+              to: gradientTo,
+              angle: number(gradientValue?.['angle'], 0, 0, 360),
+              opacity: number(gradientValue?.['opacity'], 1, 0, 1),
+              stops:
+                gradientStops && gradientStops.length >= 2
+                  ? gradientStops.sort((a, b) => a.position - b.position)
+                  : undefined,
+            }
+          : undefined,
+      textStyles: normalizeCardTextRangeStyles(value['textStyles'], text.length),
+      x: number(value['x'], 50, 0, 100),
+      y: number(value['y'], 50, 0, 100),
+      rotation: number(value['rotation'], 0, -180, 180),
+      opacity: number(value['opacity'], 1, 0, 1),
+      align,
+      bold: value['bold'] === true,
+      italic: value['italic'] === true,
+      letterSpacing: number(value['letterSpacing'], 0, -4, 20),
+      lineHeight: number(value['lineHeight'], 1.2, 0.8, 2.5),
+      shadow:
+        shadowColor
+          ? {
+              color: shadowColor,
+              blur: number(shadowValue?.['blur'], 0, 0, 40),
+              offsetX: number(shadowValue?.['offsetX'], 0, -40, 40),
+              offsetY: number(shadowValue?.['offsetY'], 0, -40, 40),
+            }
+          : undefined,
+      outline:
+        outlineColor
+          ? { color: outlineColor, width: number(outlineValue?.['width'], 0, 0, 8) }
+          : undefined,
+      visible: value['visible'] !== false,
+      locked: value['locked'] === true,
+    }];
+  });
+}
+
+export function normalizeCardShapes(raw: unknown): CardShapeElement[] {
+  if (!Array.isArray(raw)) return [];
+  const validTypes: CardShapeType[] = [
+    'circle',
+    'rectangle',
+    'rounded-rectangle',
+    'line',
+    'star',
+    'heart',
+    'sparkle',
+    'triangle',
+  ];
+  const number = (input: unknown, fallback: number, min: number, max: number) =>
+    typeof input === 'number' && Number.isFinite(input)
+      ? Math.min(max, Math.max(min, input))
+      : fallback;
+  const color = (input: unknown, fallback: string) =>
+    typeof input === 'string' && /^#[\da-f]{6}$/i.test(input) ? input : fallback;
+  return raw.slice(0, 30).flatMap((item, index) => {
+    if (!item || typeof item !== 'object') return [];
+    const value = item as Record<string, unknown>;
+    const type = validTypes.includes(value['type'] as CardShapeType)
+      ? (value['type'] as CardShapeType)
+      : 'rectangle';
+    const id =
+      typeof value['id'] === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value['id'])
+        ? value['id']
+        : `shape-${index + 1}`;
+    return [{
+      id,
+      name:
+        typeof value['name'] === 'string'
+          ? value['name'].trim().slice(0, 48) || `Shape ${index + 1}`
+          : `Shape ${index + 1}`,
+      type,
+      x: number(value['x'], 50, 0, 100),
+      y: number(value['y'], 50, 0, 100),
+      width: number(value['width'], type === 'line' ? 28 : 20, 1, 100),
+      height: number(value['height'], type === 'line' ? 0.6 : 20, 0.6, 100),
+      rotation: number(value['rotation'], 0, -180, 180),
+      fillColor: color(value['fillColor'], '#60A5FA'),
+      opacity: number(value['opacity'], 1, 0, 1),
+      borderColor: color(value['borderColor'], '#FFFFFF'),
+      borderWidth: number(value['borderWidth'], 0, 0, 20),
+      borderStyle: value['borderStyle'] === 'dashed' ? 'dashed' : 'solid',
+      visible: value['visible'] !== false,
+      locked: value['locked'] === true,
+    }];
+  });
 }
 
 export const DEFAULT_CARD_LAYOUT: CardLayoutConfig = {
@@ -128,11 +607,67 @@ export interface CardState {
   imageMedia?: CardMediaConfig;
   showWatermark: boolean;
   customWatermark?: string;
+  textLayers?: CardTextLayer[];
+  shapes?: CardShapeElement[];
   visibility?: CardVisibility;
   layout?: Partial<CardLayoutConfig>;
   folderId?: string;
   teamId?: string;
   remixedFrom?: string;
+}
+
+export function normalizeCardImageLayers(raw: unknown): CardImageLayer[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 12).flatMap((item, index) => {
+    if (!item || typeof item !== 'object') return [];
+    const value = item as Record<string, unknown>;
+    const effectsRaw =
+      value['effects'] && typeof value['effects'] === 'object'
+        ? (value['effects'] as Record<string, unknown>)
+        : {};
+    const num = (key: string, fallback: number, min: number, max: number) => {
+      const current = value[key];
+      return typeof current === 'number' && Number.isFinite(current)
+        ? Math.min(max, Math.max(min, current))
+        : fallback;
+    };
+    const effectNum = (key: string, fallback: number, min: number, max: number) => {
+      const current = effectsRaw[key];
+      return typeof current === 'number' && Number.isFinite(current)
+        ? Math.min(max, Math.max(min, current))
+        : fallback;
+    };
+    const imageUrl = typeof value['imageUrl'] === 'string' ? value['imageUrl'].slice(0, 512) : '';
+    const assetKey = typeof value['assetKey'] === 'string' ? value['assetKey'].slice(0, 240) : '';
+    if (!imageUrl || !assetKey) return [];
+    const overlayColor =
+      typeof effectsRaw['overlayColor'] === 'string' &&
+      /^#[\da-f]{6}$/i.test(effectsRaw['overlayColor'])
+        ? effectsRaw['overlayColor']
+        : undefined;
+    return [{
+      id: typeof value['id'] === 'string' ? value['id'].slice(0, 64) : `image-${index}`,
+      name: typeof value['name'] === 'string' ? value['name'].trim().slice(0, 48) : `Image ${index + 1}`,
+      imageUrl,
+      assetKey,
+      x: num('x', 50, 0, 100),
+      y: num('y', 50, 0, 100),
+      width: num('width', 30, 1, 200),
+      height: num('height', 30, 1, 200),
+      fit: value['fit'] === 'contain' || value['fit'] === 'fill' ? value['fit'] : 'cover',
+      rotation: num('rotation', 0, -360, 360),
+      opacity: num('opacity', 1, 0, 1),
+      effects: {
+        blur: effectNum('blur', 0, 0, 24),
+        brightness: effectNum('brightness', 100, 0, 200),
+        contrast: effectNum('contrast', 100, 0, 200),
+        saturation: effectNum('saturation', 100, 0, 200),
+        grayscale: effectNum('grayscale', 0, 0, 100),
+        overlayColor,
+        overlayOpacity: effectNum('overlayOpacity', 0, 0, 1),
+      },
+    }];
+  });
 }
 
 export interface CardVersionSnapshot {
@@ -149,6 +684,8 @@ export interface CardVersionSnapshot {
   modeMeta?: CardModeMeta;
   imageMedia?: CardMediaConfig;
   layout?: Partial<CardLayoutConfig>;
+  textLayers?: CardTextLayer[];
+  shapes?: CardShapeElement[];
 }
 
 export interface FolderRecord {
@@ -181,6 +718,7 @@ export interface BackgroundLibraryItem {
   id: string;
   title: string;
   altText: string;
+  category: string;
   imageUrl: string;
   published: boolean;
   createdAt: number;
@@ -205,6 +743,8 @@ export interface CommunityTemplate {
     modeMeta?: CardModeMeta;
     imageMedia?: CardMediaConfig;
     layout?: Partial<CardLayoutConfig>;
+    textLayers?: CardTextLayer[];
+    shapes?: CardShapeElement[];
   };
   installCount: number;
   createdAtMs: number;
@@ -681,6 +1221,8 @@ export interface CardTemplate {
   mode?: CardMode;
   modeMeta?: CardModeMeta;
   imageMedia?: CardMediaConfig;
+  textLayers?: CardTextLayer[];
+  shapes?: CardShapeElement[];
   layout: Partial<CardLayoutConfig>;
 }
 

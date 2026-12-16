@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   HardDrive,
+  Image as ImageIcon,
   Loader2,
   Lock,
   LogOut,
@@ -24,9 +25,18 @@ import { PlanTier } from '../components/PricingSection';
 import {
   apiCheckUsername,
   apiCreateTeam,
+  apiDecideCloseFriendRequest,
+  apiGetCloseFriendOverview,
+  apiGetCards,
   apiInviteTeamMember,
   apiRemoveTeamMember,
+  apiRemoveCloseFriend,
+  apiUploadCardAsset,
   apiUpdateTeamBrandKit,
+  apiUpdateCloseFriendSettings,
+  CloseFriendOverview,
+  CreatorSocialLinks,
+  SavedCardRecord,
   StorageStatus,
 } from '../services/cardRepository';
 import {
@@ -37,7 +47,11 @@ import {
   checkUsernameFormat,
   evaluatePasswordChecks,
 } from '../utils/authValidation';
-import { CreditSummary } from '../types/credits';
+import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
+import { CreditSummary, STARTER_SAVED_CARD_LIMIT } from '../types/credits';
+
+const EMPTY_SOCIAL_LINKS: CreatorSocialLinks = {};
+const EMPTY_FEATURED_CARD_IDS: string[] = [];
 
 interface AccountPageProps {
   isSignedIn: boolean;
@@ -49,11 +63,15 @@ interface AccountPageProps {
   fullName: string;
   username: string;
   bio?: string;
+  profilePhotoUrl?: string;
+  socialLinks?: CreatorSocialLinks;
+  featuredCardIds?: string[];
   providerLabel: string | null;
   plan: PlanTier;
   customWatermark: string;
   brandKit: BrandKitConfig;
   savedCardCount: number;
+  ownPublicCards: SavedCardRecord[];
   storageLimit: number;
   storageStatus: StorageStatus;
   teams: TeamWorkspace[];
@@ -67,6 +85,9 @@ interface AccountPageProps {
     fullName: string;
     username?: string;
     bio?: string;
+    profilePhotoUrl?: string;
+    socialLinks?: CreatorSocialLinks;
+    featuredCardIds?: string[];
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -93,11 +114,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   fullName: initialFullName,
   username: initialUsername,
   bio: initialBio = '',
+  profilePhotoUrl: initialProfilePhotoUrl = '',
+  socialLinks: initialSocialLinks = EMPTY_SOCIAL_LINKS,
+  featuredCardIds: initialFeaturedCardIds = EMPTY_FEATURED_CARD_IDS,
   providerLabel,
   plan: initialPlan,
   customWatermark: initialWatermark,
   brandKit: initialBrandKit,
   savedCardCount,
+  ownPublicCards,
   storageLimit,
   storageStatus,
   teams,
@@ -118,6 +143,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [fullName, setFullName] = useState(initialFullName);
   const [username, setUsername] = useState(initialUsername);
   const [bio, setBio] = useState(initialBio);
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState(initialProfilePhotoUrl);
+  const [socialLinks, setSocialLinks] = useState<CreatorSocialLinks>(initialSocialLinks);
+  const [featuredCardIds, setFeaturedCardIds] = useState<string[]>(initialFeaturedCardIds);
+  const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
+  const [profilePhotoError, setProfilePhotoError] = useState<string | null>(null);
+  const [profileCards, setProfileCards] = useState(ownPublicCards);
+  const [profileCardsError, setProfileCardsError] = useState<string | null>(null);
+  const [closeFriends, setCloseFriends] = useState<CloseFriendOverview | null>(null);
+  const [closeFriendError, setCloseFriendError] = useState<string | null>(null);
+  const [closeFriendBusy, setCloseFriendBusy] = useState(false);
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -145,16 +180,23 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamMessage, setTeamMessage] = useState<string | null>(null);
+  const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFullName(initialFullName);
     setUsername(initialUsername);
     setBio(initialBio);
+    setProfilePhotoUrl(initialProfilePhotoUrl);
+    setSocialLinks(initialSocialLinks);
+    setFeaturedCardIds(initialFeaturedCardIds);
     setPlan(initialPlan);
   }, [
     initialFullName,
     initialUsername,
     initialBio,
+    initialProfilePhotoUrl,
+    initialSocialLinks,
+    initialFeaturedCardIds,
     initialPlan,
   ]);
 
@@ -165,6 +207,61 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       setSelectedTeamId(teams[0]?.id || '');
     }
   }, [teams, selectedTeamId]);
+
+  useEffect(() => {
+    if (!isServerUser || !serverToken) return;
+    let active = true;
+    void apiGetCards(serverToken)
+      .then((cards) => {
+        if (active) {
+          setProfileCards(
+            cards.filter((card) => card.visibility === 'public' && !card.archived)
+          );
+          setProfileCardsError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setProfileCardsError(
+            err instanceof Error ? err.message : 'Could not load your public cards.'
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isServerUser, serverToken]);
+
+  const refreshCloseFriends = async () => {
+    if (!serverToken) return;
+    setCloseFriendError(null);
+    try {
+      setCloseFriends(await apiGetCloseFriendOverview(serverToken));
+    } catch (err) {
+      setCloseFriendError(
+        err instanceof Error ? err.message : 'Could not load Close Friends.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (isServerUser && serverToken) void refreshCloseFriends();
+  }, [isServerUser, serverToken]);
+
+  const handleCloseFriendAction = async (action: () => Promise<unknown>) => {
+    setCloseFriendBusy(true);
+    setCloseFriendError(null);
+    try {
+      await action();
+      await refreshCloseFriends();
+    } catch (err) {
+      setCloseFriendError(
+        err instanceof Error ? err.message : 'Close Friends action failed.'
+      );
+    } finally {
+      setCloseFriendBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!isSignedIn || !isServerUser) return;
@@ -265,6 +362,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         fullName: fullName.trim() || initialFullName || 'Creator',
         username: isServerUser ? username.trim().replace(/^@/, '').toLowerCase() : undefined,
         bio: bio.trim(),
+        profilePhotoUrl: profilePhotoUrl.trim(),
+        socialLinks,
+        featuredCardIds,
         plan,
         customWatermark: cleanedWatermark,
         brandKit: nextBrandKit,
@@ -275,6 +375,29 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       setError(err instanceof Error ? err.message : 'Unable to save settings.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleProfilePhotoUpload = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !serverToken) return;
+    setProfilePhotoBusy(true);
+    setProfilePhotoError(null);
+    try {
+      const uploaded = await apiUploadCardAsset(
+        serverToken,
+        await readImageAsResizedDataUrl(file, 512)
+      );
+      setProfilePhotoUrl(uploaded.assetUrl);
+    } catch (err) {
+      setProfilePhotoError(
+        err instanceof Error ? err.message : 'Profile photo upload failed.'
+      );
+    } finally {
+      setProfilePhotoBusy(false);
     }
   };
 
@@ -400,10 +523,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const effectiveLimit =
     plan === initialPlan
-      ? storageLimit || (plan === 'pro' ? 500 : 25)
+      ? storageLimit || (plan === 'pro' ? 500 : STARTER_SAVED_CARD_LIMIT)
       : plan === 'pro'
         ? Math.max(500, storageLimit || 500)
-        : 25;
+        : STARTER_SAVED_CARD_LIMIT;
   const usagePct = Math.min(100, Math.round((savedCardCount / Math.max(1, effectiveLimit)) * 100));
 
   return (
@@ -553,6 +676,186 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </div>
             )}
 
+            {isServerUser && (
+              <>
+                <div className="sm:col-span-2">
+                  <span className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Profile Photo
+                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-zinc-950 text-lg font-bold text-white dark:bg-white dark:text-[#09090B]">
+                      {profilePhotoUrl ? (
+                        <img
+                          src={profilePhotoUrl}
+                          alt="Profile photo preview"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        fullName.trim().charAt(0).toUpperCase() || '?'
+                      )}
+                    </div>
+                    <input
+                      ref={profilePhotoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+                      className="hidden"
+                      onChange={(event) => void handleProfilePhotoUpload(event)}
+                    />
+                    <button
+                      type="button"
+                      disabled={!serverToken || profilePhotoBusy}
+                      onClick={() => profilePhotoInputRef.current?.click()}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {profilePhotoBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ImageIcon className="h-4 w-4" />
+                      )}
+                      {profilePhotoBusy ? 'Uploading...' : profilePhotoUrl ? 'Replace photo' : 'Upload photo'}
+                    </button>
+                    {profilePhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setProfilePhotoUrl('')}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {profilePhotoError && (
+                    <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-200">
+                      {profilePhotoError}
+                    </p>
+                  )}
+                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                    PNG, JPEG, WebP, or SVG. Images are resized for your public profile.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="acct-social-website"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Website
+                  </label>
+                  <input
+                    id="acct-social-website"
+                    type="url"
+                    maxLength={2048}
+                    value={socialLinks.website || ''}
+                    onChange={(event) =>
+                      setSocialLinks((current) => ({ ...current, website: event.target.value }))
+                    }
+                    placeholder="https://example.com"
+                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="acct-social-x"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    X profile
+                  </label>
+                  <input
+                    id="acct-social-x"
+                    type="url"
+                    maxLength={2048}
+                    value={socialLinks.x || ''}
+                    onChange={(event) =>
+                      setSocialLinks((current) => ({ ...current, x: event.target.value }))
+                    }
+                    placeholder="https://x.com/username"
+                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="acct-social-linkedin"
+                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    LinkedIn profile
+                  </label>
+                  <input
+                    id="acct-social-linkedin"
+                    type="url"
+                    maxLength={2048}
+                    value={socialLinks.linkedin || ''}
+                    onChange={(event) =>
+                      setSocialLinks((current) => ({
+                        ...current,
+                        linkedin: event.target.value,
+                      }))
+                    }
+                    placeholder="https://linkedin.com/in/username"
+                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Featured Public Cards
+                      </h3>
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        Choose up to 3 active public cards to pin near the top of your profile.
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500">
+                      {featuredCardIds.length}/3
+                    </span>
+                  </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {profileCards.length > 0 ? (
+                      profileCards.map((card) => {
+                        const selected = featuredCardIds.includes(card.id);
+                        const atLimit = featuredCardIds.length >= 3;
+                        return (
+                          <label
+                            key={card.id}
+                            className="flex min-w-0 items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-[#27272A] dark:bg-[#09090B]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              disabled={!selected && atLimit}
+                              onChange={() =>
+                                setFeaturedCardIds((current) =>
+                                  selected
+                                    ? current.filter((id) => id !== card.id)
+                                    : current.length < 3
+                                      ? [...current, card.id]
+                                      : current
+                                )
+                              }
+                              className="mt-0.5 shrink-0 accent-zinc-950 dark:accent-white"
+                            />
+                            <span className="min-w-0 line-clamp-2 text-zinc-700 dark:text-zinc-300">
+                              {card.quote || 'Untitled card'}
+                            </span>
+                          </label>
+                        );
+                      })
+                    ) : (
+                      <p className="text-xs text-zinc-500">
+                        Share an active card publicly to feature it on your profile.
+                      </p>
+                    )}
+                  </div>
+                  {profileCardsError && (
+                    <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-200">
+                      {profileCardsError}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
             {isServerUser && email && (
               <div className="sm:col-span-2">
                 <span className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
@@ -601,7 +904,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   id: 'starter' as PlanTier,
                   title: 'Free Starter',
                   price: '$0 / mo',
-                  desc: 'Core + Festive Season themes, 5 core fonts, 30 starter credits, 30-day retention (renewable for 2 credits), 1× PNG & ZIP exports, 25 saved cards.',
+                  desc: `Core + Festive Season themes, 5 core fonts, 30 starter credits, 30-day retention (renewable for 2 credits), 1× PNG & ZIP exports, up to ${STARTER_SAVED_CARD_LIMIT} saved cards (2 credits per new card).`,
                 },
                 {
                   id: 'pro' as PlanTier,
@@ -649,33 +952,35 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {/* Brand Kit shortcut */}
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
-                <Palette className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                  Brand Kit
-                </h2>
-                <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
-                  {initialBrandKit.brandName
-                    ? `Your ${initialBrandKit.brandName} colors, watermark, logo, and default card styles are ready to edit.`
-                    : 'Set your brand colors, watermark, logo, and default card styles on the dedicated Brand Kit page.'}
-                </p>
+        {initialPlan === 'pro' && (
+          <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
+                  <Palette className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    Brand Kit
+                  </h2>
+                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
+                    {initialBrandKit.brandName
+                      ? `Your ${initialBrandKit.brandName} colors, watermark, logo, and default card styles are ready to edit.`
+                      : 'Set your brand colors, watermark, logo, and default card styles on the dedicated Brand Kit page.'}
+                  </p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={onNavigateBrandKit}
+                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200"
+              >
+                Open Brand Kit
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onNavigateBrandKit}
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200"
-            >
-              Open Brand Kit
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </section>
+          </section>
+        )}
 
         {error && (
           <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
@@ -693,13 +998,221 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || profilePhotoBusy}
             className="w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
           >
             {saving ? 'Saving...' : 'Save Changes'}
           </button>
         </div>
       </form>
+
+      {isServerUser && (
+        <section className="mt-6 sm:mt-8 space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700 dark:bg-[#27272A] dark:text-zinc-200">
+              <Users className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                Close Friends
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-zinc-500">
+                Build creator relationships with recommendations, remix-based eligibility, and approval you control.
+              </p>
+            </div>
+          </div>
+
+          {closeFriends && serverToken && (
+            <div className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <div>
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                  Request preferences
+                </div>
+                <p className="mt-1 text-[11px] leading-5 text-zinc-500">
+                  A requester must meet your remix threshold and be recommended by you or one of your Close Friends. You make the final decision.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={closeFriends.settings.requestsEnabled}
+                    disabled={closeFriendBusy}
+                    onChange={(event) =>
+                      void handleCloseFriendAction(async () => {
+                        const settings = await apiUpdateCloseFriendSettings(serverToken, {
+                          requestsEnabled: event.target.checked,
+                        });
+                        setCloseFriends((current) =>
+                          current ? { ...current, settings } : current
+                        );
+                      })
+                    }
+                    className="accent-zinc-950 dark:accent-white"
+                  />
+                  Accept requests
+                </label>
+                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                  Remix threshold
+                  <select
+                    value={closeFriends.settings.remixThreshold}
+                    disabled={closeFriendBusy}
+                    onChange={(event) =>
+                      void handleCloseFriendAction(async () => {
+                        const settings = await apiUpdateCloseFriendSettings(serverToken, {
+                          remixThreshold: Number(event.target.value),
+                        });
+                        setCloseFriends((current) =>
+                          current ? { ...current, settings } : current
+                        );
+                      })
+                    }
+                    className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200"
+                  >
+                    {Array.from({ length: 30 }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>
+                        {count} {count === 1 ? 'remix' : 'remixes'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {closeFriendError && (
+            <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+              {closeFriendError}
+            </p>
+          )}
+
+          {closeFriends && serverToken && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Incoming requests
+                </h3>
+                {closeFriends.requests.filter(
+                  (request) => request.direction === 'incoming' && request.status === 'pending'
+                ).length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
+                    No pending requests.
+                  </p>
+                ) : (
+                  closeFriends.requests
+                    .filter(
+                      (request) =>
+                        request.direction === 'incoming' && request.status === 'pending'
+                    )
+                    .map((request) => (
+                      <div
+                        key={request.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-zinc-900 dark:text-white">
+                            @{request.otherUser?.username || 'unknown'}
+                          </div>
+                          <div className="text-[11px] text-zinc-500">
+                            Requests access to cards you explicitly share with Close Friends.
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={closeFriendBusy}
+                            onClick={() =>
+                              void handleCloseFriendAction(() =>
+                                apiDecideCloseFriendRequest(
+                                  serverToken,
+                                  request.id,
+                                  'accept'
+                                )
+                              )
+                            }
+                            className="min-h-8 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white dark:bg-white dark:text-[#09090B] disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={closeFriendBusy}
+                            onClick={() =>
+                              void handleCloseFriendAction(() =>
+                                apiDecideCloseFriendRequest(
+                                  serverToken,
+                                  request.id,
+                                  'decline'
+                                )
+                              )
+                            }
+                            className="min-h-8 rounded-lg border border-zinc-200 px-3 text-[11px] font-medium text-zinc-700 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Your Close Friends ({closeFriends.friends.length})
+                </h3>
+                {closeFriends.friends.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
+                    Approved relationships will appear here. There is no friend limit.
+                  </p>
+                ) : (
+                  closeFriends.friends.map((friend) => (
+                    <div
+                      key={friend.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onNavigateCreatorProfile?.(friend.username)}
+                        className="min-w-0 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white"
+                      >
+                        @{friend.username} · {friend.fullName}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={closeFriendBusy}
+                        onClick={() =>
+                          void handleCloseFriendAction(() =>
+                            apiRemoveCloseFriend(serverToken, friend.username)
+                          )
+                        }
+                        className="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {closeFriends && closeFriends.recommendations.length > 0 && (
+            <div className="rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
+              <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                Recommendations
+              </h3>
+              <div className="mt-2 space-y-1">
+                {closeFriends.recommendations.map((recommendation) => (
+                  <p key={recommendation.id} className="text-xs text-zinc-600 dark:text-zinc-400">
+                    @{recommendation.otherUser?.username || 'unknown'} recommended by @
+                    {recommendation.recommendedBy}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Team Workspaces Manager */}
       {isServerUser && (

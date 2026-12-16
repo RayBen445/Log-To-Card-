@@ -12,6 +12,7 @@ export type AppPage =
   | 'dashboard'
   | 'account'
   | 'credits'
+  | 'close-friends'
   | 'brand-kit'
   | 'changelog'
   | 'background-admin'
@@ -112,6 +113,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/dashboard') return { page: 'dashboard', docSection: 'docs', clipQuery };
   if (clean === '/account') return { page: 'account', docSection: 'docs', clipQuery };
   if (clean === '/credits') return { page: 'credits', docSection: 'docs', clipQuery };
+  if (clean === '/close-friends') return { page: 'close-friends', docSection: 'docs', clipQuery };
   if (clean === '/brand-kit') return { page: 'brand-kit', docSection: 'docs', clipQuery };
   if (clean === '/changelog') return { page: 'changelog', docSection: 'docs', clipQuery };
   if (clean.startsWith('/changelog/')) {

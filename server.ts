@@ -7,6 +7,22 @@ const PORT = Number(process.env['PORT'] || 3000);
 
 async function startServer() {
   const app = createApiApp();
+  const retentionSweep = app.locals['runRetentionMaintenance'];
+  if (typeof retentionSweep === 'function') {
+    const configuredInterval = Number(process.env['RETENTION_SWEEP_INTERVAL_MS']);
+    const intervalMs = Number.isFinite(configuredInterval) && configuredInterval > 0
+      ? Math.min(24 * 60 * 60 * 1000, Math.max(60 * 1000, configuredInterval))
+      : 60 * 60 * 1000;
+    void Promise.resolve(retentionSweep()).catch((error: unknown) => {
+      console.error('Initial card-retention sweep failed:', error);
+    });
+    const retentionTimer = setInterval(() => {
+      void Promise.resolve(retentionSweep()).catch((error: unknown) => {
+        console.error('Scheduled card-retention sweep failed:', error);
+      });
+    }, intervalMs);
+    retentionTimer.unref();
+  }
 
   if (process.env['NODE_ENV'] !== 'production') {
     const { createServer: createViteServer } = await import('vite');

@@ -282,6 +282,127 @@ test('processCardRetention triggers non-duplicate [7, 3, 1] warnings, custom war
   }
 });
 
+test('scheduled and manual cleanup track failures and restrict cleanup logs and retries to the owner', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'cleanup_owner',
+      fullName: 'Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const bob = await signupUser(client, {
+      username: 'cleanup_bob',
+      fullName: 'Bob',
+      email: 'cleanup_bob@example.com',
+    });
+
+    const config = await client.request('PATCH', '/api/owner/platform-config', {
+      token: owner.token,
+      body: { autoDeleteExpiredCards: true },
+    });
+    assert.equal(config.status, 200);
+
+    const created = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: bob.token,
+        body: { quote: 'Expired cleanup card', author: '@cleanup_bob' },
+      }
+    );
+    assert.equal(created.status, 201);
+
+    const raw = await fs.readFile(client.storePath, 'utf8');
+    const store = JSON.parse(raw) as StoreData;
+    const card = store.cards.find((item) => item.id === created.data.card.id)!;
+    card.expiresAtMs = Date.now() - 1;
+    card.imageKey = 'cards/unrelated-owner/image.png';
+    await fs.writeFile(client.storePath, JSON.stringify(store), 'utf8');
+
+    const cards = await client.request('GET', '/api/cards', { token: bob.token });
+    assert.equal(cards.status, 200);
+
+    const deniedLog = await client.request('GET', '/api/owner/retention/cleanup', {
+      token: bob.token,
+    });
+    assert.equal(deniedLog.status, 403);
+
+    const log = await client.request<{
+      jobs: Array<{
+        id: string;
+        status: string;
+        attempts: number;
+        lastError?: string;
+      }>;
+    }>('GET', '/api/owner/retention/cleanup', { token: owner.token });
+    assert.equal(log.status, 200);
+    assert.equal(log.data.jobs.length, 1);
+    assert.equal(log.data.jobs[0].status, 'failed');
+    assert.equal(log.data.jobs[0].attempts, 1);
+    assert.match(log.data.jobs[0].lastError || '', /does not belong/);
+
+    const deniedRetry = await client.request(
+      'POST',
+      `/api/owner/retention/cleanup/${log.data.jobs[0].id}/retry`,
+      { token: bob.token }
+    );
+    assert.equal(deniedRetry.status, 403);
+
+    const retry = await client.request<{ job: { status: string; attempts: number } }>(
+      'POST',
+      `/api/owner/retention/cleanup/${log.data.jobs[0].id}/retry`,
+      { token: owner.token }
+    );
+    assert.equal(retry.status, 200);
+    assert.equal(retry.data.job.status, 'failed');
+    assert.equal(retry.data.job.attempts, 1);
+
+    const manualCard = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: bob.token,
+        body: { quote: 'Manually deleted card', author: '@cleanup_bob' },
+      }
+    );
+    assert.equal(manualCard.status, 201);
+
+    const currentRaw = await fs.readFile(client.storePath, 'utf8');
+    const currentStore = JSON.parse(currentRaw) as StoreData;
+    const cardToDelete = currentStore.cards.find(
+      (item) => item.id === manualCard.data.card.id
+    )!;
+    cardToDelete.imageKey = 'cards/unrelated-owner/manual.png';
+    await fs.writeFile(client.storePath, JSON.stringify(currentStore), 'utf8');
+
+    const deletion = await client.request<{
+      deleted: boolean;
+      cleanupPending: boolean;
+      cleanupStatus: string;
+    }>('DELETE', `/api/cards/${manualCard.data.card.id}`, { token: bob.token });
+    assert.equal(deletion.status, 202);
+    assert.equal(deletion.data.deleted, true);
+    assert.equal(deletion.data.cleanupPending, true);
+    assert.equal(deletion.data.cleanupStatus, 'failed');
+
+    const afterDelete = JSON.parse(
+      await fs.readFile(client.storePath, 'utf8')
+    ) as StoreData;
+    assert.equal(
+      afterDelete.cards.some((item) => item.id === manualCard.data.card.id),
+      false
+    );
+    assert.equal(
+      afterDelete.retentionCleanupJobs.some(
+        (job) => job.cardId === manualCard.data.card.id && job.status === 'failed'
+      ),
+      true
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
 test('Pro tier enforcement on create/update/duplicate and owner Pro config allocation', async () => {
   const { client, cleanup } = await createTestServer();
   try {
@@ -527,6 +648,25 @@ test('Team folder isolation and strict Viewer RBAC even if viewer created the ca
     );
     assert.equal(teamCard.status, 201);
     const cardId = teamCard.data.card.id;
+
+    const putCloseFriendsVisibility = await client.request(
+      'PUT',
+      `/api/cards/${cardId}`,
+      {
+        token: teamOwner.token,
+        body: { visibility: 'close_friends' },
+      }
+    );
+    assert.equal(putCloseFriendsVisibility.status, 400);
+    const patchEarlyAccessVisibility = await client.request(
+      'PATCH',
+      `/api/cards/${cardId}`,
+      {
+        token: teamOwner.token,
+        body: { visibility: 'early_access' },
+      }
+    );
+    assert.equal(patchEarlyAccessVisibility.status, 400);
 
     // Downgrade teammate to viewer (remove & re-invite as viewer)
     await client.request(

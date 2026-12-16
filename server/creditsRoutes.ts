@@ -19,7 +19,7 @@ export interface CreditRouteDeps {
   withStoreLock: <T>(fn: (store: StoreData) => Promise<T> | T) => Promise<T>;
   requireAuth: (req: Request & { authUser?: StoredUser }, res: Response, next: NextFunction) => Promise<void> | void;
   requireOwnerAuth: (req: Request & { authUser?: StoredUser }, res: Response, next: NextFunction) => Promise<void> | void;
-  onBeforeCreditSummary?: (store: StoreData) => Promise<void> | void;
+  runRetentionMaintenance?: () => Promise<void>;
 }
 
 const REDEEM_WINDOW_MS = 10 * 60 * 1000;
@@ -77,12 +77,8 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         return;
       }
       const userId = req.authUser.id;
-      const summary = await deps.withStoreLock(async (store) => {
-        if (deps.onBeforeCreditSummary) {
-          await deps.onBeforeCreditSummary(store);
-        }
-        return getUserCreditSummary(store, userId);
-      });
+      await deps.runRetentionMaintenance?.();
+      const summary = await deps.withStoreLock((store) => getUserCreditSummary(store, userId));
       res.json(summary);
     }
   );

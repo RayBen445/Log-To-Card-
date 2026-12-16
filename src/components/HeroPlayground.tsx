@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   Calendar,
   Check,
+  ChevronDown,
   Download,
   Eye,
   EyeOff,
@@ -39,6 +40,7 @@ import {
   CardAccentStyle,
   CardAspectRatio,
   CardCollectionId,
+  CardImageLayer,
   CardFontId,
   CardMode,
   CardPaddingScale,
@@ -60,9 +62,13 @@ import {
   removeCustomFont,
   uploadCustomFontFile,
 } from '../utils/customFonts';
-import { exportCardToPng } from '../utils/exportCardPng';
+import { exportCardToImage } from '../utils/exportCardPng';
+import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import { createIdempotencyKey } from '../services/creditsApi';
 import { CardPreview } from './CardPreview';
+import { CardImageLayersPanel } from './CardImageLayersPanel';
+import { ShapeElementsPanel } from './ShapeElementsPanel';
+import { TextLayersPanel } from './TextLayersPanel';
 import { PlanTier } from './PricingSection';
 
 interface HeroPlaygroundProps {
@@ -100,44 +106,6 @@ const SAMPLE_THOUGHTS = [
   'Wishing builders and friends a calm, joyful holiday season and bright momentum in the new year.',
   'Write for the builder reading your changelog six months from today.',
 ];
-
-async function readFileAsResizedDataUrl(file: File, maxDim = 1600): Promise<string> {
-  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-  if (isSvg) {
-    if (file.size > 512 * 1024) {
-      throw new Error('SVG asset must be 512 KB or smaller.');
-    }
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not read SVG file.'));
-      reader.readAsDataURL(file);
-    });
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88));
-      };
-      img.onerror = () => reject(new Error('Could not decode image file.'));
-      img.src = String(reader.result);
-    };
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   accessReady,
@@ -181,21 +149,41 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [pulseKey, setPulseKey] = useState(0);
   const [mobileWorkspaceMode, setMobileWorkspaceMode] = useState<'edit' | 'preview'>('edit');
   const [libraryBackgrounds, setLibraryBackgrounds] = useState<BackgroundLibraryItem[]>([]);
-
-  useEffect(() => {
-    let active = true;
-    void apiGetBackgrounds().then((items) => {
-      if (active) setLibraryBackgrounds(items);
-    }).catch(() => {});
-    return () => { active = false; };
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState('');
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
+  const [libraryCategory, setLibraryCategory] = useState('All categories');
+  const loadBackgroundLibrary = useCallback(async () => {
+    setLibraryLoading(true);
+    setLibraryError('');
+    try {
+      setLibraryBackgrounds(await apiGetBackgrounds());
+      setLibraryLoaded(true);
+    } catch (error) {
+      setLibraryError(error instanceof Error ? error.message : 'Could not load shared backgrounds.');
+    } finally {
+      setLibraryLoading(false);
+    }
   }, []);
+
+  const libraryCategories = useMemo(
+    () => Array.from(new Set(libraryBackgrounds.map((background) => background.category))).sort((a, b) => a.localeCompare(b)),
+    [libraryBackgrounds]
+  );
+  const visibleLibraryBackgrounds = libraryCategory === 'All categories'
+    ? libraryBackgrounds
+    : libraryBackgrounds.filter((background) => background.category === libraryCategory);
   const [justCarded, setJustCarded] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
+  const [exportedFormat, setExportedFormat] = useState<'png' | 'jpg' | 'webp'>('png');
+  const [exportFormat, setExportFormat] = useState<'png' | 'jpg' | 'webp'>('png');
+  const [exportQuality, setExportQuality] = useState(0.92);
   const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4>(1);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | null>(null);
+  const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | 'layer' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [proPrompt, setProPrompt] = useState<string | null>(null);
   const [collectionTab, setCollectionTab] = useState<'all' | CardCollectionId>('all');
@@ -249,7 +237,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setTimeout(() => setJustCarded(false), 1200);
   };
 
-  const handleExportPng = async () => {
+  const handleExportImage = async () => {
     const outputWidth = basePx.width * activeScale;
     const outputHeight = basePx.height * activeScale;
     if (
@@ -264,18 +252,20 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setIsExporting(true);
     setActionError(null);
     try {
-      await exportCardToPng(card, {
+      await exportCardToImage(card, {
         customWatermark: activeWatermarkText || undefined,
         brandName: activeBrandName || undefined,
         brandAccentColor: activeBrandAccent,
         brandLogoUrl: activeBrandLogo,
         scale: isPro ? exportScale : 1,
-      });
+        quality: exportQuality,
+      }, exportFormat);
+      setExportedFormat(exportFormat);
       setExportSuccess(true);
       setTimeout(() => setExportSuccess(false), 2000);
       onPromptFeedback();
     } catch {
-      setActionError('Unable to export PNG in this browser.');
+      setActionError(`Unable to export ${exportFormat.toUpperCase()} in this browser.`);
       onPromptFeedback();
     } finally {
       setIsExporting(false);
@@ -288,7 +278,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   });
   shortcutActionsRef.current = {
     handleCardIt,
-    handleExportPng,
+    handleExportPng: handleExportImage,
   };
 
   useEffect(() => {
@@ -365,7 +355,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setUploadingAsset(kind);
     setActionError(null);
     try {
-      const dataUrl = await readFileAsResizedDataUrl(file, kind === 'logo' ? 400 : 1400);
+      const dataUrl = await readImageAsResizedDataUrl(file, kind === 'logo' ? 400 : 1400);
       const uploaded = await apiUploadCardAsset(token, dataUrl);
       if (kind === 'bg') {
         onChange({
@@ -384,6 +374,54 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
         });
       }
       setPulseKey((k) => k + 1);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Image upload failed.');
+    } finally {
+      setUploadingAsset(null);
+    }
+  };
+
+  const handleUploadImageLayer = async (file: File) => {
+    if ((card.imageMedia?.imageLayers || []).length >= 12) return;
+    const token = await getMediaToken();
+    if (!token) {
+      onNavigateSignIn();
+      return;
+    }
+    setUploadingAsset('layer');
+    setActionError(null);
+    try {
+      const dataUrl = await readImageAsResizedDataUrl(file, 1600);
+      const uploaded = await apiUploadCardAsset(token, dataUrl);
+      const layers = card.imageMedia?.imageLayers || [];
+      const imageLayer: CardImageLayer = {
+        id: `image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name.replace(/\.[^.]+$/, '').slice(0, 48) || `Image ${layers.length + 1}`,
+        imageUrl: uploaded.assetUrl,
+        assetKey: uploaded.assetKey,
+        x: 50,
+        y: 50,
+        width: 35,
+        height: 35,
+        fit: 'cover',
+        rotation: 0,
+        opacity: 1,
+        effects: {
+          blur: 0,
+          brightness: 100,
+          contrast: 100,
+          saturation: 100,
+          grayscale: 0,
+          overlayOpacity: 0,
+        },
+      };
+      onChange({
+        imageMedia: {
+          ...card.imageMedia,
+          imageLayers: [...layers, imageLayer],
+        },
+      });
+      setPulseKey((key) => key + 1);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
@@ -489,6 +527,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       mode: 'quote',
       modeMeta: undefined,
       imageMedia: undefined,
+      textLayers: [],
+      shapes: [],
       showWatermark: true,
       visibility: 'private',
       remixedFrom: undefined,
@@ -522,6 +562,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       mode: tpl.mode || 'quote',
       modeMeta: tpl.modeMeta,
       imageMedia: tpl.imageMedia,
+      textLayers: tpl.textLayers || [],
+      shapes: tpl.shapes || [],
       layout: tpl.layout,
     });
     setPulseKey((k) => k + 1);
@@ -808,7 +850,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-4 py-2.5 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
           >
             <span>
-              {proPrompt} Free Starter retains all 8 core themes, all 4 Festive Season themes, 5 core fonts, creation modes, and 25 saved cards.
+              {proPrompt} Free Starter retains all 8 core themes, all 4 Festive Season themes, 5 core fonts, creation modes, and up to 100 saved cards when you have enough credits.
             </span>
             <button
               type="button"
@@ -999,16 +1041,49 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               <div className="border-t border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-3 sm:py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
+                        Format
+                        <select
+                          aria-label="Export format"
+                          value={exportFormat}
+                          onChange={(event) =>
+                            setExportFormat(event.target.value as 'png' | 'jpg' | 'webp')
+                          }
+                          disabled={isExporting}
+                          className="min-w-0 bg-transparent font-semibold text-zinc-950 outline-none dark:text-white"
+                        >
+                          <option value="png">PNG</option>
+                          <option value="jpg">JPG</option>
+                          <option value="webp">WebP</option>
+                        </select>
+                      </label>
+                      {exportFormat !== 'png' && (
+                        <label className="inline-flex min-h-[40px] max-w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
+                          Quality
+                          <input
+                            aria-label="Export quality"
+                            type="range"
+                            min={0.1}
+                            max={1}
+                            step={0.05}
+                            value={exportQuality}
+                            onChange={(event) => setExportQuality(Number(event.target.value))}
+                            disabled={isExporting}
+                            className="w-20"
+                          />
+                          <span className="w-8 tabular-nums">{Math.round(exportQuality * 100)}%</span>
+                        </label>
+                      )}
                     <button
                       type="button"
-                      onClick={() => void handleExportPng()}
+                        onClick={() => void handleExportImage()}
                       disabled={isExporting}
                       className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
                     >
                       {exportSuccess ? (
                         <>
                           <Check className="h-4 w-4" />
-                          PNG Downloaded
+                          {exportedFormat.toUpperCase()} Downloaded
                         </>
                       ) : (
                         <>
@@ -1016,8 +1091,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           {isExporting
                             ? 'Rendering...'
                             : activeScale > 1
-                              ? `Export ${activeScale}× PNG`
-                              : 'Export PNG'}
+                              ? `Export ${activeScale}× ${exportFormat.toUpperCase()}`
+                              : `Export ${exportFormat.toUpperCase()}`}
                         </>
                       )}
                     </button>
@@ -1268,6 +1343,19 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   />
                 </div>
 
+                <TextLayersPanel
+                  layers={card.textLayers || []}
+                  onChange={(textLayers) => onChange({ textLayers })}
+                  isPro={isPro}
+                  onRequestPro={() =>
+                    setProPrompt('Premium text-layer fonts require Pro.')
+                  }
+                />
+                <ShapeElementsPanel
+                  shapes={card.shapes || []}
+                  onChange={(shapes) => onChange({ shapes })}
+                />
+
                 {/* Image Uploads (Background Photo & Logo Badge) */}
                 <div className="pt-1 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -1309,33 +1397,80 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     </div>
                   </div>
 
-                  {libraryBackgrounds.length > 0 && (
-                    <div className="rounded-lg border border-zinc-200 p-2.5 dark:border-[#27272A]">
-                      <p className="mb-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Shared Background Library</p>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        {libraryBackgrounds.map((background) => {
-                          const active = card.imageMedia?.backgroundImageUrl === background.imageUrl;
-                          return (
-                            <button
-                              key={background.id}
-                              type="button"
-                              aria-label={`Use background: ${background.title}`}
-                              aria-pressed={active}
-                              onClick={() => onChange({ imageMedia: {
-                                ...card.imageMedia,
-                                backgroundImageUrl: background.imageUrl,
-                                overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
-                              } })}
-                              className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${active ? 'border-zinc-950 ring-1 ring-zinc-950 dark:border-white dark:ring-white' : 'border-zinc-200 dark:border-[#27272A]'}`}
-                            >
-                              <img src={background.imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
-                              <span className="block truncate px-2 py-1.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300">{background.title}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                  <div className="rounded-lg border border-zinc-200 p-2.5 dark:border-[#27272A]">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={libraryPickerOpen}
+                        onClick={() => {
+                          const opening = !libraryPickerOpen;
+                          setLibraryPickerOpen(opening);
+                          if (opening && !libraryLoaded && !libraryLoading) void loadBackgroundLibrary();
+                        }}
+                        className="flex min-h-9 items-center gap-2 text-[11px] font-medium text-zinc-700 dark:text-zinc-300"
+                      >
+                        Shared Background Library
+                        {libraryLoading ? <span className="text-zinc-500">Loading…</span> : <span className="text-zinc-500">({libraryBackgrounds.length})</span>}
+                        <ChevronDown className={`size-4 transition-transform ${libraryPickerOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                      {libraryPickerOpen && (
+                        <button type="button" onClick={() => setLibraryPickerOpen(false)} className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-[#09090B]">
+                          <X className="size-3.5" /> Close picker
+                        </button>
+                      )}
                     </div>
-                  )}
+                    {libraryError && (
+                      <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-300 px-2.5 py-2 text-[11px] text-red-800 dark:border-red-900 dark:text-red-200">
+                        <span>Shared backgrounds could not be loaded: {libraryError}</span>
+                        <button type="button" onClick={() => void loadBackgroundLibrary()} disabled={libraryLoading} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-red-300 px-2 font-medium disabled:opacity-50 dark:border-red-900">
+                          <RefreshCw className={`size-3.5 ${libraryLoading ? 'animate-spin' : ''}`} /> Retry
+                        </button>
+                      </div>
+                    )}
+                    {libraryPickerOpen && !libraryLoading && !libraryError && (
+                      libraryBackgrounds.length === 0 ? (
+                        <p className="mt-2 text-[11px] text-zinc-500">No shared backgrounds are available yet.</p>
+                      ) : (
+                        <div className="mt-2">
+                          <label className="mb-2 flex flex-col gap-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-400">Category / folder
+                            <select value={libraryCategory} onChange={(event) => setLibraryCategory(event.target.value)} className="min-h-8 rounded-md border border-zinc-200 bg-white px-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
+                              <option>All categories</option>
+                              {libraryCategories.map((category) => <option key={category}>{category}</option>)}
+                            </select>
+                          </label>
+                          {visibleLibraryBackgrounds.length === 0 ? (
+                            <p className="text-[11px] text-zinc-500">No backgrounds in this category.</p>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                              {visibleLibraryBackgrounds.map((background) => {
+                                const active = card.imageMedia?.backgroundImageUrl === background.imageUrl;
+                                return (
+                                  <button
+                                    key={background.id}
+                                    type="button"
+                                    aria-label={`Use background: ${background.title}`}
+                                    aria-pressed={active}
+                                    onClick={() => onChange({ imageMedia: {
+                                      ...card.imageMedia,
+                                      backgroundImageUrl: background.imageUrl,
+                                      overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
+                                    } })}
+                                    className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${active ? 'border-zinc-950 ring-1 ring-zinc-950 dark:border-white dark:ring-white' : 'border-zinc-200 dark:border-[#27272A]'}`}
+                                  >
+                                    <img src={background.imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
+                                    <span className="block truncate px-2 py-1.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300">{background.title}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    )}
+                    {libraryPickerOpen && libraryLoading && !libraryError && (
+                      <p role="status" className="mt-2 text-[11px] text-zinc-500">Loading shared backgrounds…</p>
+                    )}
+                  </div>
 
                   {(card.imageMedia?.backgroundImageUrl || card.imageMedia?.logoImageUrl) && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
@@ -1392,6 +1527,16 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     </div>
                   )}
                 </div>
+                <CardImageLayersPanel
+                  layers={card.imageMedia?.imageLayers || []}
+                  uploading={uploadingAsset === 'layer'}
+                  onUpload={(file) => void handleUploadImageLayer(file)}
+                  onChange={(imageLayers) =>
+                    onChange({
+                      imageMedia: { ...card.imageMedia, imageLayers },
+                    })
+                  }
+                />
               </div>
 
               {/* 2. Surface Themes */}

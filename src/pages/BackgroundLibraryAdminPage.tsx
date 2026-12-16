@@ -28,12 +28,23 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
   const [busyId, setBusyId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [altText, setAltText] = useState('');
+  const [category, setCategory] = useState('Uncategorized');
+  const [categoryFilter, setCategoryFilter] = useState('All categories');
+  const [categoryDrafts, setCategoryDrafts] = useState<Record<string, string>>({});
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<BackgroundLibraryItem | null>(null);
+  const categories = Array.from(new Set(items.map((item) => item.category))).sort((a, b) => a.localeCompare(b));
+  const visibleItems = categoryFilter === 'All categories'
+    ? items
+    : items.filter((item) => item.category === categoryFilter);
+  const categoryCounts: Array<[string, number]> = [
+    ['All categories', items.length],
+    ...categories.map((value): [string, number] => [value, items.filter((item) => item.category === value).length]),
+  ];
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -66,11 +77,14 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
       const created = await apiCreateBackground(token, {
         title: title.trim(),
         altText: altText.trim(),
+        category: category.trim(),
         imageBase64: await readFileAsDataUrl(uploadFile),
       });
       setItems((current) => [created, ...current]);
+      setCategoryFilter(created.category);
       setTitle('');
       setAltText('');
+      setCategory('Uncategorized');
       setUploadFile(null);
       if (uploadInputRef.current) uploadInputRef.current.value = '';
       setNotice('Background uploaded to R2. Publish it when it is ready for Studio.');
@@ -155,6 +169,9 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
         <label className="flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Accessible image description
           <input required maxLength={160} value={altText} onChange={(event) => setAltText(event.target.value)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]" />
         </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Category / folder
+          <input maxLength={40} value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Uncategorized" className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]" />
+        </label>
         <label className="sm:col-span-2 flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Image (PNG, JPEG, or WebP · max 3.5 MB)
           <input ref={uploadInputRef} required type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setUploadFile(event.target.files?.[0] || null)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-zinc-200 file:px-2 file:py-1 file:text-xs dark:border-[#27272A] dark:bg-[#09090B] dark:file:bg-zinc-700" />
         </label>
@@ -167,12 +184,49 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
       {notice && <p role="status" className="mb-4 rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 dark:border-[#27272A] dark:text-zinc-200"><Check className="mr-2 inline size-4" />{notice}</p>}
 
       {loading ? <div className="flex items-center gap-2 py-10 text-sm text-zinc-500"><Loader2 className="size-4 animate-spin" /> Loading library…</div> : items.length === 0 ? <p className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-[#27272A]">No backgrounds uploaded yet.</p> : (
+        <>
+        <div className="mb-4">
+          <p className="mb-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">Categories / folders</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter backgrounds by category">
+            {categoryCounts.map(([value, count]) => (
+              <button key={value} type="button" aria-pressed={categoryFilter === value} onClick={() => setCategoryFilter(value)} className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors ${categoryFilter === value ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950' : 'border-zinc-200 text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-300 dark:hover:bg-[#09090B]'}`}>
+                {value}<span className={`rounded-full px-1.5 py-0.5 text-[10px] ${categoryFilter === value ? 'bg-white/20 dark:bg-black/10' : 'bg-zinc-100 dark:bg-[#09090B]'}`}>{count}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-sm font-semibold text-zinc-900 dark:text-white">
+            {categoryFilter === 'All categories' ? 'All backgrounds' : categoryFilter}
+            <span className="ml-2 text-xs font-normal text-zinc-500">{visibleItems.length} {visibleItems.length === 1 ? 'background' : 'backgrounds'}</span>
+          </p>
+        </div>
+        {visibleItems.length === 0 ? <p className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-[#27272A]">No backgrounds in this category.</p> : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {items.map((item) => (
+          {visibleItems.map((item) => (
             <article key={item.id} className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215]">
               <img src={item.imageUrl} alt={item.altText} className="aspect-[16/9] w-full bg-zinc-100 object-cover dark:bg-[#09090B]" />
               <div className="flex flex-col gap-3 p-4">
                 <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate text-sm font-semibold text-zinc-950 dark:text-white">{item.title}</h3><p className="mt-1 text-xs text-zinc-500">{item.altText}</p></div><span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-medium ${item.published ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950' : 'bg-zinc-100 text-zinc-600 dark:bg-[#09090B] dark:text-zinc-400'}`}>{item.published ? 'Published' : 'Draft'}</span></div>
+                <div className="flex gap-2">
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Category
+                    <input maxLength={40} value={categoryDrafts[item.id] ?? item.category} onChange={(event) => setCategoryDrafts((current) => ({ ...current, [item.id]: event.target.value }))} className="min-h-9 rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-xs dark:border-[#27272A] dark:bg-[#09090B]" />
+                  </label>
+                  <button type="button" disabled={busyId === item.id || (categoryDrafts[item.id] ?? item.category).trim() === item.category} onClick={async () => {
+                    setBusyId(item.id);
+                    setError('');
+                    try {
+                      const token = await getToken();
+                      if (!token) throw new Error('Sign in with the designated administrator account.');
+                      const updated = await apiUpdateBackground(token, item.id, { category: (categoryDrafts[item.id] ?? item.category).trim() });
+                      setItems((current) => current.map((entry) => entry.id === item.id ? updated : entry));
+                      setCategoryDrafts((current) => { const next = { ...current }; delete next[item.id]; return next; });
+                      setNotice('Background category updated.');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Could not update category.');
+                    } finally {
+                      setBusyId(null);
+                    }
+                  }} className="mt-4 min-h-9 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-700 disabled:opacity-50 dark:border-[#27272A] dark:text-zinc-300">Save</button>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={busyId === item.id} onClick={() => void handlePublish(item)} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B]">{item.published ? <EyeOff className="size-4" /> : <Eye className="size-4" />}{item.published ? 'Unpublish' : 'Publish'}</button>
                   <button type="button" disabled={busyId === item.id} onClick={() => { setReplaceTarget(item); replaceInputRef.current?.click(); }} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B]"><RefreshCw className="size-4" /> Replace</button>
@@ -182,6 +236,8 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
             </article>
           ))}
         </div>
+        )}
+        </>
       )}
       <input ref={replaceInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Choose replacement background image" onChange={(event) => void handleReplace(event.target.files?.[0])} />
     </section>

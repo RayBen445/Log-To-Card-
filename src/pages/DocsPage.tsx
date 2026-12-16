@@ -253,7 +253,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 4320 × 7680 px at 4×)</li>
                   <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
-                  <li>Storage Allowance: 25 saved cards (Free Starter) / 500+ cards (Pro)</li>
+                  <li>Storage Allowance: up to 100 saved cards on Starter (new cards cost credits) / 500+ cards (Pro)</li>
                   <li>Cloud Save: Cloudflare R2 PNG snapshots, backdrop/logo assets &amp; metadata</li>
                 </ul>
               </div>
@@ -263,7 +263,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   4. Credit Economy &amp; Card Retention
                 </h2>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Every new Free Starter account receives a one-time allocation of <strong className="text-zinc-950 dark:text-white">30 credits</strong> (2 credits per new card, up to 15 cards). Existing uncharged cards on legacy accounts count against this allowance. Extra credits can fund more cards up to the 25-card Starter storage cap. Editing saved cards and downloading PNG exports are always free.
+                  Every new Free Starter account receives a one-time allocation of <strong className="text-zinc-950 dark:text-white">30 credits</strong> (2 credits per new card, enough for 15 new cards). Existing uncharged cards on legacy accounts count against this allowance. Extra credits can fund more cards up to the 100-card Starter storage cap. Editing saved cards and downloading PNG exports are always free.
                 </p>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
                   <li>New Card / Duplicate card: 2 credits</li>

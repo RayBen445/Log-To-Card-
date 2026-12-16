@@ -32,6 +32,7 @@ import { BrandKitPage } from './pages/BrandKitPage';
 import { ChangelogPage } from './pages/ChangelogPage';
 import { CreatorProfilePage } from './pages/CreatorProfilePage';
 import { CreditsPage } from './pages/CreditsPage';
+import { CloseFriendsPage } from './pages/CloseFriendsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocsPage } from './pages/DocsPage';
 import { ExplorePage } from './pages/ExplorePage';
@@ -65,6 +66,7 @@ import {
   apiUpdateCard,
   apiUploadCardPng,
   attachFirestoreCardImage,
+  CreatorSocialLinks,
   deleteSavedCard,
   ensureUserWorkspace,
   saveCardToLibrary,
@@ -82,7 +84,7 @@ import {
   apiGetCreditSummary,
   createIdempotencyKey,
 } from './services/creditsApi';
-import { CreditSummary } from './types/credits';
+import { CreditSummary, STARTER_SAVED_CARD_LIMIT } from './types/credits';
 import {
   BrandKitConfig,
   CARD_THEMES,
@@ -109,6 +111,7 @@ const INITIAL_CARD_STATE: CardState = {
   showWatermark: true,
   visibility: 'private',
   mode: 'quote',
+  shapes: [],
 };
 
 function MainApp() {
@@ -248,6 +251,7 @@ function MainApp() {
       else if (page === 'dashboard') targetPath = '/dashboard';
       else if (page === 'account') targetPath = '/account';
       else if (page === 'credits') targetPath = '/credits';
+      else if (page === 'close-friends') targetPath = '/close-friends';
       else if (page === 'brand-kit') targetPath = '/brand-kit';
       else if (page === 'changelog') {
         targetPath = options?.changelogVersion
@@ -520,7 +524,13 @@ function MainApp() {
     ? activeTeam.brandKit
     : serverUser?.brandKit || fbWorkspace.brandKit || DEFAULT_BRAND_KIT;
   const activeStorageLimit =
-    activePlan === 'pro' ? serverUser?.storageLimit || 500 : 25;
+    activePlan === 'pro' ? serverUser?.storageLimit || 500 : STARTER_SAVED_CARD_LIMIT;
+
+  useEffect(() => {
+    if (accessReady && route.page === 'brand-kit' && activePlan !== 'pro') {
+      navigate(isSignedIn ? 'account' : 'home');
+    }
+  }, [accessReady, activePlan, isSignedIn, navigate, route.page]);
 
   useEffect(() => {
     const expiresAtMs = serverUser?.proTrialExpiresAtMs;
@@ -715,7 +725,7 @@ function MainApp() {
 
   const handleLoadSampleCard = (sample: Partial<CardState>) => {
     setEditingCardId(null);
-    setCard((prev) => ({ ...prev, ...sample }));
+    setCard((prev) => ({ ...prev, ...sample, shapes: sample.shapes || [] }));
     if (isSignedIn) {
       navigate('studio');
     } else {
@@ -736,6 +746,8 @@ function MainApp() {
       mode: item.mode || 'quote',
       modeMeta: item.modeMeta,
       imageMedia: item.imageMedia,
+      textLayers: item.textLayers,
+      shapes: item.shapes,
       showWatermark: true,
       visibility: item.visibility || 'private',
       layout: item.layout,
@@ -758,6 +770,8 @@ function MainApp() {
       mode: source.mode || 'quote',
       modeMeta: source.modeMeta,
       imageMedia: source.imageMedia,
+      textLayers: source.textLayers,
+      shapes: source.shapes,
       showWatermark: true,
       visibility: 'private',
       layout: source.layout,
@@ -972,7 +986,7 @@ function MainApp() {
     cardId: string,
     visibility: CardVisibility
   ) => {
-    const safeVisibility = visibility === 'public' ? 'public' : 'private';
+    const safeVisibility = visibility;
     if (serverToken && serverUser) {
       const updated = await apiPatchCard(serverToken, cardId, {
         visibility: safeVisibility,
@@ -1088,6 +1102,9 @@ function MainApp() {
     fullName: string;
     username?: string;
     bio?: string;
+    profilePhotoUrl?: string;
+    socialLinks?: CreatorSocialLinks;
+    featuredCardIds?: string[];
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -1185,6 +1202,8 @@ function MainApp() {
         isDark={isDark}
         currentPage={route.page}
         isSignedIn={isSignedIn}
+        getAuthToken={getMediaToken}
+        plan={activePlan}
         isOwner={isOwner}
         unreadOwnerCount={unreadOwnerCount}
         userLabel={userLabel}
@@ -1236,6 +1255,8 @@ function MainApp() {
           {route.page === 'shared-card' && route.shareCardId && (
             <SharedCardPage
               cardId={route.shareCardId}
+              serverToken={serverToken}
+              onRequireSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
             />
           )}
@@ -1431,9 +1452,6 @@ function MainApp() {
               onPromptFeedback={promptForFeedback}
               serverToken={serverToken}
               creditSummary={creditSummary}
-              loadingCredits={loadingCredits}
-              onRefreshCredits={refreshCreditSummary}
-              onCreditSummaryChange={applyCreditSummary}
             />
           )}
 
@@ -1445,6 +1463,14 @@ function MainApp() {
               onRefresh={refreshCreditSummary}
               onSummaryUpdate={applyCreditSummary}
               onNavigateSignIn={() => navigate('signin')}
+            />
+          )}
+
+          {route.page === 'close-friends' && (
+            <CloseFriendsPage
+              token={serverToken}
+              onNavigateSignIn={() => navigate('signin')}
+              onOpenCreatorProfile={(username) => navigate('profile', { username })}
             />
           )}
 
@@ -1482,11 +1508,20 @@ function MainApp() {
               fullName={serverUser ? serverUser.fullName : fbUser?.displayName || ''}
               username={serverUser ? serverUser.username : ''}
               bio={serverUser?.bio || ''}
+              profilePhotoUrl={serverUser?.profilePhotoUrl || ''}
+              socialLinks={serverUser?.socialLinks}
+              featuredCardIds={serverUser?.featuredCardIds}
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}
               brandKit={activeBrandKit}
               savedCardCount={savedCards.length}
+              ownPublicCards={savedCards.filter(
+                (card) =>
+                  card.ownerId === serverUser?.id &&
+                  card.visibility === 'public' &&
+                  !card.archived
+              )}
               storageLimit={activeStorageLimit}
               storageStatus={storageStatus}
               teams={teams}

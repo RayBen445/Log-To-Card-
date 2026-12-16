@@ -11,7 +11,7 @@ const STARTER_FEATURES = [
   '12 Core & Festive Season themes + 4 templates',
   '5 built-in fonts with Left & Center alignment',
   '30 starter credits (2 credits/new card, free edits & PNG exports)',
-  '30-day card retention with 2-credit renewal + 25 cloud-saved cards',
+  '30-day card retention with 2-credit renewal + up to 100 saved cards (2 credits per new card)',
   'PNG/JPG/WebP & SVG logo uploads + permanent LogToCard · Kontyra mark',
 ];
 

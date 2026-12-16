@@ -792,14 +792,14 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
+              <div className="min-w-0 sm:col-span-2">
                 <label
                   htmlFor="credit-recipient-input"
                   className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
                 >
                   Recipient Username
                 </label>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 gap-2">
                   <input
                     id="credit-recipient-input"
                     type="text"
@@ -811,13 +811,13 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
                       setTransferReviewOpen(false);
                     }}
                     placeholder="@username"
-                    className="flex-1 min-h-[40px] rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
+                    className="min-w-0 flex-1 min-h-[40px] rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
                   />
                   <button
                     type="button"
                     disabled={lookupBusy}
                     onClick={() => void handleLookupRecipient()}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Search className="h-3.5 w-3.5" />
                     {lookupBusy ? 'Checking...' : 'Find User'}

@@ -4,8 +4,10 @@ import {
   CARD_THEMES,
   CardState,
   getCardPixelDimensions,
+  getCardTextRuns,
   resolveCardLayout,
 } from '../types/card';
+import { CardShapeView } from './CardShapeView';
 
 interface CardPreviewProps {
   card: CardState;
@@ -29,6 +31,15 @@ const SNOW_PARTICLES = Array.from({ length: 28 }, (_, i) => {
     opacity: Number((0.18 + seed(4) * 0.4).toFixed(2)),
   };
 });
+
+function gradientStopColor(color: string, opacity: number): string {
+  const channels = color.match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i);
+  if (!channels) return color;
+  return `rgba(${parseInt(channels[1], 16)}, ${parseInt(channels[2], 16)}, ${parseInt(
+    channels[3],
+    16
+  )}, ${opacity})`;
+}
 
 export const CardPreview: React.FC<CardPreviewProps> = ({
   card,
@@ -186,7 +197,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
     <div className="w-full min-w-0 flex items-center justify-center">
       <div
         key={pulseKey}
-        style={{ aspectRatio: `${dims.width} / ${dims.height}` }}
+        style={{ aspectRatio: `${dims.width} / ${dims.height}`, containerType: 'inline-size' }}
         className={`relative w-full min-w-0 overflow-hidden transition-transform duration-200 ${maxCardWidthClass} ${
           isBoldMono ? 'rounded-none border-2 border-zinc-950' : 'rounded-xl sm:rounded-2xl border'
         } ${theme.previewBgClass} ${theme.previewBorderClass} ${
@@ -426,6 +437,140 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               </span>
             </div>
           </div>
+          {(card.imageMedia?.imageLayers || []).map((layer, index) => (
+            <div
+              key={layer.id}
+              className="pointer-events-none absolute overflow-hidden"
+              style={{
+                left: `${layer.x}%`,
+                top: `${layer.y}%`,
+                width: `${layer.width}%`,
+                height: `${layer.height}%`,
+                transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)`,
+                opacity: layer.opacity,
+                zIndex: 40 + index,
+              }}
+            >
+              <img
+                src={layer.imageUrl}
+                alt=""
+                crossOrigin="anonymous"
+                className="absolute inset-0 h-full w-full"
+                style={{
+                  objectFit: layer.fit === 'fill' ? 'fill' : layer.fit,
+                  filter: `blur(${layer.effects.blur / 10}cqw) brightness(${layer.effects.brightness}%) contrast(${layer.effects.contrast}%) saturate(${layer.effects.saturation}%) grayscale(${layer.effects.grayscale}%)`,
+                }}
+              />
+              {layer.effects.overlayColor && layer.effects.overlayOpacity > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0"
+                  style={{
+                    backgroundColor: layer.effects.overlayColor,
+                    opacity: layer.effects.overlayOpacity,
+                  }}
+                />
+              )}
+            </div>
+          ))}
+          {(card.shapes || []).map((shape, index) =>
+            shape.visible ? <CardShapeView key={shape.id} shape={shape} order={index} /> : null
+          )}
+          {(card.textLayers || []).map((layer, index) => {
+            if (!layer.visible || !layer.text.trim()) return null;
+            const gradientStops = layer.gradient
+              ? layer.gradient.stops || [
+                  { color: layer.gradient.from, position: 0 },
+                  { color: layer.gradient.to, position: 100 },
+                ]
+              : [];
+            const gradientStopsCss = gradientStops
+              .map(
+                (stop) =>
+                  `${gradientStopColor(
+                    stop.color,
+                    layer.gradient?.opacity ?? 1
+                  )} ${stop.position}%`
+              )
+              .join(', ');
+            const gradient = layer.gradient
+              ? layer.gradient.type === 'radial'
+                ? `radial-gradient(circle, ${gradientStopsCss})`
+                : `linear-gradient(${layer.gradient.angle}deg, ${gradientStopsCss})`
+              : undefined;
+            return (
+              <div
+                key={layer.id}
+                className="pointer-events-none absolute z-20 max-w-[90%] whitespace-pre-wrap break-words"
+                style={{
+                  left: `${layer.x}%`,
+                  top: `${layer.y}%`,
+                  transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)`,
+                  opacity: layer.opacity,
+                  width: 'max-content',
+                  maxWidth: '90%',
+                  fontFamily: layer.customFontFamily?.trim()
+                    ? `"${layer.customFontFamily.replace(/"/g, '')}", sans-serif`
+                    : CARD_FONTS.find((font) => font.id === layer.font)?.cssFamily,
+                  fontSize: `${layer.fontSize}cqw`,
+                  fontWeight: layer.fontWeight || (layer.bold ? 700 : 400),
+                  fontStyle: layer.italic ? 'italic' : 'normal',
+                  textAlign: layer.align,
+                  color: gradient ? 'transparent' : layer.color,
+                  backgroundImage: gradient,
+                  backgroundClip: gradient ? 'text' : undefined,
+                  WebkitBackgroundClip: gradient ? 'text' : undefined,
+                  WebkitTextFillColor: gradient ? 'transparent' : undefined,
+                  letterSpacing: `${layer.letterSpacing / 10}cqw`,
+                  lineHeight: layer.lineHeight,
+                  textShadow: layer.shadow
+                    ? `${layer.shadow.offsetX / 10}cqw ${layer.shadow.offsetY / 10}cqw ${layer.shadow.blur / 10}cqw ${layer.shadow.color}`
+                    : undefined,
+                  WebkitTextStroke: layer.outline
+                    ? `${layer.outline.width / 10}cqw ${layer.outline.color}`
+                    : undefined,
+                  zIndex: 80 + index,
+                }}
+              >
+                {getCardTextRuns(layer.text, layer.textStyles).map((run, runIndex) => (
+                  <span
+                    key={`${layer.id}-run-${runIndex}`}
+                    style={
+                      run.style
+                        ? {
+                            color: run.style.color,
+                            opacity: run.style.opacity,
+                            fontWeight:
+                              run.style.bold === undefined
+                                ? undefined
+                                : run.style.bold
+                                  ? 700
+                                  : 400,
+                            fontStyle:
+                              run.style.italic === undefined
+                                ? undefined
+                                : run.style.italic
+                                  ? 'italic'
+                                  : 'normal',
+                            textDecoration: run.style.underline ? 'underline' : undefined,
+                            backgroundColor: run.style.highlightColor,
+                            backgroundImage: run.style.color && gradient ? 'none' : undefined,
+                            backgroundClip:
+                              run.style.color && gradient ? 'initial' : undefined,
+                            WebkitBackgroundClip:
+                              run.style.color && gradient ? 'initial' : undefined,
+                            WebkitTextFillColor:
+                              run.style.color && gradient ? run.style.color : undefined,
+                          }
+                        : undefined
+                    }
+                  >
+                    {run.text}
+                  </span>
+                ))}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

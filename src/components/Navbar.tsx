@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   BookOpen,
+  Check,
   Coins,
   Globe,
   HelpCircle,
@@ -9,6 +11,7 @@ import {
   Layers,
   LayoutDashboard,
   LayoutTemplate,
+  Loader2,
   LogIn,
   LogOut,
   Menu,
@@ -22,14 +25,19 @@ import {
   Tag,
   User,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { AppPage } from '../types/routes';
+import { apiGetNotifications, apiMarkNotificationsRead } from '../services/creditsApi';
+import { UserNotification } from '../types/credits';
 
 interface NavbarProps {
   isDark: boolean;
   currentPage: AppPage;
   isSignedIn: boolean;
+  getAuthToken: () => Promise<string | null>;
+  plan: 'starter' | 'pro';
   isOwner?: boolean;
   unreadOwnerCount?: number;
   userLabel: string | null;
@@ -49,6 +57,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDark,
   currentPage,
   isSignedIn,
+  getAuthToken,
+  plan,
   isOwner = false,
   unreadOwnerCount = 0,
   userLabel,
@@ -65,7 +75,136 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [bottomNavVisible, setBottomNavVisible] = useState(true);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [markingNotification, setMarkingNotification] = useState<string | null>(null);
+  const notificationsPanelRef = useRef<HTMLDivElement>(null);
+  const notificationsRequestRef = useRef(false);
+  const notificationsRevisionRef = useRef(0);
   const lastScrollY = useRef(0);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!isSignedIn || notificationsRequestRef.current) return;
+    notificationsRequestRef.current = true;
+    const requestRevision = notificationsRevisionRef.current;
+    setNotificationsLoading(true);
+    setNotificationsError(null);
+    try {
+      const token = await getAuthToken();
+      if (!token) throw new Error('Your session could not be verified. Please sign in again.');
+      const result = await apiGetNotifications(token);
+      if (requestRevision === notificationsRevisionRef.current) {
+        setNotifications(result.notifications);
+        setUnreadNotificationCount(result.unreadCount);
+      }
+    } catch (error) {
+      if (requestRevision === notificationsRevisionRef.current) {
+        setNotificationsError(
+          error instanceof Error ? error.message : 'Could not load notifications.'
+        );
+      }
+    } finally {
+      notificationsRequestRef.current = false;
+      setNotificationsLoading(false);
+    }
+  }, [getAuthToken, isSignedIn]);
+
+  useEffect(() => {
+    if (!isSignedIn) {
+      setNotifications([]);
+      setUnreadNotificationCount(0);
+      setNotificationsError(null);
+      setNotificationsOpen(false);
+      return;
+    }
+
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const startPolling = () => {
+      if (document.visibilityState !== 'visible' || timer) return;
+      void refreshNotifications();
+      timer = setInterval(() => {
+        if (document.visibilityState === 'visible') void refreshNotifications();
+      }, 60_000);
+    };
+    const stopPolling = () => {
+      if (timer) clearInterval(timer);
+      timer = undefined;
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') startPolling();
+      else stopPolling();
+    };
+
+    startPolling();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isSignedIn, refreshNotifications]);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationsOpen(false);
+    };
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        notificationsPanelRef.current &&
+        !notificationsPanelRef.current.contains(event.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [notificationsOpen]);
+
+  const markNotificationRead = async (notificationId?: string) => {
+    const key = notificationId || 'all';
+    setMarkingNotification(key);
+    setNotificationsError(null);
+    try {
+      const token = await getAuthToken();
+      if (!token) throw new Error('Your session could not be verified. Please sign in again.');
+      const result = await apiMarkNotificationsRead(token, notificationId);
+      notificationsRevisionRef.current += 1;
+      setNotifications(result.notifications);
+      setUnreadNotificationCount(result.unreadCount);
+    } catch (error) {
+      setNotificationsError(
+        error instanceof Error ? error.message : 'Could not update notifications.'
+      );
+    } finally {
+      setMarkingNotification(null);
+    }
+  };
+
+  const NotificationsButton = (
+    <button
+      type="button"
+      onClick={() => setNotificationsOpen((open) => !open)}
+      aria-label={`Notifications${unreadNotificationCount ? `, ${unreadNotificationCount} unread` : ''}`}
+      aria-haspopup="dialog"
+      aria-expanded={notificationsOpen}
+      aria-controls="notification-center"
+      className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 dark:hover:bg-zinc-800"
+    >
+      <Bell className="h-4 w-4" aria-hidden="true" />
+      {unreadNotificationCount > 0 && (
+        <span className="absolute -right-1 -top-1 inline-flex min-w-[1.1rem] h-[1.1rem] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
+          {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+        </span>
+      )}
+    </button>
+  );
 
   useEffect(() => {
     const handleScroll = () => {
@@ -170,8 +309,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <>
               {/* Authenticated Workspace Experience */}
               <div>
-                <div className="px-2.5 mb-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                  Workspace
+                <div className="mb-2 flex items-center justify-between px-2.5">
+                  <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                    Workspace
+                  </span>
+                  {NotificationsButton}
                 </div>
                 <nav className="space-y-1">
                   <button
@@ -208,7 +350,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigatePage('credits')}
-                    aria-label={`Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`}
+                    aria-label={
+                      currentPage === 'dashboard'
+                        ? 'Open Credits'
+                        : `Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`
+                    }
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
                       currentPage === 'credits'
                         ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
@@ -219,21 +365,25 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <Coins className="h-4 w-4 shrink-0" />
                       <span className="truncate">Credits</span>
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums">
-                      {unlimitedCreditsEnabled
-                        ? '∞'
-                        : creditBalance ?? (loadingCredits ? '…' : '—')}
-                    </span>
+                    {currentPage !== 'dashboard' && (
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                        {unlimitedCreditsEnabled
+                          ? '∞'
+                          : creditBalance ?? (loadingCredits ? '…' : '—')}
+                      </span>
+                    )}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onNavigatePage('brand-kit')}
-                    className={navBtnClass(currentPage === 'brand-kit')}
-                  >
-                    <Palette className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Brand Kit</span>
-                  </button>
+                  {plan === 'pro' && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigatePage('brand-kit')}
+                      className={navBtnClass(currentPage === 'brand-kit')}
+                    >
+                      <Palette className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Brand Kit</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -242,6 +392,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     <Globe className="h-4 w-4 shrink-0" />
                     <span className="truncate">Explore</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('close-friends')}
+                    className={navBtnClass(currentPage === 'close-friends')}
+                  >
+                    <Users className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Close Friends</span>
                   </button>
 
                   <button
@@ -487,6 +646,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <header className="md:hidden sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
         {BrandLogo}
         <div className="flex items-center gap-2">
+          {isSignedIn && NotificationsButton}
           {ThemeButton}
           <button
             type="button"
@@ -500,6 +660,109 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </div>
       </header>
+
+      {isSignedIn && notificationsOpen && (
+        <div
+          ref={notificationsPanelRef}
+          id="notification-center"
+          role="dialog"
+          aria-label="Notifications"
+          aria-modal="false"
+          className="fixed right-3 top-14 z-[60] flex max-h-[min(34rem,calc(100dvh-4.5rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-[#27272A] dark:bg-[#121215]"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-[#27272A]">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold">Notifications</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {unreadNotificationCount
+                  ? `${unreadNotificationCount} unread`
+                  : 'You’re all caught up'}
+              </p>
+            </div>
+            {unreadNotificationCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void markNotificationRead()}
+                disabled={markingNotification !== null}
+                className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                {markingNotification === 'all' ? 'Marking…' : 'Mark all read'}
+              </button>
+            )}
+          </div>
+
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            {notificationsError && (
+              <div role="alert" className="m-3 rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200">
+                <p>{notificationsError}</p>
+                <button
+                  type="button"
+                  onClick={() => void refreshNotifications()}
+                  className="mt-2 font-semibold underline underline-offset-2"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {notificationsLoading && notifications.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 px-4 py-10 text-sm text-zinc-500" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Loading notifications…
+              </div>
+            ) : notifications.length === 0 && !notificationsError ? (
+              <p className="px-4 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                No notifications yet.
+              </p>
+            ) : (
+              <ul className="divide-y divide-zinc-100 dark:divide-[#27272A]">
+                {[...notifications]
+                  .sort((a, b) => b.createdAtMs - a.createdAtMs)
+                  .slice(0, 10)
+                  .map((notification) => (
+                    <li
+                      key={notification.id}
+                      className={`flex min-w-0 items-start gap-3 px-4 py-3 ${
+                        notification.read ? '' : 'bg-blue-50/60 dark:bg-blue-950/20'
+                      }`}
+                    >
+                      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                        notification.read ? 'bg-transparent' : 'bg-blue-600'
+                      }`} aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                          {notification.title}
+                        </p>
+                        <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-zinc-600 dark:text-zinc-400">
+                          {notification.message}
+                        </p>
+                        <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+                          {new Date(notification.createdAtMs).toLocaleString()}
+                        </p>
+                      </div>
+                      {!notification.read && (
+                        <button
+                          type="button"
+                          aria-label={`Mark “${notification.title}” as read`}
+                          title="Mark as read"
+                          disabled={markingNotification !== null}
+                          onClick={() => void markNotificationRead(notification.id)}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 disabled:opacity-50 dark:hover:bg-zinc-700 dark:hover:text-white"
+                        >
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </div>
+          {notificationsLoading && notifications.length > 0 && (
+            <div className="border-t border-zinc-100 px-4 py-2 text-xs text-zinc-500 dark:border-[#27272A]" role="status">
+              Updating…
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
@@ -535,8 +798,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   { page: 'studio', label: 'Studio', icon: LayoutTemplate },
                   { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
                   { page: 'credits', label: 'Credits', icon: Coins },
-                  { page: 'brand-kit', label: 'Brand Kit', icon: Palette },
+                  ...(plan === 'pro'
+                    ? ([{ page: 'brand-kit', label: 'Brand Kit', icon: Palette }] as const)
+                    : []),
                   { page: 'explore', label: 'Explore', icon: Globe },
+                  { page: 'close-friends', label: 'Close Friends', icon: Users },
                   { page: 'marketplace', label: 'Marketplace', icon: Store },
                   { page: 'feedback', label: 'Feedback', icon: MessageSquare },
                     ...(isOwner
@@ -561,16 +827,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {page === 'dashboard' && (
                       <span className="ml-auto font-mono text-xs tabular-nums">{savedCount}</span>
                     )}
-                    {page === 'credits' && (
+                    {page === 'credits' && currentPage !== 'dashboard' && (
                       <span className="ml-auto font-mono text-xs tabular-nums">
                         {unlimitedCreditsEnabled
                           ? '∞'
                           : creditBalance ?? (loadingCredits ? '…' : '—')}
-                      </span>
-                    )}
-                    {page === 'brand-kit' && (
-                      <span className="ml-auto text-[10px] font-medium text-zinc-500">
-                        Edit
                       </span>
                     )}
                     {page === 'admin' && unreadOwnerCount > 0 && (
@@ -756,7 +1017,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => onNavigatePage('credits')}
-              aria-label={`Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`}
+              aria-label={
+                currentPage === 'dashboard'
+                  ? 'Open Credits'
+                  : `Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`
+              }
               className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
                 currentPage === 'credits'
                   ? 'text-zinc-950 dark:text-white font-semibold'
@@ -768,7 +1033,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
               <Coins className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">
-                {unlimitedCreditsEnabled
+                {currentPage === 'dashboard'
+                  ? 'Credits'
+                  : unlimitedCreditsEnabled
                   ? '∞ credits'
                   : creditBalance !== null
                     ? `${creditBalance} cr`

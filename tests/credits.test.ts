@@ -5,6 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createApiApp } from '../server/createApp.ts';
+import {
+  applyCardTextRangeStyle,
+  getCardTextRuns,
+  normalizeCardTextLayers,
+  remapCardTextRangeStyles,
+} from '../src/types/card.ts';
 
 interface TestClient {
   baseUrl: string;
@@ -119,6 +125,484 @@ test('regular users cannot activate Pro through account or workspace updates', a
     });
     assert.equal(workspaceUpdate.status, 200);
     assert.equal(workspaceUpdate.data.user.plan, 'starter');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('creator profile settings publish safe social links and only owned public featured cards', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const user = await signupUser(client, {
+      username: 'profile_creator',
+      fullName: 'Profile Creator',
+      email: 'profile@example.com',
+    });
+    const created = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: user.token,
+      body: {
+        quote: 'A featured public card',
+        author: '@profile_creator',
+        visibility: 'public',
+      },
+    });
+    assert.equal(created.status, 201);
+
+    const updated = await client.request<{
+      user: {
+        profilePhotoUrl: string;
+        socialLinks: { website: string; x: string; linkedin: string };
+        featuredCardIds: string[];
+      };
+    }>('PATCH', '/api/account', {
+      token: user.token,
+      body: {
+        profilePhotoUrl: 'https://images.example.com/profile.png',
+        socialLinks: {
+          website: 'https://example.com',
+          x: 'https://x.com/profile_creator',
+          linkedin: 'https://linkedin.com/in/profile_creator',
+        },
+        featuredCardIds: [created.data.card.id],
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.user.profilePhotoUrl, 'https://images.example.com/profile.png');
+    assert.equal(updated.data.user.socialLinks.website, 'https://example.com/');
+    assert.deepEqual(updated.data.user.featuredCardIds, [created.data.card.id]);
+
+    const profile = await client.request<{
+      creator: {
+        profilePhotoUrl: string;
+        socialLinks: { website: string };
+        featuredCardIds: string[];
+      };
+    }>('GET', '/api/creators/profile_creator');
+    assert.equal(profile.status, 200);
+    assert.equal(profile.data.creator.profilePhotoUrl, 'https://images.example.com/profile.png');
+    assert.equal(profile.data.creator.socialLinks.website, 'https://example.com/');
+    assert.deepEqual(profile.data.creator.featuredCardIds, [created.data.card.id]);
+
+    const rejectedLink = await client.request<{ error: string }>('PATCH', '/api/account', {
+      token: user.token,
+      body: { socialLinks: { website: 'javascript:alert(1)' } },
+    });
+    assert.equal(rejectedLink.status, 400);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('text layers are validated, saved, shared, and included in card version restores', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const user = await signupUser(client, {
+      username: 'layer_creator',
+      fullName: 'Layer Creator',
+      email: 'layer-creator@example.com',
+    });
+    const proLayerRejected = await client.request<{ error: string }>('POST', '/api/cards', {
+      token: user.token,
+      body: {
+        quote: 'Pro text layer',
+        textLayers: [{ id: 'pro-title', text: 'Premium font', font: 'fraunces' }],
+      },
+    });
+    assert.equal(proLayerRejected.status, 403);
+    const created = await client.request<{
+      card: {
+        id: string;
+        textLayers: Array<{
+          id: string;
+          color: string;
+          x: number;
+          opacity: number;
+          textStyles?: Array<{
+            start: number;
+            end: number;
+            color?: string;
+            italic?: boolean;
+          }>;
+        }>;
+      };
+    }>('POST', '/api/cards', {
+      token: user.token,
+      body: {
+        quote: 'Card with layers',
+        visibility: 'public',
+        textLayers: [{
+          id: 'hero-title',
+          name: 'Hero title',
+          text: 'Hello layers',
+          color: 'javascript:alert(1)',
+          x: 140,
+          y: 30,
+          opacity: 4,
+          textStyles: [{ start: 0, end: 5, color: '#12AB34', italic: true }],
+        }],
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.card.textLayers.length, 1);
+    assert.equal(created.data.card.textLayers[0].color, '#FFFFFF');
+    assert.equal(created.data.card.textLayers[0].x, 100);
+    assert.equal(created.data.card.textLayers[0].opacity, 1);
+    assert.deepEqual(created.data.card.textLayers[0].textStyles, [
+      { start: 0, end: 5, color: '#12AB34', italic: true },
+    ]);
+
+    const publicCard = await client.request<{
+      card: { textLayers: Array<{ text: string }> };
+    }>('GET', `/api/public-cards/${created.data.card.id}`);
+    assert.equal(publicCard.status, 200);
+    assert.equal(publicCard.data.card.textLayers[0].text, 'Hello layers');
+
+    const proEditRejected = await client.request<{ error: string }>(
+      'PUT',
+      `/api/cards/${created.data.card.id}`,
+      {
+        token: user.token,
+        body: {
+          textLayers: [{ id: 'pro-title', text: 'Premium font', font: 'fraunces' }],
+        },
+      }
+    );
+    assert.equal(proEditRejected.status, 403);
+
+    const updated = await client.request<{
+      card: { versions: Array<{ versionId: string }> };
+    }>('PUT', `/api/cards/${created.data.card.id}`, {
+      token: user.token,
+      body: { quote: 'Edited card', textLayers: [] },
+    });
+    assert.equal(updated.status, 200);
+    const restored = await client.request<{
+      card: { quote: string; textLayers: Array<{ text: string }> };
+    }>('POST', `/api/cards/${created.data.card.id}/restore-version`, {
+      token: user.token,
+      body: { versionId: updated.data.card.versions[0].versionId },
+    });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.data.card.quote, 'Card with layers');
+    assert.equal(restored.data.card.textLayers[0].text, 'Hello layers');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('selected text formatting composes, survives edits, and is safely normalized', () => {
+  const colorAndBold = applyCardTextRangeStyle([], 11, 0, 5, {
+    color: '#FF0000',
+    bold: true,
+  });
+  const overlappingItalic = applyCardTextRangeStyle(
+    colorAndBold,
+    11,
+    2,
+    4,
+    { italic: true }
+  );
+  assert.deepEqual(overlappingItalic, [
+    { start: 0, end: 2, color: '#FF0000', bold: true },
+    { start: 2, end: 4, color: '#FF0000', bold: true, italic: true },
+    { start: 4, end: 5, color: '#FF0000', bold: true },
+  ]);
+
+  const edited = remapCardTextRangeStyles(
+    overlappingItalic,
+    'hello world',
+    'hello! world'
+  );
+  const runs = getCardTextRuns('hello! world', edited);
+  assert.equal(runs.map((run) => run.text).join(''), 'hello! world');
+  assert.equal(runs[0].style?.color, '#FF0000');
+  const insertedAtStart = remapCardTextRangeStyles(
+    [{ start: 0, end: 5, color: '#FF0000' }],
+    'hello',
+    '!hello'
+  );
+  assert.equal(getCardTextRuns('!hello', insertedAtStart)[0].style?.color, '#FF0000');
+  assert.deepEqual(
+    remapCardTextRangeStyles(
+      [{ start: 0, end: 5, color: '#FF0000' }],
+      'hello',
+      'world'
+    ),
+    []
+  );
+
+  const normalized = normalizeCardTextLayers([
+    {
+      id: 'styled-title',
+      text: 'Hello',
+      textStyles: [
+        { start: -5, end: 2, color: 'javascript:alert(1)', bold: true },
+        { start: 1, end: 8, color: '#00FF00', opacity: 5 },
+      ],
+      gradient: {
+        type: 'radial',
+        from: '#000000',
+        to: '#FFFFFF',
+        angle: 90,
+        opacity: 4,
+        stops: [
+          { color: '#FFFFFF', position: 150 },
+          { color: '#000000', position: -5 },
+        ],
+      },
+      fontWeight: 1200,
+    },
+  ]);
+  assert.deepEqual(normalized[0].textStyles, [
+    { start: 0, end: 1, bold: true },
+    { start: 1, end: 2, bold: true, color: '#00FF00', opacity: 1 },
+    { start: 2, end: 5, color: '#00FF00', opacity: 1 },
+  ]);
+  assert.equal(normalized[0].gradient?.type, 'radial');
+  assert.equal(normalized[0].gradient?.opacity, 1);
+  assert.equal(normalized[0].fontWeight, 900);
+  assert.deepEqual(normalized[0].gradient?.stops, [
+    { color: '#000000', position: 0 },
+    { color: '#FFFFFF', position: 100 },
+  ]);
+});
+
+test('Starter can use available credits for up to 100 saved cards, then storage is capped', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'owner_account',
+      fullName: 'Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const user = await signupUser(client, {
+      username: 'storage_creator',
+      fullName: 'Storage Creator',
+      email: 'storage@example.com',
+    });
+    const adjustment = await client.request('POST', '/api/owner/credits/adjust', {
+      token: owner.token,
+      body: {
+        username: user.user.username,
+        delta: 170,
+        reason: 'Provide enough test credits for the Starter card limit',
+      },
+    });
+    assert.equal(adjustment.status, 200);
+
+    for (let index = 0; index < 100; index += 1) {
+      const created = await client.request('POST', '/api/cards', {
+        token: user.token,
+        body: { quote: `Storage card ${index + 1}` },
+      });
+      assert.equal(created.status, 201, `Card ${index + 1} should fit within Starter storage.`);
+    }
+
+    const overLimit = await client.request<{ error: string }>('POST', '/api/cards', {
+      token: user.token,
+      body: { quote: 'Card beyond Starter storage' },
+    });
+    assert.equal(overLimit.status, 403);
+    assert.match(overLimit.data.error, /up to 100 saved cards/);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Close Friend requests require creator recommendation and real remixes, then gate shared cards', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const creator = await signupUser(client, {
+      username: 'close_creator',
+      fullName: 'Close Creator',
+      email: 'close-creator@example.com',
+    });
+    const supporter = await signupUser(client, {
+      username: 'close_supporter',
+      fullName: 'Close Supporter',
+      email: 'close-supporter@example.com',
+    });
+    const publicCard = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: creator.token,
+      body: { quote: 'Public creator card', visibility: 'public' },
+    });
+    assert.equal(publicCard.status, 201);
+    const sharedCard = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: creator.token,
+      body: { quote: 'For Close Friends only', visibility: 'close_friends' },
+    });
+    assert.equal(sharedCard.status, 201);
+
+    await client.request('PATCH', '/api/close-friends/settings', {
+      token: creator.token,
+      body: { remixThreshold: 2 },
+    });
+    const belowThreshold = await client.request<{ error: string }>(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: supporter.token }
+    );
+    assert.equal(belowThreshold.status, 403);
+    assert.match(belowThreshold.data.error, /Remix at least 2/);
+
+    for (let index = 0; index < 2; index += 1) {
+      const remix = await client.request('POST', '/api/cards', {
+        token: supporter.token,
+        body: {
+          quote: `Remix ${index + 1}`,
+          remixedFrom: publicCard.data.card.id,
+        },
+      });
+      assert.equal(remix.status, 201);
+    }
+
+    const noRecommendation = await client.request<{ error: string }>(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: supporter.token }
+    );
+    assert.equal(noRecommendation.status, 403);
+
+    const recommendation = await client.request(
+      'POST',
+      '/api/creators/close_creator/close-friend-recommendations',
+      {
+        token: creator.token,
+        body: { candidateUsername: 'close_supporter' },
+      }
+    );
+    assert.equal(recommendation.status, 201);
+
+    const request = await client.request<{ request: { id: string } }>(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: supporter.token }
+    );
+    assert.equal(request.status, 201);
+    const duplicate = await client.request(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: supporter.token }
+    );
+    assert.equal(duplicate.status, 409);
+
+    const hiddenPublicCard = await client.request(
+      'GET',
+      `/api/public-cards/${sharedCard.data.card.id}`
+    );
+    assert.equal(hiddenPublicCard.status, 404);
+    const beforeApproval = await client.request<{ cards: Array<{ id: string }> }>(
+      'GET',
+      '/api/close-friends/feed',
+      { token: supporter.token }
+    );
+    assert.deepEqual(beforeApproval.data.cards, []);
+
+    const creatorOverview = await client.request<{
+      requests: Array<{ id: string; direction: string; status: string }>;
+    }>('GET', '/api/close-friends', { token: creator.token });
+    assert.ok(
+      creatorOverview.data.requests.some(
+        (item) =>
+          item.id === request.data.request.id &&
+          item.direction === 'incoming' &&
+          item.status === 'pending'
+      )
+    );
+
+    const requesterDecision = await client.request(
+      'PATCH',
+      `/api/close-friend-requests/${request.data.request.id}`,
+      { token: supporter.token, body: { decision: 'accept' } }
+    );
+    assert.equal(requesterDecision.status, 404);
+    const approval = await client.request(
+      'PATCH',
+      `/api/close-friend-requests/${request.data.request.id}`,
+      { token: creator.token, body: { decision: 'accept' } }
+    );
+    assert.equal(approval.status, 200);
+    const afterApproval = await client.request<{
+      cards: Array<{ id: string; visibility: string; imageMedia?: unknown }>;
+    }>('GET', '/api/close-friends/feed', { token: supporter.token });
+    assert.equal(afterApproval.data.cards.length, 1);
+    assert.equal(afterApproval.data.cards[0].id, sharedCard.data.card.id);
+    assert.equal(afterApproval.data.cards[0].visibility, 'close_friends');
+    assert.equal(afterApproval.data.cards[0].imageMedia, undefined);
+
+    const thirdCreator = await signupUser(client, {
+      username: 'third_creator',
+      fullName: 'Third Creator',
+      email: 'third-creator@example.com',
+    });
+    await client.request('PATCH', '/api/close-friends/settings', {
+      token: creator.token,
+      body: { requestsEnabled: false },
+    });
+    const disabledRequest = await client.request(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: thirdCreator.token }
+    );
+    assert.equal(disabledRequest.status, 403);
+    await client.request('PATCH', '/api/close-friends/settings', {
+      token: creator.token,
+      body: { requestsEnabled: true },
+    });
+    const unauthorizedRecommendation = await client.request(
+      'POST',
+      '/api/creators/close_creator/close-friend-recommendations',
+      {
+        token: thirdCreator.token,
+        body: { candidateUsername: 'third_creator' },
+      }
+    );
+    assert.equal(unauthorizedRecommendation.status, 403);
+    const friendRecommendation = await client.request(
+      'POST',
+      '/api/creators/close_creator/close-friend-recommendations',
+      {
+        token: supporter.token,
+        body: { candidateUsername: 'third_creator' },
+      }
+    );
+    assert.equal(friendRecommendation.status, 201);
+    for (let index = 0; index < 2; index += 1) {
+      const remix = await client.request('POST', '/api/cards', {
+        token: thirdCreator.token,
+        body: {
+          quote: `Third creator remix ${index + 1}`,
+          remixedFrom: publicCard.data.card.id,
+        },
+      });
+      assert.equal(remix.status, 201);
+    }
+    const thirdRequest = await client.request<{ request: { id: string } }>(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: thirdCreator.token }
+    );
+    assert.equal(thirdRequest.status, 201);
+    const decline = await client.request(
+      'PATCH',
+      `/api/close-friend-requests/${thirdRequest.data.request.id}`,
+      { token: creator.token, body: { decision: 'decline' } }
+    );
+    assert.equal(decline.status, 200);
+    const status = await client.request<{
+      canRequest: boolean;
+      retryAfterMs: number;
+    }>('GET', '/api/close-friends/status/close_creator', {
+      token: thirdCreator.token,
+    });
+    assert.equal(status.data.canRequest, false);
+    assert.ok(status.data.retryAfterMs > 0);
+    const earlyRetry = await client.request(
+      'POST',
+      '/api/creators/close_creator/close-friend-requests',
+      { token: thirdCreator.token }
+    );
+    assert.equal(earlyRetry.status, 429);
   } finally {
     await cleanup();
   }

@@ -22,6 +22,7 @@ import {
   ensureStorageFolderInitialized,
   getR2PublicMeta,
   isOwnedImageKey,
+  getR2FolderPrefix,
   readCardAsset,
   readCardPng,
   sanitizeSegment,
@@ -34,6 +35,12 @@ import {
 } from './r2Storage.ts';
 import { CHANGELOG_RELEASES } from '../src/data/changelogs.ts';
 import type { ChangelogRelease } from '../src/data/changelogs.ts';
+import { STARTER_SAVED_CARD_LIMIT } from '../src/types/credits.ts';
+import {
+  normalizeCardImageLayers,
+  normalizeCardShapes,
+  normalizeCardTextLayers,
+} from '../src/types/card.ts';
 import {
   CARD_CREATE_COST,
   chargeUserCredits,
@@ -55,11 +62,13 @@ import {
   syncUserCardsRetentionOnPlanChange,
 } from './retentionService.ts';
 import { sanitizeSvgPayload } from './svgSanitizer.ts';
+import { isOwnedCardImageLayer } from './cardImageLayers.ts';
 import type {
   StoreData,
   StoredBrandKit,
   StoredCard,
   StoredCardAspectRatio,
+  StoredCardComment,
   StoredCardFont,
   StoredCardLayout,
   StoredCardMedia,
@@ -74,16 +83,23 @@ import type {
   StoredLibraryBackground,
   StoredMarketplaceTemplate,
   StoredOwnerMessage,
+  StoredRetentionCleanupJob,
   StoredTeam,
   StoredTeamMember,
   StoredUser,
 } from './storeTypes.ts';
+import {
+  normalizeBackgroundCategory,
+  parseBackgroundCategory,
+  UNCATEGORIZED_BACKGROUND_CATEGORY,
+} from './backgroundLibrary.ts';
 
 export type {
   StoreData,
   StoredBrandKit,
   StoredCard,
   StoredCardAspectRatio,
+  StoredCardComment,
   StoredCardFont,
   StoredCardLayout,
   StoredCardMedia,
@@ -400,7 +416,27 @@ function normalizeModeMeta(raw: unknown): StoredCardModeMeta | undefined {
   return { occasion, recipient, sender, badge, ctaText };
 }
 
-function normalizeImageMedia(raw: unknown): StoredCardMedia | undefined {
+function isOwnedAssetReference(
+  imageUrl: unknown,
+  assetKey: unknown,
+  ownerId: string
+): boolean {
+  return isOwnedCardImageLayer(imageUrl, assetKey, ownerId, getR2FolderPrefix());
+}
+
+function hasInvalidImageLayerOwnership(raw: unknown, ownerId: string): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const layers = (raw as Record<string, unknown>)['imageLayers'];
+  if (layers === undefined) return false;
+  if (!Array.isArray(layers)) return true;
+  return layers.some((layer) => {
+    if (!layer || typeof layer !== 'object') return true;
+    const value = layer as Record<string, unknown>;
+    return !isOwnedAssetReference(value['imageUrl'], value['assetKey'], ownerId);
+  });
+}
+
+function normalizeImageMedia(raw: unknown, ownerId = ''): StoredCardMedia | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const src = raw as Record<string, unknown>;
   const bg =
@@ -413,15 +449,19 @@ function normalizeImageMedia(raw: unknown): StoredCardMedia | undefined {
       : '';
   const safeBg = bg && isSafeImageUrl(bg) ? bg : '';
   const safeLogo = logo && isSafeImageUrl(logo) ? logo : '';
+  const imageLayers = normalizeCardImageLayers(src['imageLayers']).filter((layer) =>
+    isOwnedAssetReference(layer.imageUrl, layer.assetKey, ownerId)
+  );
   const overlayOpacity =
     typeof src['overlayOpacity'] === 'number' && Number.isFinite(src['overlayOpacity'])
       ? Math.min(90, Math.max(0, Math.round(src['overlayOpacity'])))
       : 55;
-  if (!safeBg && !safeLogo) return undefined;
+  if (!safeBg && !safeLogo && imageLayers.length === 0) return undefined;
   return {
     backgroundImageUrl: safeBg || undefined,
     logoImageUrl: safeLogo || undefined,
     overlayOpacity,
+    imageLayers,
   };
 }
 
@@ -441,6 +481,7 @@ function normalizeMode(raw: unknown): StoredCardMode {
 }
 
 function normalizeCard(raw: Partial<StoredCard>): StoredCard {
+  const ownerId = String(raw.ownerId || '');
   const theme =
     typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme)
       ? (raw.theme as StoredCardTheme)
@@ -480,14 +521,16 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
           customDimensions: normalizeCustomDimensions(v.customDimensions),
           mode: normalizeMode(v.mode),
           modeMeta: normalizeModeMeta(v.modeMeta),
-          imageMedia: normalizeImageMedia(v.imageMedia),
+          imageMedia: normalizeImageMedia(v.imageMedia, ownerId),
           layout: normalizeLayout(v.layout),
+          textLayers: normalizeCardTextLayers(v.textLayers),
+          shapes: normalizeCardShapes(v.shapes),
         }))
     : [];
 
   return {
     id: String(raw.id || ''),
-    ownerId: String(raw.ownerId || ''),
+    ownerId,
     ownerUsername: typeof raw.ownerUsername === 'string' ? raw.ownerUsername : undefined,
     teamId: typeof raw.teamId === 'string' && raw.teamId ? raw.teamId.slice(0, 64) : undefined,
     folderId:
@@ -505,16 +548,23 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
       aspectRatio === 'custom' ? normalizeCustomDimensions(raw.customDimensions) : undefined,
     mode: normalizeMode(raw.mode),
     modeMeta: normalizeModeMeta(raw.modeMeta),
-    imageMedia: normalizeImageMedia(raw.imageMedia),
+    imageMedia: normalizeImageMedia(raw.imageMedia, ownerId),
     showWatermark: true,
     archived: Boolean(raw.archived),
-    visibility: raw.visibility === 'public' ? 'public' : 'private',
+    visibility:
+      raw.visibility === 'public' ||
+      raw.visibility === 'close_friends' ||
+      raw.visibility === 'early_access'
+        ? raw.visibility
+        : 'private',
     imageKey: typeof raw.imageKey === 'string' ? raw.imageKey : '',
     imageUrl: normalizeLegacyMediaUrl(
       typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
       typeof raw.imageKey === 'string' ? raw.imageKey : ''
     ),
     layout: normalizeLayout(raw.layout),
+    textLayers: normalizeCardTextLayers(raw.textLayers),
+    shapes: normalizeCardShapes(raw.shapes),
     versions,
     likedBy: Array.isArray(raw.likedBy)
       ? raw.likedBy.filter((id): id is string => typeof id === 'string')
@@ -572,6 +622,7 @@ function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreDat
   return {
     users: Array.isArray(parsed?.users) ? parsed.users : [],
     cards: Array.isArray(parsed?.cards) ? parsed.cards.map(normalizeCard) : [],
+    cardComments: Array.isArray(parsed?.cardComments) ? parsed.cardComments : [],
     folders: Array.isArray(parsed?.folders) ? parsed.folders : [],
     teams: Array.isArray(parsed?.teams) ? parsed.teams : [],
     templates: Array.isArray(parsed?.templates) ? parsed.templates : [],
@@ -584,6 +635,32 @@ function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreDat
       ? parsed.redemptionAttempts
       : [],
     notifications: Array.isArray(parsed?.notifications) ? parsed.notifications : [],
+    closeFriendRecommendations: Array.isArray(parsed?.closeFriendRecommendations)
+      ? parsed.closeFriendRecommendations
+      : [],
+    closeFriendRequests: Array.isArray(parsed?.closeFriendRequests)
+      ? parsed.closeFriendRequests
+      : [],
+    closeFriendFeed: Array.isArray(parsed?.closeFriendFeed) ? parsed.closeFriendFeed : [],
+    retentionCleanupJobs: Array.isArray(parsed?.retentionCleanupJobs)
+      ? parsed.retentionCleanupJobs
+          .filter((job): job is StoredRetentionCleanupJob => Boolean(job && typeof job === 'object'))
+          .map((job) => ({
+            ...job,
+            status:
+              job.status === 'completed' || job.status === 'failed'
+                ? job.status
+                : 'pending',
+            attempts:
+              typeof job.attempts === 'number' && Number.isFinite(job.attempts)
+                ? Math.max(0, Math.floor(job.attempts))
+                : 0,
+            nextAttemptAtMs:
+              typeof job.nextAttemptAtMs === 'number' && Number.isFinite(job.nextAttemptAtMs)
+                ? job.nextAttemptAtMs
+                : Date.now(),
+          }))
+      : [],
     platformConfig: normalizePlatformConfig(parsed?.platformConfig || getDefaultPlatformConfig()),
   };
 }
@@ -892,13 +969,16 @@ function toPublicUser(user: StoredUser, proStorageLimit = 500) {
     fullName: user.fullName,
     email: user.email,
     bio: user.bio || '',
+    profilePhotoUrl: user.profilePhotoUrl || '',
+    socialLinks: user.socialLinks || {},
+    featuredCardIds: user.featuredCardIds || [],
     provider: user.provider,
     hasPassword: Boolean(user.passwordHash),
     plan,
     basePlan: user.plan,
     customWatermark: user.customWatermark,
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
-    storageLimit: plan === 'pro' ? proStorageLimit : 25,
+    storageLimit: plan === 'pro' ? proStorageLimit : STARTER_SAVED_CARD_LIMIT,
     proTrialExpiresAtMs: user.proTrialExpiresAtMs,
     creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
     totalCreditsReceived:
@@ -1272,6 +1352,89 @@ function isSafeImageUrl(url: string): boolean {
   );
 }
 
+const DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD = 3;
+const MAX_CLOSE_FRIEND_REMIX_THRESHOLD = 30;
+const CLOSE_FRIEND_REQUEST_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isAcceptedCloseFriend(
+  store: StoreData,
+  userId: string,
+  creatorId: string
+): boolean {
+  return store.closeFriendRequests.some(
+    (request) =>
+      request.status === 'accepted' &&
+      ((request.requesterId === userId && request.recipientId === creatorId) ||
+        (request.requesterId === creatorId && request.recipientId === userId))
+  );
+}
+
+function canViewCard(
+  store: StoreData,
+  card: StoredCard,
+  userId?: string
+): boolean {
+  if (card.visibility === 'public') return true;
+  if (!userId) return false;
+  if (card.ownerId === userId) return true;
+  return (
+    (card.visibility === 'close_friends' || card.visibility === 'early_access') &&
+    isAcceptedCloseFriend(store, userId, card.ownerId)
+  );
+}
+
+function countRemixesFromCreator(
+  store: StoreData,
+  requesterId: string,
+  creatorId: string
+): number {
+  const creatorCardIds = new Set(
+    store.cards
+      .filter(
+        (card) =>
+        card.ownerId === creatorId &&
+          (card.visibility === 'public' || canViewCard(store, card, requesterId)) &&
+          !card.archived
+      )
+      .map((card) => card.id)
+  );
+  return store.cards.filter(
+    (card) => card.ownerId === requesterId && card.remixedFrom && creatorCardIds.has(card.remixedFrom)
+  ).length;
+}
+
+function addCloseFriendNotification(
+  store: StoreData,
+  userId: string,
+  title: string,
+  message: string,
+  referenceId: string
+): void {
+  store.notifications.unshift({
+    id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+    userId,
+    type: 'close_friend',
+    title,
+    message,
+    read: false,
+    referenceId,
+    createdAtMs: Date.now(),
+  });
+}
+
+function normalizePublicProfileLink(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value) return '';
+  if (value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function userCanEditCard(store: StoreData, card: StoredCard, userId: string): boolean {
   if (card.teamId) {
     const team = store.teams.find((t) => t.id === card.teamId);
@@ -1288,9 +1451,17 @@ function cardUsesProFeatures(input: {
   font: StoredCardFont;
   customFontFamily?: string;
   layout?: StoredCardLayout;
+  textLayers?: ReturnType<typeof normalizeCardTextLayers>;
 }): boolean {
   if (PRO_THEMES.has(input.theme) || PRO_FONTS.has(input.font)) return true;
   if (input.customFontFamily && input.customFontFamily.trim().length > 0) return true;
+  if (
+    input.textLayers?.some(
+      (layer) => PRO_FONTS.has(layer.font) || Boolean(layer.customFontFamily?.trim())
+    )
+  ) {
+    return true;
+  }
   const layout = input.layout;
   if (!layout) return false;
   if (layout.textAlign === 'right') return true;
@@ -1397,6 +1568,89 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   } = createAuthMiddlewares(storeManager);
 
   const app = express();
+  const enqueueRetentionCleanup = (
+    store: StoreData,
+    deleted: ReturnType<typeof processCardRetention>['deletedCards'][number],
+    createdAtMs: number
+  ): StoredRetentionCleanupJob => {
+    const existing = store.retentionCleanupJobs.find(
+      (job) => job.cardId === deleted.id
+    );
+    if (existing) return existing;
+    const job: StoredRetentionCleanupJob = {
+      id: `ret_${crypto.randomBytes(8).toString('hex')}`,
+      cardId: deleted.id,
+      ownerId: deleted.ownerId,
+      imageKey: deleted.imageKey,
+      createdAtMs,
+      attempts: 0,
+      nextAttemptAtMs: createdAtMs,
+      status: deleted.imageKey ? 'pending' : 'completed',
+      completedAtMs: deleted.imageKey ? undefined : createdAtMs,
+    };
+    store.retentionCleanupJobs.unshift(job);
+    return job;
+  };
+  const isValidRetentionImageKey = (job: StoredRetentionCleanupJob) =>
+    job.imageKey.endsWith('.png') && isOwnedImageKey(job.imageKey, job.ownerId);
+  const runRetentionMaintenance = async (): Promise<void> => {
+    const now = Date.now();
+    const jobs = await withStoreLock((store) => {
+      const outcome = processCardRetention(store, { now });
+      for (const deleted of outcome.deletedCards) {
+        enqueueRetentionCleanup(store, deleted, now);
+      }
+
+      const pending = store.retentionCleanupJobs.filter((job) => job.status === 'pending');
+      const completed = store.retentionCleanupJobs
+        .filter((job) => job.status !== 'pending')
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .slice(0, Math.max(0, 5000 - pending.length));
+      store.retentionCleanupJobs = [...pending, ...completed].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs
+      );
+
+      const dueJobs = store.retentionCleanupJobs
+        .filter((job) => job.status === 'pending' && job.nextAttemptAtMs <= now)
+        .slice(0, 20);
+      for (const job of dueJobs) {
+        job.attempts += 1;
+        job.nextAttemptAtMs = now + 5 * 60 * 1000;
+      }
+      return dueJobs;
+    });
+
+    await Promise.all(
+      jobs.map(async (job) => {
+        try {
+          if (!isValidRetentionImageKey(job)) {
+            throw new Error('Stored card image key does not belong to the expired card owner.');
+          }
+          await deleteCardPng(job.imageKey);
+          await withStoreLock((store) => {
+            const current = store.retentionCleanupJobs.find((item) => item.id === job.id);
+            if (!current) return;
+            current.status = 'completed';
+            current.completedAtMs = Date.now();
+            current.lastError = undefined;
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          await withStoreLock((store) => {
+            const current = store.retentionCleanupJobs.find((item) => item.id === job.id);
+            if (!current) return;
+            const invalidKey = !isValidRetentionImageKey(current);
+            current.status = invalidKey || current.attempts >= 8 ? 'failed' : 'pending';
+            current.nextAttemptAtMs =
+              Date.now() + Math.min(7 * 24 * 60 * 60 * 1000, 15 * 60 * 1000 * 2 ** (current.attempts - 1));
+            current.lastError = message.slice(0, 500);
+          });
+          console.error(`Expired-card cleanup failed for ${job.cardId}:`, message);
+        }
+      })
+    );
+  };
+  app.locals['runRetentionMaintenance'] = runRetentionMaintenance;
   app.set('trust proxy', 1);
   wrapExpressAsyncHandlers(app);
   app.use(cookieParser());
@@ -2022,6 +2276,93 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           typeof body['bio'] === 'string'
             ? body['bio'].trim().slice(0, 160)
             : current.bio || '';
+        const nextProfilePhotoUrl =
+          typeof body['profilePhotoUrl'] === 'string'
+            ? body['profilePhotoUrl'].trim().slice(0, 2048)
+            : current.profilePhotoUrl || '';
+        if (nextProfilePhotoUrl && !isSafeImageUrl(nextProfilePhotoUrl)) {
+          return {
+            errorStatus: 400,
+            error: 'Profile photo must use a secure HTTPS or LogToCard asset URL.',
+          } as const;
+        }
+
+        const socialLinksInput =
+          typeof body['socialLinks'] === 'object' &&
+          body['socialLinks'] !== null &&
+          !Array.isArray(body['socialLinks'])
+            ? (body['socialLinks'] as Record<string, unknown>)
+            : null;
+        if (Object.hasOwn(body, 'socialLinks') && !socialLinksInput) {
+          return { errorStatus: 400, error: 'Social links must be an object.' } as const;
+        }
+        const normalizedSocialLinks = {
+          website:
+            socialLinksInput && Object.hasOwn(socialLinksInput, 'website')
+              ? normalizePublicProfileLink(socialLinksInput['website'])
+              : current.socialLinks?.website || '',
+          x:
+            socialLinksInput && Object.hasOwn(socialLinksInput, 'x')
+              ? normalizePublicProfileLink(socialLinksInput['x'])
+              : current.socialLinks?.x || '',
+          linkedin:
+            socialLinksInput && Object.hasOwn(socialLinksInput, 'linkedin')
+              ? normalizePublicProfileLink(socialLinksInput['linkedin'])
+              : current.socialLinks?.linkedin || '',
+        };
+        if (Object.values(normalizedSocialLinks).some((link) => link === null)) {
+          return {
+            errorStatus: 400,
+            error: 'Social profile links must be valid HTTPS URLs.',
+          } as const;
+        }
+        const socialLinks = {
+          website: normalizedSocialLinks.website || '',
+          x: normalizedSocialLinks.x || '',
+          linkedin: normalizedSocialLinks.linkedin || '',
+        };
+
+        const publicCardIds = new Set(
+          store.cards
+            .filter(
+              (card) =>
+                card.ownerId === current.id &&
+                card.visibility === 'public' &&
+                !card.archived
+            )
+            .map((card) => card.id)
+        );
+        const featuredRequestProvided = Object.hasOwn(body, 'featuredCardIds');
+        const requestedFeaturedIds = featuredRequestProvided
+          ? body['featuredCardIds']
+          : current.featuredCardIds || [];
+        if (!Array.isArray(requestedFeaturedIds)) {
+          return {
+            errorStatus: 400,
+            error: 'Featured card IDs must be a list.',
+          } as const;
+        }
+        const uniqueFeaturedIds = [...new Set(
+          requestedFeaturedIds.filter(
+            (id): id is string => typeof id === 'string' && id.length <= 128
+          )
+        )];
+        if (uniqueFeaturedIds.length > 3) {
+          return {
+            errorStatus: 400,
+            error: 'Choose no more than 3 featured cards.',
+          } as const;
+        }
+        if (
+          featuredRequestProvided &&
+          uniqueFeaturedIds.some((id) => !publicCardIds.has(id))
+        ) {
+          return {
+            errorStatus: 400,
+            error: 'Only your active public cards can be featured.',
+          } as const;
+        }
+        const featuredCardIds = uniqueFeaturedIds.filter((id) => publicCardIds.has(id));
         const nextWatermark =
           typeof body['customWatermark'] === 'string'
             ? body['customWatermark'].trim().slice(0, 48)
@@ -2035,6 +2376,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           username: nextUsername,
           fullName: nextFullName,
           bio: nextBio,
+          profilePhotoUrl: nextProfilePhotoUrl,
+          socialLinks,
+          featuredCardIds,
           plan: nextPlan,
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
           brandKit: nextBrandKit,
@@ -2121,12 +2465,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   const readBackgroundCatalog = async (): Promise<StoredLibraryBackground[]> => {
     const catalog = await readR2JsonStrict<StoredLibraryBackground[]>(BACKGROUND_LIBRARY_KEY);
-    return Array.isArray(catalog) ? catalog : [];
+    return Array.isArray(catalog)
+      ? catalog.map((item) => ({ ...item, category: normalizeBackgroundCategory(item.category) }))
+      : [];
   };
   const presentBackground = (item: StoredLibraryBackground) => ({
     id: item.id,
     title: item.title,
     altText: item.altText,
+    category: normalizeBackgroundCategory(item.category),
     imageUrl: `/api/backgrounds/${encodeURIComponent(item.id)}/image`,
     published: item.published,
     createdAt: item.createdAt,
@@ -2167,10 +2514,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const body = (req.body || {}) as Record<string, unknown>;
       const title = typeof body['title'] === 'string' ? body['title'].trim().slice(0, 72) : '';
       const altText = typeof body['altText'] === 'string' ? body['altText'].trim().slice(0, 160) : '';
+      const category = body['category'] === undefined
+        ? UNCATEGORIZED_BACKGROUND_CATEGORY
+        : parseBackgroundCategory(body['category']);
       const raw = typeof body['imageBase64'] === 'string' ? body['imageBase64'].trim() : '';
       const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(raw);
-      if (title.length < 2 || !altText || !match) {
-        res.status(400).json({ error: 'Provide a title, descriptive alt text, and a PNG, JPEG, or WebP image.' });
+      if (title.length < 2 || !altText || !match || category === null) {
+        res.status(400).json({ error: 'Provide a title, descriptive alt text, a valid category, and a PNG, JPEG, or WebP image.' });
         return;
       }
       const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase() as 'png' | 'webp';
@@ -2197,6 +2547,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           id: `bg_${crypto.randomBytes(10).toString('hex')}`,
           title,
           altText,
+          category,
           assetUrl: uploaded.assetUrl,
           assetKey: uploaded.assetKey,
           published: false,
@@ -2242,6 +2593,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return;
         }
         backgrounds[index].altText = altText;
+      }
+      if (body['category'] !== undefined) {
+        const category = parseBackgroundCategory(body['category']);
+        if (category === null) {
+          res.status(400).json({ error: 'Category must be 1–40 characters.' });
+          return;
+        }
+        backgrounds[index].category = category;
       }
       if (typeof body['published'] === 'boolean') backgrounds[index].published = body['published'];
       backgrounds[index].updatedAt = Date.now();
@@ -2627,10 +2986,652 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       modeMeta: card.modeMeta,
       imageMedia: card.imageMedia,
       layout: card.layout,
+      textLayers: card.textLayers,
+      shapes: card.shapes,
       showWatermark: true,
       visibility: 'public',
     } });
   });
+
+  app.get('/api/public-cards/:id/comments', async (req: Request, res: Response) => {
+    const cardId = String(req.params['id'] || '');
+    const store = await readStoreAsync();
+    const card = store.cards.find(
+      (item) => item.id === cardId && item.visibility === 'public' && !item.archived
+    );
+    if (!card) {
+      res.status(404).json({ error: 'This card is private, archived, or unavailable.' });
+      return;
+    }
+
+    const comments = store.cardComments
+      .filter((comment) => comment.cardId === card.id)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs)
+      .slice(-100)
+      .map(({ id, authorUsername, text, createdAtMs }) => ({
+        id,
+        authorUsername,
+        text,
+        createdAtMs,
+      }));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ comments });
+  });
+
+  app.post(
+    '/api/public-cards/:id/comments',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+
+      const cardId = String(req.params['id'] || '');
+      const authorId = req.authUser.id;
+      const authorUsername = req.authUser.username;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const text = typeof body['text'] === 'string' ? body['text'].trim() : '';
+      if (!text || text.length > 280) {
+        res.status(400).json({ error: 'Comment text must be between 1 and 280 characters.' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const card = store.cards.find(
+          (item) => item.id === cardId && item.visibility === 'public' && !item.archived
+        );
+        if (!card) {
+          return { error: 'This card is private, archived, or unavailable.' } as const;
+        }
+
+        const comment: StoredCardComment = {
+          id: `cc_${crypto.randomBytes(8).toString('hex')}`,
+          cardId: card.id,
+          authorId,
+          authorUsername,
+          text,
+          createdAtMs: Date.now(),
+        };
+        store.cardComments.push(comment);
+        return { comment } as const;
+      });
+
+      if ('error' in result) {
+        res.status(404).json({ error: result.error });
+        return;
+      }
+      const {
+        id,
+        authorUsername: savedAuthorUsername,
+        text: savedText,
+        createdAtMs,
+      } = result.comment;
+      res.status(201).json({
+        comment: { id, authorUsername: savedAuthorUsername, text: savedText, createdAtMs },
+      });
+    }
+  );
+
+  app.get(
+    '/api/close-friends',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const store = await readStoreAsync();
+      const userId = req.authUser.id;
+      const userById = new Map(store.users.map((user) => [user.id, user]));
+      const relatedRequests = store.closeFriendRequests.filter(
+        (request) =>
+          request.requesterId === userId || request.recipientId === userId
+      );
+      const friends = relatedRequests
+        .filter((request) => request.status === 'accepted')
+        .map((request) => {
+          const friendId =
+            request.requesterId === userId ? request.recipientId : request.requesterId;
+          const friend = userById.get(friendId);
+          return friend
+            ? {
+                id: friend.id,
+                username: friend.username,
+                fullName: friend.fullName,
+                profilePhotoUrl: friend.profilePhotoUrl || '',
+              }
+            : null;
+        })
+        .filter((friend) => friend !== null);
+      const requests = relatedRequests.map((request) => {
+        const otherUserId =
+          request.requesterId === userId ? request.recipientId : request.requesterId;
+        const otherUser = userById.get(otherUserId);
+        return {
+          ...request,
+          direction:
+            request.recipientId === userId ? ('incoming' as const) : ('outgoing' as const),
+          otherUser: otherUser
+            ? {
+                id: otherUser.id,
+                username: otherUser.username,
+                fullName: otherUser.fullName,
+                profilePhotoUrl: otherUser.profilePhotoUrl || '',
+              }
+            : null,
+        };
+      });
+      const recommendations = store.closeFriendRecommendations
+        .filter(
+          (recommendation) =>
+            recommendation.creatorId === userId || recommendation.candidateId === userId
+        )
+        .map((recommendation) => {
+          const otherUserId =
+            recommendation.creatorId === userId
+              ? recommendation.candidateId
+              : recommendation.creatorId;
+          const otherUser = userById.get(otherUserId);
+          const recommender = userById.get(recommendation.recommenderId);
+          return {
+            ...recommendation,
+            otherUser: otherUser
+              ? {
+                  id: otherUser.id,
+                  username: otherUser.username,
+                  fullName: otherUser.fullName,
+                  profilePhotoUrl: otherUser.profilePhotoUrl || '',
+                }
+              : null,
+            recommendedBy: recommender?.username || '',
+          };
+        });
+      const feed = store.cards
+        .filter(
+          (card) =>
+            (card.visibility === 'close_friends' || card.visibility === 'early_access') &&
+            !card.archived &&
+            card.ownerId !== userId &&
+            isAcceptedCloseFriend(store, userId, card.ownerId)
+        )
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+        .map((card) => {
+          const creator = userById.get(card.ownerId);
+          return {
+            id: card.id,
+            ownerId: card.ownerId,
+            ownerUsername: creator?.username || card.ownerUsername,
+            quote: card.quote,
+            author: card.author,
+            theme: card.theme,
+            font: card.font,
+            customFontFamily: card.customFontFamily,
+            aspectRatio: card.aspectRatio,
+            customDimensions: card.customDimensions,
+            mode: card.mode,
+            modeMeta: card.modeMeta,
+            showWatermark: true,
+            visibility: card.visibility,
+            remixCount: card.remixCount || 0,
+            exportCount: card.exportCount || 0,
+            viewCount: card.viewCount || 0,
+            layout: card.layout,
+            textLayers: card.textLayers || [],
+            shapes: card.shapes || [],
+          };
+        });
+      const ownUser = userById.get(userId);
+      res.json({
+        settings: {
+          requestsEnabled: ownUser?.closeFriendRequestsEnabled !== false,
+          remixThreshold: Math.min(
+            MAX_CLOSE_FRIEND_REMIX_THRESHOLD,
+            Math.max(
+              1,
+              Math.floor(
+                ownUser?.closeFriendRemixThreshold ||
+                  DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD
+              )
+            )
+          ),
+        },
+        friends,
+        requests,
+        recommendations,
+        feed,
+      });
+    }
+  );
+
+  app.patch(
+    '/api/close-friends/settings',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (
+        body['requestsEnabled'] !== undefined &&
+        typeof body['requestsEnabled'] !== 'boolean'
+      ) {
+        res.status(400).json({ error: 'requestsEnabled must be a boolean.' });
+        return;
+      }
+      const threshold = body['remixThreshold'];
+      if (
+        threshold !== undefined &&
+        (!Number.isInteger(threshold) ||
+          Number(threshold) < 1 ||
+          Number(threshold) > MAX_CLOSE_FRIEND_REMIX_THRESHOLD)
+      ) {
+        res.status(400).json({ error: 'Remix threshold must be between 1 and 30.' });
+        return;
+      }
+      const settings = await withStoreLock((store) => {
+        const user = store.users.find((item) => item.id === req.authUser?.id);
+        if (!user) return null;
+        if (typeof body['requestsEnabled'] === 'boolean') {
+          user.closeFriendRequestsEnabled = body['requestsEnabled'];
+        }
+        if (typeof threshold === 'number') {
+          user.closeFriendRemixThreshold = threshold;
+        }
+        return {
+          requestsEnabled: user.closeFriendRequestsEnabled !== false,
+          remixThreshold:
+            user.closeFriendRemixThreshold || DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD,
+        };
+      });
+      if (!settings) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      res.json({ settings });
+    }
+  );
+
+  app.post(
+    '/api/creators/:username/close-friend-recommendations',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const creatorUsername = String(req.params['username'] || '')
+        .trim()
+        .replace(/^@/, '')
+        .toLowerCase();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const candidateUsername =
+        typeof body['candidateUsername'] === 'string'
+          ? body['candidateUsername'].trim().replace(/^@/, '').toLowerCase()
+          : '';
+      const result = await withStoreLock((store) => {
+        const creator = store.users.find((user) => user.username === creatorUsername);
+        const candidate = store.users.find((user) => user.username === candidateUsername);
+        const actorId = req.authUser?.id || '';
+        if (!creator || !candidate) {
+          return { errorStatus: 404, error: 'Creator or recommended user not found.' } as const;
+        }
+        if (creator.id === candidate.id) {
+          return { errorStatus: 400, error: 'You cannot recommend a creator to themselves.' } as const;
+        }
+        if (
+          actorId !== creator.id &&
+          !isAcceptedCloseFriend(store, actorId, creator.id)
+        ) {
+          return {
+            errorStatus: 403,
+            error: 'Only the creator or one of their Close Friends can recommend someone.',
+          } as const;
+        }
+        if (isAcceptedCloseFriend(store, candidate.id, creator.id)) {
+          return { errorStatus: 409, error: 'They are already Close Friends.' } as const;
+        }
+        const existing = store.closeFriendRecommendations.find(
+          (item) =>
+            item.creatorId === creator.id && item.candidateId === candidate.id
+        );
+        if (existing) {
+          return { errorStatus: 409, error: 'This person has already been recommended.' } as const;
+        }
+        const recommendation: StoreData['closeFriendRecommendations'][number] = {
+          id: `cfr_${crypto.randomBytes(8).toString('hex')}`,
+          creatorId: creator.id,
+          candidateId: candidate.id,
+          recommenderId: actorId,
+          createdAtMs: Date.now(),
+        };
+        store.closeFriendRecommendations.unshift(recommendation);
+        addCloseFriendNotification(
+          store,
+          candidate.id,
+          'Close Friend recommendation',
+          `@${req.authUser?.username} recommended you to @${creator.username}.`,
+          recommendation.id
+        );
+        return { recommendation } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
+    }
+  );
+
+  app.post(
+    '/api/creators/:username/close-friend-requests',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const creatorUsername = String(req.params['username'] || '')
+        .trim()
+        .replace(/^@/, '')
+        .toLowerCase();
+      const result = await withStoreLock((store) => {
+        const creator = store.users.find((user) => user.username === creatorUsername);
+        const requesterId = req.authUser?.id || '';
+        const requester = store.users.find((user) => user.id === requesterId);
+        if (!creator || !requester) {
+          return { errorStatus: 404, error: 'Creator not found.' } as const;
+        }
+        if (creator.id === requesterId) {
+          return { errorStatus: 400, error: 'You cannot request to be your own Close Friend.' } as const;
+        }
+        if (creator.closeFriendRequestsEnabled === false) {
+          return { errorStatus: 403, error: 'This creator is not accepting Close Friend requests.' } as const;
+        }
+        if (isAcceptedCloseFriend(store, requesterId, creator.id)) {
+          return { errorStatus: 409, error: 'You are already Close Friends.' } as const;
+        }
+        const threshold = Math.min(
+          MAX_CLOSE_FRIEND_REMIX_THRESHOLD,
+          Math.max(
+            1,
+            Math.floor(creator.closeFriendRemixThreshold || DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD)
+          )
+        );
+        const remixCount = countRemixesFromCreator(store, requesterId, creator.id);
+        if (remixCount < threshold) {
+          return {
+            errorStatus: 403,
+            error: `Remix at least ${threshold} of @${creator.username}'s cards first (${remixCount}/${threshold}).`,
+          } as const;
+        }
+        const recommended = store.closeFriendRecommendations.some(
+          (item) =>
+            item.creatorId === creator.id &&
+            item.candidateId === requesterId &&
+            (item.recommenderId === creator.id ||
+              isAcceptedCloseFriend(store, item.recommenderId, creator.id))
+        );
+        if (!recommended) {
+          return {
+            errorStatus: 403,
+            error: 'You need a recommendation from this creator or one of their Close Friends.',
+          } as const;
+        }
+        const priorRequests = store.closeFriendRequests
+          .filter(
+            (request) =>
+              request.requesterId === requesterId && request.recipientId === creator.id
+          )
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        if (priorRequests[0]?.status === 'pending') {
+          return { errorStatus: 409, error: 'You already have a pending request.' } as const;
+        }
+        if (priorRequests[0]?.status === 'declined') {
+          const declinedAt = priorRequests[0].decidedAtMs || priorRequests[0].createdAtMs;
+          const remaining = declinedAt + CLOSE_FRIEND_REQUEST_COOLDOWN_MS - Date.now();
+          if (remaining > 0) {
+            const days = Math.ceil(remaining / (24 * 60 * 60 * 1000));
+            return {
+              errorStatus: 429,
+              error: `You can request again in ${days} day${days === 1 ? '' : 's'}.`,
+            } as const;
+          }
+        }
+        const closeFriendRequest: StoreData['closeFriendRequests'][number] = {
+          id: `cfrq_${crypto.randomBytes(8).toString('hex')}`,
+          requesterId,
+          recipientId: creator.id,
+          status: 'pending',
+          createdAtMs: Date.now(),
+        };
+        store.closeFriendRequests.unshift(closeFriendRequest);
+        addCloseFriendNotification(
+          store,
+          creator.id,
+          'Close Friend request',
+          `@${requester.username} requested to become your Close Friend.`,
+          closeFriendRequest.id
+        );
+        return { request: closeFriendRequest } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
+    }
+  );
+
+  app.patch(
+    '/api/close-friend-requests/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const decision = (req.body as Record<string, unknown> | undefined)?.['decision'];
+      if (decision !== 'accept' && decision !== 'decline') {
+        res.status(400).json({ error: 'Decision must be accept or decline.' });
+        return;
+      }
+      const requestId = String(req.params['id'] || '');
+      const result = await withStoreLock((store) => {
+        const request = store.closeFriendRequests.find(
+          (item) => item.id === requestId && item.recipientId === req.authUser?.id
+        );
+        if (!request || request.status !== 'pending') {
+          return { errorStatus: 404, error: 'Pending Close Friend request not found.' } as const;
+        }
+        request.status = decision === 'accept' ? 'accepted' : 'declined';
+        request.decidedAtMs = Date.now();
+        const requester = store.users.find((user) => user.id === request.requesterId);
+        const recipient = store.users.find((user) => user.id === request.recipientId);
+        if (decision === 'accept') {
+          addCloseFriendNotification(
+            store,
+            request.requesterId,
+            'Close Friend request accepted',
+            `@${recipient?.username || 'A creator'} accepted your request.`,
+            request.id
+          );
+        } else {
+          addCloseFriendNotification(
+            store,
+            request.requesterId,
+            'Close Friend request declined',
+            `@${recipient?.username || 'A creator'} declined your request.`,
+            request.id
+          );
+        }
+        return { request, requesterUsername: requester?.username || '' } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.delete(
+    '/api/close-friends/:username',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const username = String(req.params['username'] || '')
+        .trim()
+        .replace(/^@/, '')
+        .toLowerCase();
+      const result = await withStoreLock((store) => {
+        const other = store.users.find((user) => user.username === username);
+        if (!other || other.id === req.authUser?.id) {
+          return { errorStatus: 404, error: 'Close Friend not found.' } as const;
+        }
+        const relationship = store.closeFriendRequests.find(
+          (request) =>
+            request.status === 'accepted' &&
+            ((request.requesterId === req.authUser?.id &&
+              request.recipientId === other.id) ||
+              (request.requesterId === other.id &&
+                request.recipientId === req.authUser?.id))
+        );
+        if (!relationship) {
+          return { errorStatus: 404, error: 'Close Friend relationship not found.' } as const;
+        }
+        relationship.status = 'removed';
+        relationship.decidedAtMs = Date.now();
+        return { removed: true } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/close-friends/status/:username',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const username = String(req.params['username'] || '')
+        .trim()
+        .replace(/^@/, '')
+        .toLowerCase();
+      const store = await readStoreAsync();
+      const creator = store.users.find((user) => user.username === username);
+      if (!creator) {
+        res.status(404).json({ error: 'Creator not found.' });
+        return;
+      }
+      const requesterId = req.authUser.id;
+      const remixCount = countRemixesFromCreator(store, requesterId, creator.id);
+      const request = store.closeFriendRequests
+        .filter(
+          (item) =>
+            item.requesterId === requesterId && item.recipientId === creator.id
+        )
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];
+      const remixThreshold = Math.min(
+        MAX_CLOSE_FRIEND_REMIX_THRESHOLD,
+        Math.max(
+          1,
+          Math.floor(creator.closeFriendRemixThreshold || DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD)
+        )
+      );
+      const retryAfterMs =
+        request?.status === 'declined'
+          ? Math.max(
+              0,
+              (request.decidedAtMs || request.createdAtMs) +
+                CLOSE_FRIEND_REQUEST_COOLDOWN_MS -
+                Date.now()
+            )
+          : 0;
+      const recommendationAvailable = store.closeFriendRecommendations.some(
+        (item) =>
+          item.creatorId === creator.id &&
+          item.candidateId === requesterId &&
+          (item.recommenderId === creator.id ||
+            isAcceptedCloseFriend(store, item.recommenderId, creator.id))
+      );
+      res.json({
+        requestsEnabled: creator.closeFriendRequestsEnabled !== false,
+        remixThreshold,
+        remixCount,
+        retryAfterMs,
+        recommendationAvailable,
+        isCloseFriend: isAcceptedCloseFriend(store, requesterId, creator.id),
+        canRecommend:
+          requesterId === creator.id ||
+          isAcceptedCloseFriend(store, requesterId, creator.id),
+        requestStatus: request?.status || null,
+        canRequest:
+          requesterId !== creator.id &&
+          creator.closeFriendRequestsEnabled !== false &&
+          !isAcceptedCloseFriend(store, requesterId, creator.id) &&
+          remixCount >= remixThreshold &&
+          recommendationAvailable &&
+          request?.status !== 'pending' &&
+          retryAfterMs === 0,
+      });
+    }
+  );
+
+  app.get(
+    '/api/close-friends/feed',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const store = await readStoreAsync();
+      const userId = req.authUser.id;
+      const userById = new Map(store.users.map((user) => [user.id, user]));
+      const cards = store.cards
+        .filter(
+          (card) =>
+            (card.visibility === 'close_friends' || card.visibility === 'early_access') &&
+            !card.archived &&
+            card.ownerId !== userId &&
+            isAcceptedCloseFriend(store, userId, card.ownerId)
+        )
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+        .map((card) => ({
+          id: card.id,
+          ownerUsername: userById.get(card.ownerId)?.username || card.ownerUsername || '',
+          quote: card.quote,
+          author: card.author,
+          theme: card.theme,
+          font: card.font,
+          customFontFamily: card.customFontFamily,
+          aspectRatio: card.aspectRatio,
+          customDimensions: card.customDimensions,
+          mode: card.mode,
+          modeMeta: card.modeMeta,
+          showWatermark: true,
+          visibility: card.visibility,
+          remixCount: card.remixCount || 0,
+          exportCount: card.exportCount || 0,
+          viewCount: card.viewCount || 0,
+          layout: card.layout,
+          textLayers: card.textLayers || [],
+          shapes: card.shapes || [],
+        }));
+      res.json({ cards });
+    }
+  );
 
   app.get(
     '/api/cards',
@@ -2641,23 +3642,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const teamId = typeof req.query['teamId'] === 'string' ? req.query['teamId'].trim() : '';
-
-      const maintenance = await withStoreLock((lockedStore) => {
-        const outcome = processCardRetention(lockedStore);
-        return {
-          store: lockedStore,
-          deletedCards: outcome.deletedCards,
-        };
-      });
-      if (maintenance.deletedCards.length > 0) {
-        await Promise.allSettled(
-          maintenance.deletedCards
-            .filter((d) => Boolean(d.imageKey))
-            .map((d) => deleteCardPng(d.imageKey))
-        );
-      }
-
-      const store = maintenance.store;
+      await runRetentionMaintenance();
+      const store = await readStoreAsync();
 
       if (teamId) {
         const team = store.teams.find(
@@ -2720,10 +3706,29 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : undefined;
       const mode = normalizeMode(body['mode']);
       const modeMeta = normalizeModeMeta(body['modeMeta']);
-      const imageMedia = normalizeImageMedia(body['imageMedia']);
+      if (hasInvalidImageLayerOwnership(body['imageMedia'], req.authUser.id)) {
+        res.status(400).json({ error: 'Image layers must reference assets uploaded to your account.' });
+        return;
+      }
+      const imageMedia = normalizeImageMedia(body['imageMedia'], req.authUser.id);
       const archived = Boolean(body['archived']);
-      const visibility = body['visibility'] === 'public' ? 'public' : 'private';
+      const visibility =
+        body['visibility'] === 'public' ||
+        body['visibility'] === 'close_friends' ||
+        body['visibility'] === 'early_access'
+          ? body['visibility']
+          : 'private';
       const layout = normalizeLayout(body['layout']);
+      if (body['textLayers'] !== undefined && !Array.isArray(body['textLayers'])) {
+        res.status(400).json({ error: 'Text layers must be a list.' });
+        return;
+      }
+      const textLayers = normalizeCardTextLayers(body['textLayers']);
+      if (body['shapes'] !== undefined && !Array.isArray(body['shapes'])) {
+        res.status(400).json({ error: 'Shapes must be a list.' });
+        return;
+      }
+      const shapes = normalizeCardShapes(body['shapes']);
       const folderId =
         typeof body['folderId'] === 'string' && body['folderId'].trim()
           ? body['folderId'].trim().slice(0, 64)
@@ -2753,7 +3758,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
       if (
         userPlan !== 'pro' &&
-        cardUsesProFeatures({ theme, font, customFontFamily, layout })
+        cardUsesProFeatures({ theme, font, customFontFamily, layout, textLayers })
       ) {
         res.status(403).json({
           error:
@@ -2803,15 +3808,33 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           }
         }
 
+        if (teamId && (visibility === 'close_friends' || visibility === 'early_access')) {
+          return {
+            errorStatus: 400,
+            error: 'Close Friends sharing is available for personal cards only.',
+          } as const;
+        }
+
+        if (remixedFrom) {
+          const sourceCard = store.cards.find((card) => card.id === remixedFrom);
+          if (!sourceCard || sourceCard.archived || !canViewCard(store, sourceCard, userId)) {
+            return {
+              errorStatus: 403,
+              error: 'You cannot remix this card.',
+            } as const;
+          }
+        }
+
         const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
-        const limit = userPlan === 'pro' ? cfg.proStorageLimit : 25;
+        const limit =
+          userPlan === 'pro' ? cfg.proStorageLimit : STARTER_SAVED_CARD_LIMIT;
         if (!teamId && userCardCount >= limit) {
           return {
             errorStatus: 403,
             error:
               userPlan === 'pro'
                 ? `You have reached the ${limit}-card Pro storage limit.`
-                : `Free Starter includes up to 25 saved cards. Upgrade to Pro for ${limit} saved cards or remove an older card.`,
+                : `Starter supports up to ${limit} saved cards. Remove an older card to make room.`,
           } as const;
         }
 
@@ -2829,15 +3852,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         if (remixedFrom) {
-          const srcIdx = store.cards.findIndex(
-            (c) => c.id === remixedFrom && c.visibility === 'public'
-          );
-          if (srcIdx !== -1) {
-            store.cards[srcIdx] = {
-              ...store.cards[srcIdx],
-              remixCount: (store.cards[srcIdx].remixCount || 0) + 1,
-            };
-          }
+          const srcIdx = store.cards.findIndex((c) => c.id === remixedFrom);
+          store.cards[srcIdx] = {
+            ...store.cards[srcIdx],
+            remixCount: (store.cards[srcIdx].remixCount || 0) + 1,
+          };
         }
 
         const now = Date.now();
@@ -2865,6 +3884,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           imageKey,
           imageUrl,
           layout,
+          textLayers,
+          shapes,
           versions: [],
           likedBy: [],
           bookmarkedBy: [],
@@ -2959,16 +3980,37 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const mode = body['mode'] !== undefined ? normalizeMode(body['mode']) : current.mode;
         const modeMeta =
           body['modeMeta'] !== undefined ? normalizeModeMeta(body['modeMeta']) : current.modeMeta;
+        if (
+          body['imageMedia'] !== undefined &&
+          hasInvalidImageLayerOwnership(body['imageMedia'], userId)
+        ) {
+          return {
+            errorStatus: 400,
+            error: 'Image layers must reference assets uploaded to your account.',
+          } as const;
+        }
         const imageMedia =
           body['imageMedia'] !== undefined
-            ? normalizeImageMedia(body['imageMedia'])
+            ? normalizeImageMedia(body['imageMedia'], userId)
             : current.imageMedia;
         const layout =
           body['layout'] !== undefined ? normalizeLayout(body['layout']) : current.layout;
+        if (body['textLayers'] !== undefined && !Array.isArray(body['textLayers'])) {
+          return { errorStatus: 400, error: 'Text layers must be a list.' } as const;
+        }
+        const textLayers =
+          body['textLayers'] !== undefined
+            ? normalizeCardTextLayers(body['textLayers'])
+            : current.textLayers || [];
+        if (body['shapes'] !== undefined && !Array.isArray(body['shapes'])) {
+          return { errorStatus: 400, error: 'Shapes must be a list.' } as const;
+        }
+        const shapes =
+          body['shapes'] !== undefined ? normalizeCardShapes(body['shapes']) : current.shapes || [];
 
         if (
           callerPlan !== 'pro' &&
-          cardUsesProFeatures({ theme, font, customFontFamily, layout })
+          cardUsesProFeatures({ theme, font, customFontFamily, layout, textLayers })
         ) {
           return {
             errorStatus: 403,
@@ -2978,9 +4020,21 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const visibility =
-          body['visibility'] === 'public' || body['visibility'] === 'private'
+          body['visibility'] === 'public' ||
+          body['visibility'] === 'private' ||
+          body['visibility'] === 'close_friends' ||
+          body['visibility'] === 'early_access'
             ? body['visibility']
             : current.visibility;
+        if (
+          current.teamId &&
+          (visibility === 'close_friends' || visibility === 'early_access')
+        ) {
+          return {
+            errorStatus: 400,
+            error: 'Close Friends sharing is available for personal cards only.',
+          } as const;
+        }
         const nextImageKey =
           typeof body['imageKey'] === 'string' &&
           (body['imageKey'] === '' || isOwnedImageKey(body['imageKey'], userId))
@@ -3005,6 +4059,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           modeMeta: current.modeMeta,
           imageMedia: current.imageMedia,
           layout: current.layout,
+          textLayers: current.textLayers || [],
+          shapes: current.shapes || [],
         };
 
         const nextVersions = [snapshot, ...(current.versions || [])].slice(0, 15);
@@ -3021,6 +4077,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           modeMeta,
           imageMedia,
           layout,
+          textLayers,
+          shapes,
           visibility,
           imageKey: nextImageKey,
           imageUrl: nextImageUrl,
@@ -3060,9 +4118,21 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const nextArchived =
           typeof body['archived'] === 'boolean' ? body['archived'] : current.archived;
         const nextVisibility =
-          body['visibility'] === 'public' || body['visibility'] === 'private'
+          body['visibility'] === 'public' ||
+          body['visibility'] === 'private' ||
+          body['visibility'] === 'close_friends' ||
+          body['visibility'] === 'early_access'
             ? body['visibility']
             : current.visibility;
+        if (
+          current.teamId &&
+          (nextVisibility === 'close_friends' || nextVisibility === 'early_access')
+        ) {
+          return {
+            errorStatus: 400,
+            error: 'Close Friends sharing is available for personal cards only.',
+          } as const;
+        }
         const nextFolderId =
           body['folderId'] === null || body['folderId'] === ''
             ? undefined
@@ -3152,6 +4222,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             font: source.font,
             customFontFamily: source.customFontFamily,
             layout: source.layout,
+            textLayers: source.textLayers,
           })
         ) {
           return {
@@ -3161,12 +4232,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           } as const;
         }
 
-        const limit = userPlan === 'pro' ? cfg.proStorageLimit : 25;
+        const limit =
+          userPlan === 'pro' ? cfg.proStorageLimit : STARTER_SAVED_CARD_LIMIT;
         const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
         if (!source.teamId && userCardCount >= limit) {
           return {
             errorStatus: 403,
-            error: 'Storage limit reached. Remove an older card or upgrade to Pro.',
+            error: `Storage limit reached. Starter supports up to ${STARTER_SAVED_CARD_LIMIT} saved cards; remove an older card or upgrade to Pro.`,
           } as const;
         }
 
@@ -3300,6 +4372,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!targetVersion) {
           return { errorStatus: 404, error: 'Version snapshot not found.' } as const;
         }
+        const callerPlan = req.authUser?.plan === 'pro' ? 'pro' : 'starter';
+        if (
+          callerPlan !== 'pro' &&
+          cardUsesProFeatures({
+            theme: targetVersion.theme,
+            font: targetVersion.font,
+            customFontFamily: targetVersion.customFontFamily,
+            layout: targetVersion.layout,
+            textLayers: targetVersion.textLayers,
+          })
+        ) {
+          return {
+            errorStatus: 403,
+            error: 'This version uses Pro typography or theme settings.',
+          } as const;
+        }
 
         const prevSnapshot: StoredCardVersion = {
           versionId: `ver_${crypto.randomBytes(6).toString('hex')}`,
@@ -3315,6 +4403,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           modeMeta: current.modeMeta,
           imageMedia: current.imageMedia,
           layout: current.layout,
+          textLayers: current.textLayers || [],
+          shapes: current.shapes || [],
         };
 
         const remaining = (current.versions || []).filter((v) => v.versionId !== versionId);
@@ -3331,6 +4421,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           modeMeta: targetVersion.modeMeta,
           imageMedia: targetVersion.imageMedia,
           layout: targetVersion.layout,
+          textLayers: targetVersion.textLayers || [],
+          shapes: targetVersion.shapes || [],
           versions: [prevSnapshot, ...remaining].slice(0, 15),
           updatedAtMs: Date.now(),
         };
@@ -3361,7 +4453,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Card not found.' } as const;
         }
         store.cards = store.cards.filter((c) => c.id !== cardId);
-        return { imageKey: target.imageKey } as const;
+        const cleanupJob = enqueueRetentionCleanup(
+          store,
+          {
+            id: target.id,
+            ownerId: target.ownerId,
+            imageKey: target.imageKey,
+          },
+          Date.now()
+        );
+        return { cleanupJob } as const;
       });
 
       if ('error' in delResult) {
@@ -3369,11 +4470,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
 
-      if (delResult.imageKey) {
-        try {
-          await deleteCardPng(delResult.imageKey);
-        } catch {
-          console.warn('Card media cleanup failed after card deletion.');
+      if (delResult.cleanupJob.status === 'pending') {
+        await runRetentionMaintenance();
+        const store = await readStoreAsync();
+        const cleanupJob =
+          store.retentionCleanupJobs.find(
+            (job) => job.id === delResult.cleanupJob.id
+          ) || delResult.cleanupJob;
+        if (cleanupJob.status !== 'completed') {
+          res.status(202).json({
+            deleted: true,
+            cleanupPending: true,
+            cleanupStatus: cleanupJob.status,
+          });
+          return;
         }
       }
 
@@ -3866,11 +4976,24 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         username: user.username,
         fullName: user.fullName,
         bio: user.bio || '',
+        profilePhotoUrl: user.profilePhotoUrl || '',
+        socialLinks: user.socialLinks || {},
         joinedAt: user.createdAt,
         publicCount: publicCards.length,
         totalLikes,
         totalViews,
         totalRemixes,
+        featuredCardIds: (user.featuredCardIds || []).filter((id) =>
+          publicCards.some((card) => card.id === id)
+        ),
+        closeFriendRequestsEnabled: user.closeFriendRequestsEnabled !== false,
+        closeFriendRemixThreshold: Math.min(
+          MAX_CLOSE_FRIEND_REMIX_THRESHOLD,
+          Math.max(
+            1,
+            Math.floor(user.closeFriendRemixThreshold || DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD)
+          )
+        ),
       },
       cards: publicCards,
     });
@@ -3947,6 +5070,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             modeMeta: normalizeModeMeta(rawCard['modeMeta']),
             imageMedia: normalizeImageMedia(rawCard['imageMedia']),
             layout: normalizeLayout(rawCard['layout']),
+            textLayers: normalizeCardTextLayers(rawCard['textLayers']),
+            shapes: normalizeCardShapes(rawCard['shapes']),
           },
           installCount: 0,
           createdAtMs: Date.now(),
@@ -4460,21 +5585,52 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
   );
 
+  app.get(
+    '/api/owner/retention/cleanup',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
+      const store = await readStoreAsync();
+      res.json({
+        jobs: store.retentionCleanupJobs.slice(0, 500),
+      });
+    }
+  );
+
+  app.post(
+    '/api/owner/retention/cleanup/:id/retry',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const id = String(req.params['id'] || '');
+      const result = await withStoreLock((store) => {
+        const job = store.retentionCleanupJobs.find((item) => item.id === id);
+        if (!job) return { errorStatus: 404, error: 'Cleanup job not found.' } as const;
+        if (job.status !== 'failed') {
+          return { errorStatus: 409, error: 'Only failed cleanup jobs can be retried.' } as const;
+        }
+        job.status = 'pending';
+        job.attempts = 0;
+        job.nextAttemptAtMs = Date.now();
+        job.lastError = undefined;
+        return { job } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      await runRetentionMaintenance();
+      const store = await readStoreAsync();
+      res.json({
+        job: store.retentionCleanupJobs.find((item) => item.id === id) || result.job,
+      });
+    }
+  );
+
   registerCreditRoutes(app, {
     readStoreAsync,
     withStoreLock,
     requireAuth,
     requireOwnerAuth,
-    onBeforeCreditSummary: async (store) => {
-      const outcome = processCardRetention(store);
-      if (outcome.deletedCards.length > 0) {
-        void Promise.allSettled(
-          outcome.deletedCards
-            .filter((d) => Boolean(d.imageKey))
-            .map((d) => deleteCardPng(d.imageKey))
-        );
-      }
-    },
+    runRetentionMaintenance,
   });
 
   app.use('/api', (_req: Request, res: Response) => {

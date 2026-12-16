@@ -590,35 +590,32 @@ export async function deleteCardPng(imageKey: string): Promise<void> {
 
   const r2 = getR2Client();
   if (r2) {
-    try {
-      await r2.client.send(
-        new DeleteObjectCommand({
-          Bucket: r2.bucketName,
-          Key: cleanKey,
-        })
-      );
-    } catch (err) {
-      console.error('Failed to delete object from R2:', err);
-    }
+    await r2.client.send(
+      new DeleteObjectCommand({
+        Bucket: r2.bucketName,
+        Key: cleanKey,
+      })
+    );
   } else if (apiToken) {
-    try {
-      const restUrl = buildRestObjectUrl(accountId, bucketName, cleanKey);
-      await fetch(restUrl, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${apiToken}` },
-      });
-    } catch (err) {
-      console.error('Failed to delete object from R2 REST API:', err);
+    const restUrl = buildRestObjectUrl(accountId, bucketName, cleanKey);
+    const response = await fetch(restUrl, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${apiToken}` },
+    });
+    if (!response.ok) {
+      throw new Error(`R2 delete request failed with status ${response.status}.`);
     }
   }
 
-  try {
-    const targetPath = resolveLocalMediaPath(prefix, safeOwner, safeFile);
-    if (fs.existsSync(targetPath)) {
+  const targetPath = resolveLocalMediaPath(prefix, safeOwner, safeFile);
+  if (fs.existsSync(targetPath)) {
+    try {
       fs.unlinkSync(targetPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-  } catch {
-    // Ignore cleanup errors
+  } else if (!r2 && !apiToken) {
+    throw new Error('R2 storage is not configured for remote card-image deletion.');
   }
 }
 

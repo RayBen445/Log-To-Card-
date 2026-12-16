@@ -32,6 +32,8 @@ import {
   FeedbackStatus,
   FolderRecord,
   OwnerMessage,
+  normalizeCardTextLayers,
+  normalizeCardShapes,
   resolveCardLayout,
   TeamMemberRole,
   TeamWorkspace,
@@ -84,11 +86,70 @@ export interface ServerCard extends CardState {
   lastExportedAtMs?: number;
 }
 
+export interface CreatorSocialLinks {
+  website?: string;
+  x?: string;
+  linkedin?: string;
+}
+
+export interface CloseFriendUser {
+  id: string;
+  username: string;
+  fullName: string;
+  profilePhotoUrl: string;
+}
+
+export interface CloseFriendRequestRecord {
+  id: string;
+  requesterId: string;
+  recipientId: string;
+  status: 'pending' | 'accepted' | 'declined' | 'removed';
+  direction: 'incoming' | 'outgoing';
+  createdAtMs: number;
+  decidedAtMs?: number;
+  otherUser: CloseFriendUser | null;
+}
+
+export interface CloseFriendRecommendationRecord {
+  id: string;
+  creatorId: string;
+  candidateId: string;
+  recommenderId: string;
+  createdAtMs: number;
+  otherUser: CloseFriendUser | null;
+  recommendedBy: string;
+}
+
+export interface CloseFriendOverview {
+  settings: { requestsEnabled: boolean; remixThreshold: number };
+  friends: CloseFriendUser[];
+  requests: CloseFriendRequestRecord[];
+  recommendations: CloseFriendRecommendationRecord[];
+  feed: ServerCard[];
+}
+
+export interface CloseFriendStatus {
+  requestsEnabled: boolean;
+  remixThreshold: number;
+  remixCount: number;
+  retryAfterMs: number;
+  recommendationAvailable: boolean;
+  isCloseFriend: boolean;
+  canRecommend: boolean;
+  requestStatus: 'pending' | 'accepted' | 'declined' | 'removed' | null;
+  canRequest: boolean;
+}
+
 export interface CreatorProfileData {
   creator: {
     username: string;
     fullName: string;
     bio: string;
+    profilePhotoUrl?: string;
+    socialLinks?: CreatorSocialLinks;
+    featuredCardIds: string[];
+    closeFriendRequestsEnabled: boolean;
+    closeFriendRemixThreshold: number;
     joinedAt: number;
     publicCount: number;
     totalLikes: number;
@@ -111,6 +172,9 @@ export interface ServerUser {
   fullName: string;
   email: string;
   bio?: string;
+  profilePhotoUrl?: string;
+  socialLinks?: CreatorSocialLinks;
+  featuredCardIds?: string[];
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   plan: 'starter' | 'pro';
@@ -188,8 +252,15 @@ function sanitizeCardState(card: CardState): CardState {
     folderId: card.folderId,
     teamId: card.teamId,
     remixedFrom: card.remixedFrom,
+    textLayers: normalizeCardTextLayers(card.textLayers),
+    shapes: normalizeCardShapes(card.shapes),
     showWatermark: true,
-    visibility: card.visibility === 'public' ? 'public' : 'private',
+    visibility:
+      card.visibility === 'public' ||
+      card.visibility === 'close_friends' ||
+      card.visibility === 'early_access'
+        ? card.visibility
+        : 'private',
     layout: resolveCardLayout(card.layout),
   };
 }
@@ -315,6 +386,14 @@ export async function saveCardToLibrary(
       showWatermark: clean.showWatermark,
       archived: false,
       visibility: clean.visibility,
+      customFontFamily: clean.customFontFamily,
+      customDimensions: clean.customDimensions,
+      mode: clean.mode,
+      modeMeta: clean.modeMeta,
+      imageMedia: clean.imageMedia,
+      layout: clean.layout,
+      textLayers: clean.textLayers,
+      shapes: clean.shapes,
       imageKey,
       imageUrl,
       createdAt: serverTimestamp(),
@@ -354,7 +433,7 @@ export async function setFirestoreCardVisibility(
   const path = `users/${uid}/cards/${cid}`;
   try {
     await updateDoc(doc(db, 'users', uid, 'cards', cid), {
-      visibility: visibility === 'public' ? 'public' : 'private',
+      visibility,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -429,13 +508,20 @@ export function subscribeSavedCards(
           aspectRatio: data.aspectRatio as CardAspectRatio,
           showWatermark: true,
           archived: Boolean(data.archived),
-          visibility: data.visibility === 'public' ? 'public' : 'private',
+          visibility:
+            data.visibility === 'public' ||
+            data.visibility === 'close_friends' ||
+            data.visibility === 'early_access'
+              ? data.visibility
+              : 'private',
           imageKey: typeof data.imageKey === 'string' ? data.imageKey : '',
           imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
           layout:
             data.layout && typeof data.layout === 'object'
               ? resolveCardLayout(data.layout as Partial<CardLayoutConfig>)
               : undefined,
+          textLayers: normalizeCardTextLayers(data.textLayers),
+          shapes: normalizeCardShapes(data.shapes),
           exportCount: typeof data.exportCount === 'number' ? data.exportCount : 0,
           viewCount: typeof data.viewCount === 'number' ? data.viewCount : 0,
           lastExportedAtMs:
@@ -586,6 +672,9 @@ export async function apiUpdateAccount(
     username?: string;
     fullName?: string;
     bio?: string;
+    profilePhotoUrl?: string;
+    socialLinks?: CreatorSocialLinks;
+    featuredCardIds?: string[];
     plan?: 'starter' | 'pro';
     customWatermark?: string;
     brandKit?: BrandKitConfig;
@@ -977,10 +1066,149 @@ export async function apiGetCreatorProfile(username: string): Promise<CreatorPro
   return parseApiResponse<CreatorProfileData>(res);
 }
 
+export async function apiGetCloseFriendOverview(
+  token: string
+): Promise<CloseFriendOverview> {
+  const res = await fetch('/api/close-friends', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseApiResponse<CloseFriendOverview>(res);
+}
+
+export async function apiUpdateCloseFriendSettings(
+  token: string,
+  patch: { requestsEnabled?: boolean; remixThreshold?: number }
+): Promise<{ requestsEnabled: boolean; remixThreshold: number }> {
+  const res = await fetch('/api/close-friends/settings', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
+  });
+  const data = await parseApiResponse<{
+    settings: { requestsEnabled: boolean; remixThreshold: number };
+  }>(res);
+  return data.settings;
+}
+
+export async function apiGetCloseFriendStatus(
+  token: string,
+  username: string
+): Promise<CloseFriendStatus> {
+  const res = await fetch(
+    `/api/close-friends/status/${encodeURIComponent(username)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return parseApiResponse<CloseFriendStatus>(res);
+}
+
+export async function apiRecommendCloseFriend(
+  token: string,
+  creatorUsername: string,
+  candidateUsername: string
+): Promise<void> {
+  const res = await fetch(
+    `/api/creators/${encodeURIComponent(creatorUsername)}/close-friend-recommendations`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ candidateUsername }),
+    }
+  );
+  await parseApiResponse<{ recommendation: unknown }>(res);
+}
+
+export async function apiRequestCloseFriend(
+  token: string,
+  creatorUsername: string
+): Promise<void> {
+  const res = await fetch(
+    `/api/creators/${encodeURIComponent(creatorUsername)}/close-friend-requests`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  await parseApiResponse<{ request: CloseFriendRequestRecord }>(res);
+}
+
+export async function apiDecideCloseFriendRequest(
+  token: string,
+  requestId: string,
+  decision: 'accept' | 'decline'
+): Promise<void> {
+  const res = await fetch(
+    `/api/close-friend-requests/${encodeURIComponent(requestId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ decision }),
+    }
+  );
+  await parseApiResponse<{ request: CloseFriendRequestRecord }>(res);
+}
+
+export async function apiRemoveCloseFriend(
+  token: string,
+  username: string
+): Promise<void> {
+  const res = await fetch(`/api/close-friends/${encodeURIComponent(username)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  await parseApiResponse<{ removed: boolean }>(res);
+}
+
+export async function apiGetCloseFriendFeed(token: string): Promise<ServerCard[]> {
+  const res = await fetch('/api/close-friends/feed', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ cards: ServerCard[] }>(res);
+  return data.cards;
+}
+
 export async function apiGetPublicCard(cardId: string): Promise<ServerCard & { hasImageSnapshot: boolean }> {
   const res = await fetch(`/api/public-cards/${encodeURIComponent(cardId)}`);
   const data = await parseApiResponse<{ card: ServerCard & { hasImageSnapshot: boolean } }>(res);
   return data.card;
+}
+
+export interface PublicCardComment {
+  id: string;
+  authorUsername: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export async function apiGetPublicCardComments(cardId: string): Promise<PublicCardComment[]> {
+  const res = await fetch(`/api/public-cards/${encodeURIComponent(cardId)}/comments`);
+  const data = await parseApiResponse<{ comments: PublicCardComment[] }>(res);
+  return data.comments;
+}
+
+export async function apiCreatePublicCardComment(
+  token: string,
+  cardId: string,
+  text: string
+): Promise<PublicCardComment> {
+  const res = await fetch(`/api/public-cards/${encodeURIComponent(cardId)}/comments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ text }),
+  });
+  const data = await parseApiResponse<{ comment: PublicCardComment }>(res);
+  return data.comment;
 }
 
 // --- Template Marketplace ---
@@ -1277,7 +1505,7 @@ export async function apiGetAdminBackgrounds(token: string): Promise<BackgroundL
 
 export async function apiCreateBackground(
   token: string,
-  payload: { title: string; altText: string; imageBase64: string }
+  payload: { title: string; altText: string; category: string; imageBase64: string }
 ): Promise<BackgroundLibraryItem> {
   const res = await fetch('/api/backgrounds/admin', {
     method: 'POST',
@@ -1291,7 +1519,7 @@ export async function apiCreateBackground(
 export async function apiUpdateBackground(
   token: string,
   id: string,
-  patch: { title?: string; altText?: string; published?: boolean }
+  patch: { title?: string; altText?: string; category?: string; published?: boolean }
 ): Promise<BackgroundLibraryItem> {
   const res = await fetch(`/api/backgrounds/admin/${encodeURIComponent(id)}`, {
     method: 'PATCH',

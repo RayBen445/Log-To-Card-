@@ -28,7 +28,6 @@ import {
   X,
 } from 'lucide-react';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
-import { CreditsSection } from '../components/CreditsSection';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
 import {
   BrandKitConfig,
@@ -80,9 +79,6 @@ interface DashboardPageProps {
   onPromptFeedback?: () => void;
   serverToken: string | null;
   creditSummary: CreditSummary | null;
-  loadingCredits?: boolean;
-  onRefreshCredits: () => Promise<void>;
-  onCreditSummaryChange: (summary: CreditSummary) => void;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -166,9 +162,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onPromptFeedback,
   serverToken,
   creditSummary,
-  loadingCredits = false,
-  onRefreshCredits,
-  onCreditSummaryChange,
 }) => {
   const [filterTab, setFilterTab] = useState<'active' | 'archived' | 'all'>('active');
   const [activeFolderId, setActiveFolderId] = useState<'all' | 'unfiled' | string>('all');
@@ -177,6 +170,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [busyCardId, setBusyCardId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
 
   // Folder Creation UI
   const [showNewFolderInput, setShowNewFolderInput] = useState(false);
@@ -186,6 +180,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   // Bulk Export Selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkExporting, setBulkExporting] = useState(false);
+  const [bulkManaging, setBulkManaging] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkFolderId, setBulkFolderId] = useState('__choose__');
 
   // Version History Modal
   const [historyCard, setHistoryCard] = useState<SavedCardRecord | null>(null);
@@ -302,6 +299,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
   }, [cards, filterTab, activeFolderId, themeFilter, searchQuery]);
 
+  const selectedCards = cards.filter((card) => selectedIds.has(card.id));
+  const visibleCardsSelected =
+    filteredCards.length > 0 && filteredCards.every((card) => selectedIds.has(card.id));
+
   if (!isSignedIn) {
     return (
       <section className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
@@ -381,7 +382,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const handleBulkExportZip = async () => {
-    const targets = filteredCards.filter((c) => selectedIds.has(c.id));
+    const targets = selectedCards;
     if (targets.length === 0) return;
 
     setBulkExporting(true);
@@ -432,6 +433,68 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
+  const handleBulkDelete = async () => {
+    const targets = selectedCards;
+    if (targets.length === 0) {
+      setConfirmBulkDelete(false);
+      return;
+    }
+
+    setBulkManaging(true);
+    setConfirmBulkDelete(false);
+    setStatusNote(null);
+    const deletedIds = new Set<string>();
+    const failures: string[] = [];
+    for (let index = 0; index < targets.length; index += 1) {
+      const card = targets[index];
+      setStatusNote(`Deleting cards… ${index + 1} of ${targets.length}`);
+      try {
+        await onDeleteCard(card);
+        deletedIds.add(card.id);
+      } catch (error) {
+        const reason = error instanceof Error ? ` (${error.message})` : '';
+        failures.push(`${card.quote.slice(0, 40) || 'Untitled card'}${reason}`);
+      }
+    }
+    setSelectedIds((previous) => new Set([...previous].filter((id) => !deletedIds.has(id))));
+    setBulkManaging(false);
+    setStatusNote(
+      failures.length
+        ? `Deleted ${deletedIds.size} of ${targets.length} cards. Could not delete: ${failures.join(', ')}.`
+        : `Deleted ${deletedIds.size} ${deletedIds.size === 1 ? 'card' : 'cards'}.`
+    );
+  };
+
+  const handleBulkMove = async () => {
+    if (bulkFolderId === '__choose__' || selectedCards.length === 0) return;
+    const targets = selectedCards;
+    const folderId = bulkFolderId || null;
+    const folderName = folders.find((folder) => folder.id === bulkFolderId)?.name || 'Unfiled';
+    setBulkManaging(true);
+    setStatusNote(null);
+    const movedIds = new Set<string>();
+    const failures: string[] = [];
+    for (let index = 0; index < targets.length; index += 1) {
+      const card = targets[index];
+      setStatusNote(`Moving cards… ${index + 1} of ${targets.length}`);
+      try {
+        await onAssignFolder(card.id, folderId);
+        movedIds.add(card.id);
+      } catch (error) {
+        const reason = error instanceof Error ? ` (${error.message})` : '';
+        failures.push(`${card.quote.slice(0, 40) || 'Untitled card'}${reason}`);
+      }
+    }
+    setSelectedIds((previous) => new Set([...previous].filter((id) => !movedIds.has(id))));
+    setBulkManaging(false);
+    setBulkFolderId('__choose__');
+    setStatusNote(
+      failures.length
+        ? `Moved ${movedIds.size} of ${targets.length} cards to ${folderName}. Could not move: ${failures.join(', ')}.`
+        : `Moved ${movedIds.size} ${movedIds.size === 1 ? 'card' : 'cards'} to ${folderName}.`
+    );
+  };
+
   const storagePercent = Math.min(
     100,
     Math.round((counts.all / Math.max(1, storageLimit)) * 100)
@@ -455,14 +518,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
             <span aria-hidden="true">·</span>
             <span className="font-mono uppercase">{plan}</span>
-            {creditSummary && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
-                  {creditSummary.balance} credits
-                </span>
-              </>
-            )}
             {activeTeam && (
               <>
                 <span aria-hidden="true">·</span>
@@ -740,7 +795,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <strong className="font-semibold tabular-nums">
                 {expiringCards.length} {expiringCards.length === 1 ? 'card expires' : 'cards expire'} within 7 days.
               </strong>{' '}
-              Renew retention (+30 days for {renewCardCost} credits) to prevent automatic removal.
+              Renew retention (+30 days) to prevent automatic removal.
             </span>
           </div>
           {onRenewCard && !isViewer && serverToken && (
@@ -756,23 +811,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               }
               className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-zinc-950 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap self-start sm:self-auto"
             >
-              Renew next (+30d · {renewCardCost} cr)
+              Renew next (+30d)
             </button>
           )}
         </div>
       )}
-
-      {/* Credit Economy Overview, Transfers & Redemption */}
-      <div className="mt-5">
-        <CreditsSection
-          token={serverToken}
-          summary={creditSummary}
-          loading={loadingCredits}
-          variant="dashboard"
-          onRefresh={onRefreshCredits}
-          onSummaryUpdate={onCreditSummaryChange}
-        />
-      </div>
 
       {/* Collections / Folders Strip */}
       <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 dark:border-[#27272A] dark:bg-[#121215]">
@@ -905,39 +948,94 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             ))}
           </div>
 
-          {filteredCards.length > 0 && (
-            <div className="flex items-center gap-1.5">
+          {(filteredCards.length > 0 || selectedIds.size > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
-                  if (selectedIds.size === filteredCards.length) {
-                    setSelectedIds(new Set());
+                  if (visibleCardsSelected) {
+                    setSelectedIds((previous) => {
+                      const next = new Set(previous);
+                      filteredCards.forEach((card) => next.delete(card.id));
+                      return next;
+                    });
                   } else {
-                    setSelectedIds(new Set(filteredCards.map((c) => c.id)));
+                    setSelectedIds((previous) => {
+                      const next = new Set(previous);
+                      filteredCards.forEach((card) => next.add(card.id));
+                      return next;
+                    });
                   }
                 }}
-                className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                disabled={filteredCards.length === 0 || bulkManaging || bulkExporting}
+                className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
-                {selectedIds.size === filteredCards.length && filteredCards.length > 0
-                  ? 'Clear Selection'
-                  : 'Select All'}
+                {visibleCardsSelected ? 'Deselect visible' : 'Select visible'}
               </button>
               {selectedIds.size > 0 && (
                 <button
                   type="button"
-                  disabled={bulkExporting}
-                  onClick={() => void handleBulkExportZip()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  disabled={bulkManaging || bulkExporting}
+                  onClick={() => setSelectedIds(new Set())}
+                  className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
                 >
-                  {bulkExporting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Layers className="h-3.5 w-3.5" />
-                  )}
-                  {bulkExporting
-                    ? 'Packaging ZIP...'
-                    : `Bulk Export ZIP (${selectedIds.size})`}
+                  Clear selection ({selectedIds.size})
                 </button>
+              )}
+              {selectedIds.size > 0 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={bulkExporting || bulkManaging}
+                    onClick={() => void handleBulkExportZip()}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {bulkExporting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Layers className="h-3.5 w-3.5" />
+                    )}
+                    {bulkExporting ? 'Packaging ZIP...' : `Export ZIP (${selectedIds.size})`}
+                  </button>
+                  {!isViewer && (
+                    <>
+                      {folders.length > 0 && (
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <select
+                            aria-label="Move selected cards to folder"
+                            value={bulkFolderId}
+                            disabled={bulkManaging || bulkExporting}
+                            onChange={(event) => setBulkFolderId(event.target.value)}
+                            className="min-h-[36px] min-w-0 max-w-36 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200"
+                          >
+                            <option value="__choose__">Move to…</option>
+                            <option value="">Unfiled</option>
+                            {folders.map((folder) => (
+                              <option key={folder.id} value={folder.id}>{folder.name}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={bulkFolderId === '__choose__' || bulkManaging || bulkExporting}
+                            onClick={() => void handleBulkMove()}
+                            className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          >
+                            Move
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={bulkManaging || bulkExporting}
+                        onClick={() => setConfirmBulkDelete(true)}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-900 dark:bg-[#121215] dark:text-red-300 dark:hover:bg-red-950/30 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete ({selectedIds.size})
+                      </button>
+                    </>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -1028,13 +1126,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="relative">
                     <label
                       className="absolute top-2.5 left-2.5 z-10 inline-flex items-center justify-center rounded-md bg-white/90 p-1 shadow-sm border border-zinc-200 dark:bg-[#09090B]/90 dark:border-[#27272A] cursor-pointer"
-                      title="Select for Bulk ZIP Export"
+                      title="Select card for bulk actions"
                     >
                       <input
                         type="checkbox"
                         checked={isSelected}
+                        disabled={bulkManaging || bulkExporting}
                         onChange={() => toggleSelectCard(item.id)}
-                        aria-label={`Select card "${item.quote.slice(0, 24)}" for bulk export`}
+                        aria-label={`Select card "${item.quote.slice(0, 24)}"`}
                         className="h-3.5 w-3.5 accent-zinc-950 dark:accent-white cursor-pointer"
                       />
                     </label>
@@ -1141,7 +1240,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           item.id,
                           visibility === 'public'
                             ? 'Card is now visible in Explore.'
-                            : 'Card is now private and hidden from Explore.',
+                            : visibility === 'close_friends'
+                              ? 'Card is shared with your Close Friends.'
+                              : visibility === 'early_access'
+                                ? 'Card is shared with your Close Friends as early access.'
+                                : 'Card is now private and hidden from Explore.',
                           () => onSetVisibility(item.id, visibility)
                         );
                       }}
@@ -1149,6 +1252,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     >
                       <option value="private">Private</option>
                       <option value="public">Public</option>
+                      {serverToken && (
+                        <>
+                          <option value="close_friends">Close Friends</option>
+                          <option value="early_access">Early Access</option>
+                        </>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -1174,8 +1283,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         isViewer
                           ? 'Viewer access is read-only'
                           : isRenewCreditBlocked
-                            ? 'Not enough credits to renew retention'
-                          : `Renew card retention for +30 days (${renewCardCost} credits)`
+                            ? 'Insufficient balance to renew retention'
+                            : 'Renew card retention for +30 days'
                       }
                       onClick={() =>
                         void handleAction(
@@ -1187,7 +1296,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px] font-medium tabular-nums text-zinc-800 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                     >
                       <Clock className="h-3 w-3" />
-                      Renew +30d ({renewCardCost} cr)
+                      Renew +30d
                     </button>
                   )}
 
@@ -1198,7 +1307,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       isViewer
                         ? 'Viewer access is read-only'
                         : isCreateCreditBlocked
-                          ? 'Not enough credits to create a duplicate'
+                          ? 'Insufficient balance to create a duplicate'
                           : 'Duplicate card'
                     }
                     aria-label="Duplicate card"
@@ -1294,19 +1403,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                     onClick={async () => {
                       const imageLink = `${window.location.origin}/image/${encodeURIComponent(item.id)}`;
+                      const copiedId = `${item.id}:image`;
                       try {
                         await navigator.clipboard.writeText(imageLink);
+                        setCopiedLink(copiedId);
+                        window.setTimeout(
+                          () =>
+                            setCopiedLink((current) =>
+                              current === copiedId ? null : current
+                            ),
+                          2200
+                        );
                         setStatusNote('Image link copied to clipboard.');
                         onPromptFeedback?.();
                       } catch {
+                        setCopiedLink(null);
                         setStatusNote('Could not copy the image link. Check clipboard permissions.');
                       }
                     }}
                     className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 transition-colors hover:border-zinc-500 hover:bg-zinc-50 hover:text-zinc-950 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-[#27272A] dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     aria-label="Copy image link"
                   >
-                    <Link2 className="h-3.5 w-3.5" />
-                    Copy image link
+                    {copiedLink === `${item.id}:image` ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                    <span aria-live="polite">
+                      {copiedLink === `${item.id}:image` ? 'Image link copied' : 'Copy image link'}
+                    </span>
                   </button>
 
                   <button
@@ -1315,19 +1440,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     title={item.archived ? 'Restore this card before sharing' : item.visibility !== 'public' ? 'Make this card public to share it' : 'Copy card page link'}
                     onClick={async () => {
                       const cardLink = `${window.location.origin}/c/${encodeURIComponent(item.id)}`;
+                      const copiedId = `${item.id}:card`;
                       try {
                         await navigator.clipboard.writeText(cardLink);
+                        setCopiedLink(copiedId);
+                        window.setTimeout(
+                          () =>
+                            setCopiedLink((current) =>
+                              current === copiedId ? null : current
+                            ),
+                          2200
+                        );
                         setStatusNote('Card page link copied to clipboard.');
                         onPromptFeedback?.();
                       } catch {
+                        setCopiedLink(null);
                         setStatusNote('Could not copy the card link. Check clipboard permissions.');
                       }
                     }}
                     className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     aria-label="Copy card page link"
                   >
-                    <Link2 className="h-3.5 w-3.5" />
-                    Copy card link
+                    {copiedLink === `${item.id}:card` ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                    <span aria-live="polite">
+                      {copiedLink === `${item.id}:card` ? 'Card link copied' : 'Copy card link'}
+                    </span>
                   </button>
 
                   <button
@@ -1387,6 +1528,42 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {confirmBulkDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="bulk-delete-title"
+            className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#121215]"
+          >
+            <h2 id="bulk-delete-title" className="text-base font-semibold text-zinc-950 dark:text-white">
+              Delete {selectedCards.length} selected {selectedCards.length === 1 ? 'card' : 'cards'}?
+            </h2>
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+              This permanently deletes the selected saved cards. This action cannot be undone.
+            </p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                className="min-h-[40px] rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkManaging || selectedCards.length === 0}
+                onClick={() => void handleBulkDelete()}
+                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+              >
+                {bulkManaging && <Loader2 className="h-4 w-4 animate-spin" />}
+                Delete {selectedCards.length} {selectedCards.length === 1 ? 'card' : 'cards'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

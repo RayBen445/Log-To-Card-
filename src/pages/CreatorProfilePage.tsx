@@ -1,22 +1,32 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpDown,
+  AtSign,
   Bookmark,
   Calendar,
   Download,
+  Globe2,
   Heart,
+  Linkedin,
   Loader2,
   Repeat2,
+  Send,
+  UserPlus,
 } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
 import {
   apiGetCreatorProfile,
+  apiGetCloseFriendStatus,
+  apiRecommendCloseFriend,
+  apiRequestCloseFriend,
   apiToggleCardBookmark,
   apiToggleCardLike,
   apiTrackCardEvent,
   apiTrackRemix,
   CreatorProfileData,
   ServerCard,
+  CloseFriendStatus,
 } from '../services/cardRepository';
 import { CARD_THEMES } from '../types/card';
 import { exportCardToPng } from '../utils/exportCardPng';
@@ -46,6 +56,11 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'recent' | 'likes' | 'views' | 'remixes'>('recent');
+  const [closeFriendStatus, setCloseFriendStatus] = useState<CloseFriendStatus | null>(null);
+  const [closeFriendBusy, setCloseFriendBusy] = useState(false);
+  const [closeFriendMessage, setCloseFriendMessage] = useState<string | null>(null);
+  const [candidateUsername, setCandidateUsername] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -68,6 +83,58 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
       active = false;
     };
   }, [username]);
+
+  useEffect(() => {
+    let active = true;
+    setCloseFriendStatus(null);
+    if (!isSignedIn || !serverToken) return;
+    void apiGetCloseFriendStatus(serverToken, username)
+      .then((status) => {
+        if (active) setCloseFriendStatus(status);
+      })
+      .catch(() => {
+        if (active) setCloseFriendStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSignedIn, serverToken, username]);
+
+  const handleCloseFriendRequest = async () => {
+    if (!serverToken) {
+      onRequireSignIn();
+      return;
+    }
+    setCloseFriendBusy(true);
+    setCloseFriendMessage(null);
+    try {
+      await apiRequestCloseFriend(serverToken, username);
+      setCloseFriendMessage('Request sent. The creator will decide whether to approve it.');
+      setCloseFriendStatus((current) =>
+        current ? { ...current, requestStatus: 'pending', canRequest: false } : current
+      );
+    } catch (err) {
+      setCloseFriendMessage(err instanceof Error ? err.message : 'Could not send request.');
+    } finally {
+      setCloseFriendBusy(false);
+    }
+  };
+
+  const handleRecommendCandidate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!serverToken) return;
+    setCloseFriendBusy(true);
+    setCloseFriendMessage(null);
+    try {
+      await apiRecommendCloseFriend(serverToken, username, candidateUsername);
+      setCandidateUsername('');
+      setCloseFriendMessage(`Recommended @${candidateUsername.trim().replace(/^@/, '')}.`);
+    } catch (err) {
+      setCloseFriendMessage(err instanceof Error ? err.message : 'Could not send recommendation.');
+    } finally {
+      setCloseFriendBusy(false);
+    }
+  };
 
   const handleToggleLike = async (card: ServerCard) => {
     if (!isSignedIn || !serverToken) {
@@ -164,6 +231,38 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   }
 
   const { creator, cards } = profile;
+  const featuredCardIds = creator.featuredCardIds || [];
+  const totalExports = cards.reduce((total, card) => total + (card.exportCount || 0), 0);
+  const sortedCards = useMemo(
+    () =>
+      [...cards].sort((a, b) => {
+        const aFeaturedIndex = featuredCardIds.indexOf(a.id);
+        const bFeaturedIndex = featuredCardIds.indexOf(b.id);
+        if (aFeaturedIndex >= 0 || bFeaturedIndex >= 0) {
+          if (aFeaturedIndex < 0) return 1;
+          if (bFeaturedIndex < 0) return -1;
+          if (aFeaturedIndex !== bFeaturedIndex) return aFeaturedIndex - bFeaturedIndex;
+        }
+        if (sortBy === 'likes') {
+          return (b.likedBy?.length || 0) - (a.likedBy?.length || 0);
+        }
+        if (sortBy === 'views') return (b.viewCount || 0) - (a.viewCount || 0);
+        if (sortBy === 'remixes') return (b.remixCount || 0) - (a.remixCount || 0);
+        return 0;
+      }),
+    [cards, featuredCardIds, sortBy]
+  );
+  const socialLinks = [
+    creator.socialLinks?.website
+      ? { href: creator.socialLinks.website, label: 'Website', Icon: Globe2 }
+      : null,
+    creator.socialLinks?.x
+      ? { href: creator.socialLinks.x, label: 'X', Icon: AtSign }
+      : null,
+    creator.socialLinks?.linkedin
+      ? { href: creator.socialLinks.linkedin, label: 'LinkedIn', Icon: Linkedin }
+      : null,
+  ].filter((link) => link !== null);
 
   return (
     <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
@@ -176,22 +275,27 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         Back to Explore
       </button>
 
-      {/* Profile Header */}
-      <div className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-8 dark:border-[#27272A] dark:bg-[#121215]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex items-start gap-4 min-w-0">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-zinc-950 text-xl font-bold text-white dark:bg-white dark:text-[#09090B]">
-              {creator.username.charAt(0).toUpperCase()}
+      <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="h-24 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-600 dark:from-[#18181B] dark:via-[#27272A] dark:to-zinc-700" />
+        <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="-mt-12 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-zinc-950 text-2xl font-bold text-white shadow-sm dark:border-[#121215] dark:bg-white dark:text-[#09090B]">
+              {creator.profilePhotoUrl ? (
+                <img
+                  src={creator.profilePhotoUrl}
+                  alt={`${creator.fullName} profile`}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                creator.username.charAt(0).toUpperCase()
+              )}
             </div>
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA] truncate">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
                 {creator.fullName}
               </h1>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">
-                  @{creator.username}
-                </span>
-                <span aria-hidden="true">·</span>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">@{creator.username}</span>
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
                   Joined {new Date(creator.joinedAt).toLocaleDateString()}
@@ -202,10 +306,90 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   {creator.bio}
                 </p>
               )}
+              {socialLinks.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {socialLinks.map(({ href, label, Icon }) => (
+                    <a
+                      key={label}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-[#27272A]"
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {label}
+                    </a>
+                  ))}
+                </div>
+              )}
+              {isSignedIn && serverToken && closeFriendStatus && (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {closeFriendStatus.isCloseFriend ? (
+                    <span className="inline-flex min-h-9 items-center rounded-full bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      Close Friend
+                    </span>
+                  ) : closeFriendStatus.requestStatus === 'pending' ? (
+                    <span className="inline-flex min-h-9 items-center rounded-full border border-zinc-200 px-3 text-xs font-medium text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300">
+                      Request pending
+                    </span>
+                  ) : closeFriendStatus.canRequest ? (
+                    <button
+                      type="button"
+                      disabled={closeFriendBusy}
+                      onClick={() => void handleCloseFriendRequest()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-zinc-950 px-3 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] disabled:opacity-50"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Request Close Friend
+                    </button>
+                  ) : (
+                    <span className="text-xs text-zinc-500">
+                      {!closeFriendStatus.requestsEnabled
+                        ? 'This creator is not accepting Close Friend requests.'
+                        : closeFriendStatus.retryAfterMs > 0
+                          ? `You can request again in ${Math.ceil(
+                              closeFriendStatus.retryAfterMs / (24 * 60 * 60 * 1000)
+                            )} days.`
+                          : closeFriendStatus.requestStatus === 'declined'
+                            ? 'Your previous request was declined.'
+                            : `Close Friend access requires ${closeFriendStatus.remixThreshold} remixes and a recommendation (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold}).`}
+                    </span>
+                  )}
+                  {closeFriendStatus.canRecommend && (
+                    <form
+                      onSubmit={(event) => void handleRecommendCandidate(event)}
+                      className="flex min-w-0 flex-wrap gap-2"
+                    >
+                      <input
+                        type="text"
+                        maxLength={24}
+                        value={candidateUsername}
+                        onChange={(event) => setCandidateUsername(event.target.value)}
+                        placeholder="Username to recommend"
+                        aria-label="Username to recommend"
+                        className="min-h-9 w-44 max-w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={closeFriendBusy || !candidateUsername.trim()}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
+                      >
+                        <Send className="h-3 w-3" />
+                        Recommend
+                      </button>
+                    </form>
+                  )}
+                  {closeFriendMessage && (
+                    <span role="status" className="w-full text-xs text-zinc-500">
+                      {closeFriendMessage}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-t sm:border-t-0 sm:border-l border-zinc-200 pt-4 sm:pt-0 sm:pl-6 dark:border-[#27272A] shrink-0">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2 lg:border-l lg:border-zinc-200 lg:pl-6 dark:lg:border-[#27272A]">
             <div>
               <div className="text-[11px] text-zinc-500">Public Cards</div>
               <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
@@ -230,19 +414,70 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                 {creator.totalRemixes}
               </div>
             </div>
+            <div>
+              <div className="text-[11px] text-zinc-500">Exports</div>
+              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+                {totalExports}
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Public Cards Grid */}
       <div className="mt-6">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-zinc-950 dark:text-white">
+                @{creator.username}&apos;s cards
+              </h2>
+              {featuredCardIds.length > 0 && (
+                <span className="rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-[#27272A] dark:text-zinc-300">
+                  Featured first
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              Browse public work and see what the community is engaging with.
+            </p>
+          </div>
+          {cards.length > 0 && (
+            <label className="flex items-center gap-2 text-xs text-zinc-500">
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              Sort
+              <select
+                aria-label="Sort public cards"
+                value={sortBy}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (
+                    value === 'recent' ||
+                    value === 'likes' ||
+                    value === 'views' ||
+                    value === 'remixes'
+                  ) {
+                    setSortBy(value);
+                  }
+                }}
+                className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200"
+              >
+                <option value="recent">Recent</option>
+                <option value="likes">Most liked</option>
+                <option value="views">Most viewed</option>
+                <option value="remixes">Most remixed</option>
+              </select>
+            </label>
+          )}
+        </div>
         {cards.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-zinc-200 p-10 text-center text-sm text-zinc-500 dark:border-[#27272A]">
             @{creator.username} has not shared any public cards yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {cards.map((card) => {
+            {sortedCards.map((card) => {
+              const isFeatured = featuredCardIds.includes(card.id);
               const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
               const likedBy = card.likedBy || [];
               const bookmarkedBy = card.bookmarkedBy || [];
@@ -275,8 +510,15 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   />
 
                   <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-                    <span className="truncate font-medium">
-                      {theme.shortName} · {card.aspectRatio}
+                    <span className="flex min-w-0 items-center gap-2">
+                      {isFeatured && (
+                        <span className="shrink-0 rounded-full bg-zinc-950 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white dark:bg-white dark:text-[#09090B]">
+                          Featured
+                        </span>
+                      )}
+                      <span className="truncate font-medium">
+                        {theme.shortName} · {card.aspectRatio}
+                      </span>
                     </span>
                     <span className="font-mono tabular-nums">
                       {card.exportCount || 0} exports

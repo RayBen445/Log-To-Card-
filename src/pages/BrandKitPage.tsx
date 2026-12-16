@@ -3,6 +3,7 @@ import { Check, Image as ImageIcon, Loader2, Palette, Trash2 } from 'lucide-reac
 import { CardPreview } from '../components/CardPreview';
 import { PlanTier } from '../components/PricingSection';
 import { apiUploadCardAsset } from '../services/cardRepository';
+import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import {
   BrandKitConfig,
   CARD_FONTS,
@@ -27,44 +28,6 @@ interface BrandKitPageProps {
 }
 
 const ACCENT_SWATCHES = ['#D4AF37', '#FAFAFA', '#6EE7B7', '#FB923C', '#7DD3FC', '#F43F5E'];
-
-async function readLogoDataUrl(file: File): Promise<string> {
-  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-  if (isSvg) {
-    if (file.size > 512 * 1024) {
-      throw new Error('SVG logo file must be 512 KB or smaller.');
-    }
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not read SVG file.'));
-      reader.readAsDataURL(file);
-    });
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const image = new Image();
-      image.onload = () => {
-        const scale = Math.min(1, 512 / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) {
-          reject(new Error('Canvas unavailable.'));
-          return;
-        }
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/png'));
-      };
-      image.onerror = () => reject(new Error('Could not decode logo image.'));
-      image.src = String(reader.result);
-    };
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 export const BrandKitPage: React.FC<BrandKitPageProps> = ({
   isSignedIn,
@@ -96,7 +59,10 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
     setUploadingLogo(true);
     setError(null);
     try {
-      const uploaded = await apiUploadCardAsset(serverToken, await readLogoDataUrl(file));
+      const uploaded = await apiUploadCardAsset(
+        serverToken,
+        await readImageAsResizedDataUrl(file, 512, 'png')
+      );
       setBrandKit((current) => ({ ...current, logoUrl: uploaded.assetUrl }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Logo upload failed.');

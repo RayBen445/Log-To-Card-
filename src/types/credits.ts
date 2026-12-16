@@ -1,3 +1,5 @@
+export const STARTER_SAVED_CARD_LIMIT = 100;
+
 export type CreditTransactionType =
   | 'initial_grant'
   | 'legacy_card_adjustment'
@@ -45,6 +47,7 @@ export type NotificationType =
   | 'credit_redeemed'
   | 'credit_admin_adjustment'
   | 'retention_warning'
+  | 'close_friend'
   | 'system';
 
 export interface UserNotification {

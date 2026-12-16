@@ -1,3 +1,5 @@
+import type { CardImageLayer, CardShapeElement, CardTextLayer } from '../src/types/card.ts';
+
 export type StoredCardTheme =
   | 'midnight-dark'
   | 'warm-paper'
@@ -45,6 +47,15 @@ export interface StoredUser {
   fullName: string;
   email: string;
   bio?: string;
+  profilePhotoUrl?: string;
+  socialLinks?: {
+    website?: string;
+    x?: string;
+    linkedin?: string;
+  };
+  featuredCardIds?: string[];
+  closeFriendRequestsEnabled?: boolean;
+  closeFriendRemixThreshold?: number;
   provider: 'local' | 'kontyra' | 'google';
   kontyraSub?: string;
   plan: 'starter' | 'pro';
@@ -74,6 +85,7 @@ export interface StoredCardMedia {
   backgroundImageUrl?: string;
   logoImageUrl?: string;
   overlayOpacity?: number;
+  imageLayers?: CardImageLayer[];
 }
 
 export interface StoredCardLayout {
@@ -100,6 +112,8 @@ export interface StoredCardVersion {
   modeMeta?: StoredCardModeMeta;
   imageMedia?: StoredCardMedia;
   layout?: StoredCardLayout;
+  textLayers?: CardTextLayer[];
+  shapes?: CardShapeElement[];
 }
 
 export interface StoredCard {
@@ -120,10 +134,12 @@ export interface StoredCard {
   imageMedia?: StoredCardMedia;
   showWatermark: boolean;
   archived: boolean;
-  visibility: 'private' | 'public';
+  visibility: 'private' | 'public' | 'close_friends' | 'early_access';
   imageKey: string;
   imageUrl: string;
   layout?: StoredCardLayout;
+  textLayers?: CardTextLayer[];
+  shapes?: CardShapeElement[];
   versions?: StoredCardVersion[];
   likedBy?: string[];
   bookmarkedBy?: string[];
@@ -183,6 +199,8 @@ export interface StoredMarketplaceTemplate {
     modeMeta?: StoredCardModeMeta;
     imageMedia?: StoredCardMedia;
     layout?: StoredCardLayout;
+    textLayers?: CardTextLayer[];
+    shapes?: CardShapeElement[];
   };
   installCount: number;
   createdAtMs: number;
@@ -194,6 +212,10 @@ export interface StoredFeedbackComment {
   authorUsername: string;
   text: string;
   createdAtMs: number;
+}
+
+export interface StoredCardComment extends StoredFeedbackComment {
+  cardId: string;
 }
 
 export interface StoredFeedback {
@@ -301,6 +323,7 @@ export type NotificationType =
   | 'credit_redeemed'
   | 'credit_admin_adjustment'
   | 'retention_warning'
+  | 'close_friend'
   | 'system';
 
 export interface StoredUserNotification {
@@ -314,10 +337,50 @@ export interface StoredUserNotification {
   createdAtMs: number;
 }
 
+export interface StoredRetentionCleanupJob {
+  id: string;
+  cardId: string;
+  ownerId: string;
+  imageKey: string;
+  createdAtMs: number;
+  attempts: number;
+  nextAttemptAtMs: number;
+  status: 'pending' | 'completed' | 'failed';
+  lastError?: string;
+  completedAtMs?: number;
+}
+
+export interface StoredCloseFriendRecommendation {
+  id: string;
+  creatorId: string;
+  candidateId: string;
+  recommenderId: string;
+  createdAtMs: number;
+}
+
+export interface StoredCloseFriendRequest {
+  id: string;
+  requesterId: string;
+  recipientId: string;
+  status: 'pending' | 'accepted' | 'declined' | 'removed';
+  createdAtMs: number;
+  decidedAtMs?: number;
+}
+
+export interface StoredCloseFriendFeedItem {
+  id: string;
+  userId: string;
+  creatorId: string;
+  cardId: string;
+  visibility: 'close_friends' | 'early_access';
+  createdAtMs: number;
+}
+
 export interface StoredLibraryBackground {
   id: string;
   title: string;
   altText: string;
+  category: string;
   assetUrl: string;
   assetKey: string;
   published: boolean;
@@ -344,6 +407,7 @@ export interface StoredPlatformConfig {
 export interface StoreData {
   users: StoredUser[];
   cards: StoredCard[];
+  cardComments: StoredCardComment[];
   folders: StoredFolder[];
   teams: StoredTeam[];
   templates: StoredMarketplaceTemplate[];
@@ -354,5 +418,9 @@ export interface StoreData {
   redeemCodes: StoredRedeemCode[];
   redemptionAttempts: StoredRedemptionAttempt[];
   notifications: StoredUserNotification[];
+  closeFriendRecommendations: StoredCloseFriendRecommendation[];
+  closeFriendRequests: StoredCloseFriendRequest[];
+  closeFriendFeed: StoredCloseFriendFeedItem[];
+  retentionCleanupJobs: StoredRetentionCleanupJob[];
   platformConfig: StoredPlatformConfig;
 }

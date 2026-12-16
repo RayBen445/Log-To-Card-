@@ -3,14 +3,19 @@ import useSWR from 'swr';
 import { Check, Copy, Download, ExternalLink, Loader2 } from 'lucide-react';
 import { apiGetPublicCard } from '../services/cardRepository';
 import { CardPreview } from '../components/CardPreview';
+import { PublicCardComments } from '../components/PublicCardComments';
 
 interface SharedCardPageProps {
   cardId: string;
+  serverToken?: string | null;
+  onRequireSignIn: () => void;
   onPromptFeedback?: () => void;
 }
 
 export const SharedCardPage: React.FC<SharedCardPageProps> = ({
   cardId,
+  serverToken,
+  onRequireSignIn,
   onPromptFeedback,
 }) => {
   const { data: card, error, isLoading } = useSWR(
@@ -54,6 +59,11 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
             {card.hasImageSnapshot && <a href={`/image/${encodeURIComponent(card.id)}`} download className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950"><Download className="size-3.5" /> PNG</a>}
           </div>
         </div>
+        <PublicCardComments
+          cardId={card.id}
+          serverToken={serverToken}
+          onRequireSignIn={onRequireSignIn}
+        />
         <p className="mt-4 text-center text-xs text-zinc-500">Made with LogToCard</p>
       </div>
     </section>
