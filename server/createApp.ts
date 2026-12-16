@@ -1952,11 +1952,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Account not found.' } as const;
         }
         const currentUser = store.users[idx];
-        const nextPlan =
-          currentUser.plan === 'starter' &&
-          (currentUser.proTrialExpiresAtMs ?? 0) > Date.now()
-            ? currentUser.plan
-            : plan;
+        const nextPlan = isOwnerUser(currentUser) ? plan : currentUser.plan;
         store.users[idx] = {
           ...currentUser,
           plan: nextPlan,
@@ -2018,7 +2014,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const nextPlan =
-          body['plan'] === 'pro' || body['plan'] === 'starter'
+          isOwnerUser(current) &&
+          (body['plan'] === 'pro' || body['plan'] === 'starter')
             ? body['plan']
             : current.plan;
         const nextBio =

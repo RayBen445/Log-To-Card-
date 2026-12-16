@@ -13,6 +13,7 @@ import { LayoutTemplate } from 'lucide-react';
 import { CookieBanner } from './components/CookieBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedbackNudge } from './components/FeedbackNudge';
+import { ProAccessNotice } from './components/ProAccessNotice';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import { HeroPlayground } from './components/HeroPlayground';
@@ -173,8 +174,10 @@ function MainApp() {
   const [creditSummary, setCreditSummary] = useState<CreditSummary | null>(null);
   const [loadingCredits, setLoadingCredits] = useState(false);
   const [showFeedbackNudge, setShowFeedbackNudge] = useState(false);
+  const [showProAccessNotice, setShowProAccessNotice] = useState(false);
 
   const promptForFeedback = useCallback(() => {
+    setShowProAccessNotice(false);
     const now = Date.now();
     try {
       const lastPromptAt = Number(
@@ -192,9 +195,14 @@ function MainApp() {
     }
     setShowFeedbackNudge(true);
   }, []);
+  const handleRequestProAccess = useCallback(() => {
+    setShowFeedbackNudge(false);
+    setShowProAccessNotice(true);
+  }, []);
 
   useEffect(() => {
     setShowFeedbackNudge(false);
+    setShowProAccessNotice(false);
   }, [route.page, route.docSection]);
 
   useEffect(() => {
@@ -1149,6 +1157,10 @@ function MainApp() {
   };
 
   const handleSelectPlanFromPricing = async (plan: PlanTier) => {
+    if (plan === 'pro') {
+      handleRequestProAccess();
+      return;
+    }
     if (!isSignedIn) {
       navigate('signup');
       return;
@@ -1286,6 +1298,7 @@ function MainApp() {
                 onNavigateAccount={() => navigate('account')}
                 onNavigateCredits={() => navigate('credits')}
                 onPromptFeedback={promptForFeedback}
+                onRequestPro={handleRequestProAccess}
                 onNavigateMarketplace={() => navigate('marketplace')}
                 onSaveCard={handleSaveCardAndPng}
                 creditBalance={
@@ -1484,6 +1497,7 @@ function MainApp() {
               onNavigateDashboard={() => navigate('dashboard')}
               onNavigateBrandKit={() => navigate('brand-kit')}
               onNavigateSignIn={() => navigate('signin')}
+              onRequestPro={handleRequestProAccess}
               onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
               onChangePassword={handleChangePassword}
               onSignOut={handleSignOut}
@@ -1532,6 +1546,9 @@ function MainApp() {
               navigate('docs', { docSection: 'support' });
             }}
           />
+        )}
+        {showProAccessNotice && (
+          <ProAccessNotice onDismiss={() => setShowProAccessNotice(false)} />
         )}
       </div>
 

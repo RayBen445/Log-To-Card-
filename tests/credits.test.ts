@@ -93,6 +93,37 @@ async function signupUser(
   return res.data;
 }
 
+test('regular users cannot activate Pro through account or workspace updates', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const user = await signupUser(client, {
+      username: 'starter_creator',
+      fullName: 'Starter Creator',
+      email: 'starter@example.com',
+    });
+
+    const accountUpdate = await client.request<{
+      user: { plan: string };
+    }>('PATCH', '/api/account', {
+      token: user.token,
+      body: { plan: 'pro' },
+    });
+    assert.equal(accountUpdate.status, 200);
+    assert.equal(accountUpdate.data.user.plan, 'starter');
+
+    const workspaceUpdate = await client.request<{
+      user: { plan: string };
+    }>('POST', '/api/workspace', {
+      token: user.token,
+      body: { plan: 'pro' },
+    });
+    assert.equal(workspaceUpdate.status, 200);
+    assert.equal(workspaceUpdate.data.user.plan, 'starter');
+  } finally {
+    await cleanup();
+  }
+});
+
 test('Initial 30 credits granted once, never auto-restored, and card lifecycle billing works', async () => {
   const { client, cleanup } = await createTestServer();
   try {

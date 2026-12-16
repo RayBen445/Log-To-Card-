@@ -596,7 +596,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <span className="text-xs text-zinc-500 dark:text-zinc-400">
             {plan === 'pro'
               ? 'Full per-card export, likes, and remix rankings active'
-              : 'Summary metrics active · Upgrade to Pro for full card rankings'}
+              : 'Summary metrics active · Full card rankings are planned for Pro'}
           </span>
         </div>
 

@@ -62,6 +62,7 @@ interface AccountPageProps {
   onNavigateDashboard: () => void;
   onNavigateBrandKit: () => void;
   onNavigateSignIn: () => void;
+  onRequestPro: () => void;
   onSaveProfileAndWorkspace: (patch: {
     fullName: string;
     username?: string;
@@ -105,6 +106,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onNavigateDashboard,
   onNavigateBrandKit,
   onNavigateSignIn,
+  onRequestPro,
   onSaveProfileAndWorkspace,
   onChangePassword,
   onSignOut,
@@ -572,7 +574,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 Workspace Plan &amp; Storage
               </h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Free Starter stays genuinely capable; upgrade to Pro for expanded storage, custom fonts, up to 4× PNG exports, and brand kits.
+                Free Starter stays available while Pro access is in development. Expanded storage, custom fonts, high-resolution exports, and Brand Kits are planned for Pro.
               </p>
             </div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300 shrink-0">
@@ -605,7 +607,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   id: 'pro' as PlanTier,
                   title: 'Pro',
                   price: '$8 / mo',
-                  desc: '16 themes + 9 fonts + custom uploads, Brand Kits + SVG logo badge, extended Pro retention, up to 4× PNGs, 500 saved cards.',
+                  desc: 'In development: 16 themes + 9 fonts + custom uploads, Brand Kits + SVG logo badge, extended Pro retention, up to 4× PNGs, 500 saved cards.',
                 },
               ]
             ).map((tier) => {
@@ -614,7 +616,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <button
                   key={tier.id}
                   type="button"
-                  onClick={() => setPlan(tier.id)}
+                  onClick={() => {
+                    if (tier.id === 'pro' && plan !== 'pro') {
+                      onRequestPro();
+                    } else if (tier.id === 'starter') {
+                      setPlan('starter');
+                    }
+                  }}
                   className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
                     active
                       ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'

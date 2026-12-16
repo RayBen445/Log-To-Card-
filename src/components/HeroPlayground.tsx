@@ -86,6 +86,7 @@ interface HeroPlaygroundProps {
   onNavigateAccount: () => void;
   onNavigateCredits: () => void;
   onPromptFeedback: () => void;
+  onRequestPro: () => void;
   onNavigateMarketplace?: () => void;
   onSaveCard: (options?: { saveAsNew?: boolean; idempotencyKey?: string }) => Promise<void>;
   creditBalance?: number | null;
@@ -159,6 +160,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   onNavigateAccount,
   onNavigateCredits,
   onPromptFeedback,
+  onRequestPro,
   onNavigateMarketplace,
   onSaveCard,
   creditBalance = null,
@@ -810,7 +812,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             </span>
             <button
               type="button"
-              onClick={onNavigateAccount}
+              onClick={onRequestPro}
               className="inline-flex min-h-[32px] items-center justify-center rounded-lg bg-zinc-950 px-3 py-1 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
               Upgrade to Pro
