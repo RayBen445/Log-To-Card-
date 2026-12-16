@@ -324,6 +324,8 @@ export type NotificationType =
   | 'credit_admin_adjustment'
   | 'retention_warning'
   | 'close_friend'
+  | 'team_membership'
+  | 'team_updated'
   | 'system';
 
 export interface StoredUserNotification {

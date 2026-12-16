@@ -4859,6 +4859,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           fullName: invited.fullName,
           role,
         });
+        createNotification(store, {
+          userId: invited.id,
+          type: 'team_membership',
+          title: `Added to ${team.name}`,
+          message: `${req.authUser?.fullName || req.authUser?.username} added you to ${team.name} as a ${role}.`,
+          referenceId: team.id,
+        });
         return { team } as const;
       });
       if ('error' in result) {
@@ -4895,7 +4902,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             error: 'The workspace owner cannot be removed.',
           } as const;
         }
+        const removedMember = team.members.find((member) => member.userId === memberId);
+        if (!removedMember) {
+          return { errorStatus: 404, error: 'Team member not found.' } as const;
+        }
         team.members = team.members.filter((m) => m.userId !== memberId);
+        const actorName = req.authUser?.fullName || req.authUser?.username || 'A team owner';
+        createNotification(store, {
+          userId: removedMember.userId,
+          type: 'team_membership',
+          title: `Removed from ${team.name}`,
+          message:
+            removedMember.userId === userId
+              ? `You left ${team.name}.`
+              : `${actorName} removed you from ${team.name}.`,
+          referenceId: team.id,
+        });
         return { team } as const;
       });
       if ('error' in result) {
@@ -4928,6 +4950,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 403, error: 'Forbidden' } as const;
         }
         team.brandKit = normalizeBrandKit(body['brandKit'] || body, '');
+        for (const member of team.members) {
+          if (member.userId === userId) continue;
+          createNotification(store, {
+            userId: member.userId,
+            type: 'team_updated',
+            title: `${team.name} Brand Kit updated`,
+            message: `${req.authUser?.fullName || req.authUser?.username} updated the shared Brand Kit.`,
+            referenceId: team.id,
+          });
+        }
         return { team } as const;
       });
       if ('error' in result) {
