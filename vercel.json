@@ -5,7 +5,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 30,
-      "includeFiles": "{firebase-applet-config.json,server/**/*.ts,src/data/changelogs.ts}"
+      "includeFiles": "{firebase-applet-config.json,server/**/*.ts,src/data/changelogs.ts,src/types/card.ts,src/types/credits.ts}"
     }
   },
   "rewrites": [
