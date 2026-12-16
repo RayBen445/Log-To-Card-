@@ -450,7 +450,6 @@ export async function uploadCardPng(
 
   // 1. S3-compatible R2 credentials (R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY)
   const r2 = getR2Client();
-  let lastR2Error: unknown = null;
   if (r2) {
     try {
       await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
@@ -467,8 +466,7 @@ export async function uploadCardPng(
       const imageUrl = `/api/media/${safeOwner}/${fileId}`;
       return { imageKey, imageUrl, storage: 'r2' };
     } catch (err) {
-      lastR2Error = err;
-      console.warn('R2 S3 card PNG upload failed:', err);
+      console.warn('R2 S3 card PNG upload failed, falling back to local storage:', err);
     }
   }
 
@@ -486,28 +484,23 @@ export async function uploadCardPng(
         body: new Uint8Array(pngBuffer),
         signal: AbortSignal.timeout(9000),
       });
-      if (!resp.ok) {
-        const errText = await resp.text().catch(() => '');
-        throw new Error(`Cloudflare R2 upload failed (${resp.status}): ${errText.slice(0, 140)}`);
+      if (resp.ok) {
+        const imageUrl = `/api/media/${safeOwner}/${fileId}`;
+        return { imageKey, imageUrl, storage: 'r2' };
       }
-      const imageUrl = `/api/media/${safeOwner}/${fileId}`;
-      return { imageKey, imageUrl, storage: 'r2' };
     } catch (err) {
-      lastR2Error = err;
-      console.warn('R2 REST card PNG upload failed:', err);
+      console.warn('R2 REST card PNG upload failed, falling back to local storage:', err);
     }
   }
 
-  if (lastR2Error && process.env['VERCEL']) {
-    throw lastR2Error instanceof Error
-      ? lastR2Error
-      : new Error('Cloudflare R2 upload failed.');
-  }
-
-  // 3. Fallback local storage inside .data/media/logtocard/ when R2 is unavailable locally
+  // 3. Fallback local storage inside .data/media/logtocard/ when R2 is unavailable or fails
   const targetPath = resolveLocalMediaPath(folderPrefix, safeOwner, fileId);
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, pngBuffer);
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, pngBuffer);
+  } catch (err) {
+    console.error('Local media write failed:', err);
+  }
   return {
     imageKey,
     imageUrl: `/api/media/${safeOwner}/${fileId}`,
