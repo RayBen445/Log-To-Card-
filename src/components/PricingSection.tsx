@@ -43,7 +43,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
             Simple pricing that scales with your publishing habit.
           </h2>
           <p className="mt-2.5 text-sm sm:text-base text-zinc-600 dark:text-zinc-400">
-            Start carding thoughts right away for free. Upgrade when you want your own branding and unlimited styles.
+            Start carding thoughts right away for free. Pro access is in development, and we’ll share an update when upgrades are ready.
           </p>
         </div>
 

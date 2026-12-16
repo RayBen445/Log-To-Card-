@@ -1,6 +1,7 @@
 import {
   chargeUserCredits,
   createNotification,
+  getEffectiveUserPlan,
   getUserCreditSummary,
   normalizePlatformConfig,
   OFFICIAL_SYSTEM_USER_ID,
@@ -23,7 +24,7 @@ export function computeInitialCardRetention(
     return { expiresAtMs: null, retentionDays: null };
   }
   const cfg = normalizePlatformConfig(store.platformConfig);
-  if (ownerUser?.plan === 'pro') {
+  if (getEffectiveUserPlan(ownerUser, now) === 'pro') {
     if (cfg.proRetentionDays && cfg.proRetentionDays > 0) {
       return {
         expiresAtMs: now + cfg.proRetentionDays * DAY_MS,
@@ -51,10 +52,23 @@ export function syncUserCardsRetentionOnPlanChange(
 
   for (const card of store.cards) {
     if (card.ownerId !== user.id || card.teamId) continue;
-    if (user.plan === 'pro') {
+    const activeTrial = user.plan === 'starter' && (user.proTrialExpiresAtMs ?? 0) > now;
+    if (activeTrial) {
+      if (card.proTrialExpiresAtMs !== user.proTrialExpiresAtMs) {
+        card.proTrialExpiresAtMs = user.proTrialExpiresAtMs;
+        changed = true;
+      }
+      if (card.expiresAtMs !== null || card.retentionDays !== null) {
+        card.expiresAtMs = null;
+        card.retentionDays = null;
+        card.expirationWarningsSent = [];
+        changed = true;
+      }
+    } else if (getEffectiveUserPlan(user, now) === 'pro') {
       if (!cfg.proRetentionDays && card.expiresAtMs !== null) {
         card.expiresAtMs = null;
         card.retentionDays = null;
+        card.proTrialExpiresAtMs = undefined;
         card.expirationWarningsSent = [];
         changed = true;
       } else if (
@@ -63,9 +77,17 @@ export function syncUserCardsRetentionOnPlanChange(
       ) {
         card.expiresAtMs = now + cfg.proRetentionDays * DAY_MS;
         card.retentionDays = cfg.proRetentionDays;
+        card.proTrialExpiresAtMs = undefined;
         card.expirationWarningsSent = [];
         changed = true;
       }
+    } else if (card.proTrialExpiresAtMs && card.proTrialExpiresAtMs <= now) {
+      const days = cfg.freeRetentionDays || 30;
+      card.expiresAtMs = now + days * DAY_MS;
+      card.retentionDays = days;
+      card.proTrialExpiresAtMs = undefined;
+      card.expirationWarningsSent = [];
+      changed = true;
     } else if (card.expiresAtMs === null || card.expiresAtMs === undefined) {
       const days = cfg.freeRetentionDays || 30;
       card.expiresAtMs = now + days * DAY_MS;
@@ -238,6 +260,32 @@ export function processCardRetention(
     }
 
     const owner = usersById.get(card.ownerId);
+
+    const activeTrial =
+      owner?.plan === 'starter' && (owner.proTrialExpiresAtMs ?? 0) > now;
+    if (activeTrial) {
+      if (card.proTrialExpiresAtMs !== owner.proTrialExpiresAtMs) {
+        card.proTrialExpiresAtMs = owner.proTrialExpiresAtMs;
+        mutated = true;
+      }
+      if (card.expiresAtMs !== null || card.retentionDays !== null) {
+        card.expiresAtMs = null;
+        card.retentionDays = null;
+        card.expirationWarningsSent = [];
+        mutated = true;
+      }
+      keptCards.push(card);
+      continue;
+    }
+
+    if (card.proTrialExpiresAtMs && card.proTrialExpiresAtMs <= now) {
+      const days = cfg.freeRetentionDays || 30;
+      card.expiresAtMs = now + days * DAY_MS;
+      card.retentionDays = days;
+      card.proTrialExpiresAtMs = undefined;
+      card.expirationWarningsSent = [];
+      mutated = true;
+    }
 
     if (card.expiresAtMs === undefined && backfillLegacy) {
       const initial = computeInitialCardRetention(store, owner, now);

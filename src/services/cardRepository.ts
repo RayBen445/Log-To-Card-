@@ -114,6 +114,8 @@ export interface ServerUser {
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   plan: 'starter' | 'pro';
+  basePlan?: 'starter' | 'pro';
+  proTrialExpiresAtMs?: number;
   customWatermark: string;
   brandKit?: BrandKitConfig;
   storageLimit?: number;

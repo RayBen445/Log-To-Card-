@@ -26,6 +26,10 @@
       "destination": "/api/index?__vpath=/auth/callback"
     },
     {
+      "source": "/image/(.*)",
+      "destination": "/api/index?__vpath=/image/$1"
+    },
+    {
       "source": "/((?!api/|auth/callback|.*\\..*).*)",
       "destination": "/index.html"
     }

@@ -6,9 +6,13 @@ import { CardPreview } from '../components/CardPreview';
 
 interface SharedCardPageProps {
   cardId: string;
+  onPromptFeedback?: () => void;
 }
 
-export const SharedCardPage: React.FC<SharedCardPageProps> = ({ cardId }) => {
+export const SharedCardPage: React.FC<SharedCardPageProps> = ({
+  cardId,
+  onPromptFeedback,
+}) => {
   const { data: card, error, isLoading } = useSWR(
     cardId ? `/api/public-cards/${cardId}` : null,
     () => apiGetPublicCard(cardId)
@@ -25,6 +29,7 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({ cardId }) => {
       await navigator.clipboard.writeText(`${window.location.origin}${path}`);
       setCopied(kind);
       window.setTimeout(() => setCopied(null), 1800);
+      onPromptFeedback?.();
     } catch {
       setCopied(null);
     }

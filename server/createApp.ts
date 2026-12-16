@@ -41,7 +41,9 @@ import {
   ensureAllUsersCreditsInitialized,
   ensureUserCreditsInitialized,
   getDefaultPlatformConfig,
+  getEffectiveUserPlan,
   getUserCreditSummary,
+  isOwnerUser,
   normalizePlatformConfig,
   OFFICIAL_SYSTEM_USER_ID,
 } from './creditsService.ts';
@@ -879,13 +881,11 @@ function hydrateUserFromToken(payload: TokenPayload): StoredUser {
 }
 
 function isOwnerAccount(user?: StoredUser | null): boolean {
-  return Boolean(
-    user?.email && user.email.trim().toLowerCase() === OWNER_FEEDBACK_EMAIL
-  );
+  return isOwnerUser(user);
 }
 
 function toPublicUser(user: StoredUser, proStorageLimit = 500) {
-  const plan = user.plan === 'pro' ? 'pro' : 'starter';
+  const plan = getEffectiveUserPlan(user);
   return {
     id: user.id,
     username: user.username,
@@ -895,9 +895,11 @@ function toPublicUser(user: StoredUser, proStorageLimit = 500) {
     provider: user.provider,
     hasPassword: Boolean(user.passwordHash),
     plan,
+    basePlan: user.plan,
     customWatermark: user.customWatermark,
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
     storageLimit: plan === 'pro' ? proStorageLimit : 25,
+    proTrialExpiresAtMs: user.proTrialExpiresAtMs,
     creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
     totalCreditsReceived:
       typeof user.totalCreditsReceived === 'number' ? user.totalCreditsReceived : 30,
@@ -992,7 +994,8 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
           store.users.find((u) => u.id === serverPayload.uid) ||
           (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
         if (user) {
-          req.authUser = user;
+          ensureUserCreditsInitialized(store, user);
+          req.authUser = { ...user, plan: getEffectiveUserPlan(user) };
           req.authIdentity = { uid: user.id, kind: 'server' };
           next();
           return;
@@ -1948,9 +1951,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (idx === -1) {
           return { errorStatus: 404, error: 'Account not found.' } as const;
         }
+        const currentUser = store.users[idx];
+        const nextPlan = isOwnerUser(currentUser) ? plan : currentUser.plan;
         store.users[idx] = {
-          ...store.users[idx],
-          plan,
+          ...currentUser,
+          plan: nextPlan,
           customWatermark: brandKit.watermarkText || customWatermark,
           brandKit,
         };
@@ -2009,7 +2014,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const nextPlan =
-          body['plan'] === 'pro' || body['plan'] === 'starter'
+          isOwnerUser(current) &&
+          (body['plan'] === 'pro' || body['plan'] === 'starter')
             ? body['plan']
             : current.plan;
         const nextBio =
@@ -2871,6 +2877,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           updatedAtMs: now,
           expiresAtMs: retention.expiresAtMs,
           retentionDays: retention.retentionDays,
+          proTrialExpiresAtMs:
+            ownerUser?.plan === 'starter' &&
+            (ownerUser.proTrialExpiresAtMs ?? 0) > now
+              ? ownerUser.proTrialExpiresAtMs
+              : undefined,
           expirationWarningsSent: [],
         };
 
@@ -3195,6 +3206,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           updatedAtMs: now,
           expiresAtMs: retention.expiresAtMs,
           retentionDays: retention.retentionDays,
+          proTrialExpiresAtMs:
+            ownerUser?.plan === 'starter' &&
+            (ownerUser.proTrialExpiresAtMs ?? 0) > now
+              ? ownerUser.proTrialExpiresAtMs
+              : undefined,
           lastRenewedAtMs: undefined,
           expirationWarningsSent: [],
         };

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -15,13 +15,18 @@ import {
 } from 'lucide-react';
 import {
   apiLookupCreditRecipient,
+  apiGetAvailableRedeemCodes,
   apiMarkNotificationsRead,
   apiRedeemCode,
   apiRemoveCredits,
   apiTransferCredits,
   createIdempotencyKey,
 } from '../services/creditsApi';
-import { CreditSummary, CreditTransactionType } from '../types/credits';
+import {
+  AvailableRedeemCode,
+  CreditSummary,
+  CreditTransactionType,
+} from '../types/credits';
 
 interface CreditsSectionProps {
   token: string | null;
@@ -32,10 +37,11 @@ interface CreditsSectionProps {
   onSummaryUpdate: (summary: CreditSummary) => void;
 }
 
-type ActiveCreditPanel = 'ledger' | 'redeem' | 'transfer' | 'remove';
+type ActiveCreditPanel = 'ledger' | 'redeem' | 'offers' | 'transfer' | 'remove';
 
 const TYPE_LABELS: Record<CreditTransactionType, string> = {
   initial_grant: 'Initial Grant',
+  legacy_card_adjustment: 'Existing Card Adjustment',
   card_create: 'New Card',
   card_renew: 'Retention Renewal',
   transfer_out: 'Transfer Sent',
@@ -56,6 +62,9 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   const [panel, setPanel] = useState<ActiveCreditPanel>('ledger');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'credit' | 'debit'>('all');
   const [refreshing, setRefreshing] = useState(false);
+  const [availableCodes, setAvailableCodes] = useState<AvailableRedeemCode[]>([]);
+  const [loadingCodes, setLoadingCodes] = useState(false);
+  const [codesError, setCodesError] = useState<string | null>(null);
 
   // Notifications
   const [markingNotif, setMarkingNotif] = useState(false);
@@ -105,6 +114,30 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
       return true;
     });
   }, [summary, ledgerFilter]);
+
+  useEffect(() => {
+    if (panel !== 'offers' || !token) return;
+    let active = true;
+    setLoadingCodes(true);
+    setCodesError(null);
+    void apiGetAvailableRedeemCodes(token)
+      .then((codes) => {
+        if (active) setAvailableCodes(codes);
+      })
+      .catch((err) => {
+        if (active) {
+          setCodesError(
+            err instanceof Error ? err.message : 'Could not load creator redeem codes.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingCodes(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [panel, token]);
 
   if (!token) {
     return (
@@ -344,7 +377,9 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
             </span>
           </div>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            New card: {summary?.costs.createCard ?? 2} credits · Renew 30d: {summary?.costs.renewRetention ?? 2} credits · Edit card: Free · Download PNG: Free
+            {summary?.unlimitedCreditsEnabled
+              ? 'Owner unlimited mode: creation and retention costs are waived · Transfers use your actual balance'
+              : `New card: ${summary?.costs.createCard ?? 2} credits · Renew 30d: ${summary?.costs.renewRetention ?? 2} credits · Edit card: Free · Download PNG: Free`}
           </p>
         </div>
 
@@ -364,7 +399,11 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
           <div className="text-[11px] font-medium text-zinc-500">Available Credits</div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-zinc-950 dark:text-white">
-            {summary ? summary.balance : '—'}
+            {summary
+              ? summary.unlimitedCreditsEnabled
+                ? '∞'
+                : summary.balance
+              : '—'}
           </div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
@@ -382,7 +421,7 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
           <div className="text-[11px] font-medium text-zinc-500">Initial Free Allocation</div>
           <div className="mt-1 text-xs font-medium text-zinc-800 dark:text-zinc-200 leading-snug">
-            30 credits granted once (15 new cards). Does not auto-restore after depletion.
+            30 credits granted once. Existing uncharged cards count toward the allowance; credits do not restore after depletion.
           </div>
         </div>
       </div>
@@ -447,6 +486,7 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
           [
             { id: 'ledger', label: 'Ledger & Redemptions', Icon: History },
             { id: 'redeem', label: 'Redeem Code', Icon: Gift },
+            { id: 'offers', label: 'Creator Codes', Icon: Bell },
             { id: 'transfer', label: 'Share Credits', Icon: Send },
             { id: 'remove', label: 'Remove Credits', Icon: Trash2 },
           ] as const
@@ -663,6 +703,76 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
             )}
           </div>
         </form>
+      )}
+
+      {panel === 'offers' && (
+        <section className="space-y-3">
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-950 dark:text-white">
+              Creator-published redeem codes
+            </h3>
+            <p className="mt-1 text-xs text-zinc-500">
+              Only codes explicitly published by the creator appear here.
+            </p>
+          </div>
+          {codesError && (
+            <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-200">
+              {codesError}
+            </p>
+          )}
+          {loadingCodes ? (
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200 p-8 text-xs text-zinc-500 dark:border-[#27272A]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading creator codes...
+            </div>
+          ) : availableCodes.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-zinc-200 p-8 text-center text-xs text-zinc-500 dark:border-[#27272A]">
+              {codesError ? 'Creator codes could not be loaded.' : 'No public creator codes are available right now.'}
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {availableCodes.map((code) => (
+                <article
+                  key={code.id}
+                  className="flex flex-col justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-[#27272A] dark:bg-[#09090B]"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="font-mono text-sm font-bold tracking-wide text-zinc-950 dark:text-white">
+                        {code.code}
+                      </div>
+                      <div className="shrink-0 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                        +{code.creditReward} credits
+                      </div>
+                    </div>
+                    {code.note && (
+                      <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
+                        {code.note}
+                      </p>
+                    )}
+                    <p className="mt-2 text-[11px] text-zinc-500">
+                      {code.expiresAtMs
+                        ? `Expires ${new Date(code.expiresAtMs).toLocaleDateString()}`
+                        : 'No expiration date'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRedeemInput(code.code);
+                      setRedeemFeedback(null);
+                      setPanel('redeem');
+                    }}
+                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <Gift className="h-3.5 w-3.5" />
+                    Redeem this code
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* PANEL 3: Share Credits (Transfer with Recipient Verification + Confirmation) */}

@@ -14,8 +14,17 @@ export const INITIAL_FREE_CREDITS = 30;
 export const CARD_CREATE_COST = 2;
 export const CARD_RENEW_COST = 2;
 export const OFFICIAL_SYSTEM_USER_ID = 'usr_logtocard_official';
+const OWNER_EMAIL = (
+  process.env['FEEDBACK_RECIPIENT_EMAIL'] || 'oladoyeheritage445@gmail.com'
+)
+  .trim()
+  .toLowerCase();
 
 export const DEFAULT_RETENTION_WARNING_DAYS = [7, 3, 1];
+
+export function isOwnerUser(user?: Pick<StoredUser, 'email'> | null): boolean {
+  return Boolean(user?.email && user.email.trim().toLowerCase() === OWNER_EMAIL);
+}
 
 export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig {
   return {
@@ -28,6 +37,7 @@ export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig
     autoDeleteExpiredCards: true,
     proStorageLimit: 500,
     proCreditAllocation: null,
+    globalProTrialExpiresAtMs: null,
     creditPurchasesEnabled: false,
     creditPurchaseProvider: 'unconfigured',
     updatedAtMs: now,
@@ -70,6 +80,12 @@ export function normalizePlatformConfig(
     raw.proStorageLimit >= 25
       ? Math.min(10000, Math.round(raw.proStorageLimit))
       : defaults.proStorageLimit;
+  const globalProTrialExpiresAtMs =
+    typeof raw.globalProTrialExpiresAtMs === 'number' &&
+    Number.isFinite(raw.globalProTrialExpiresAtMs) &&
+    raw.globalProTrialExpiresAtMs > 0
+      ? raw.globalProTrialExpiresAtMs
+      : null;
 
   return {
     freeInitialCredits: INITIAL_FREE_CREDITS,
@@ -85,6 +101,7 @@ export function normalizePlatformConfig(
       typeof raw.autoDeleteExpiredCards === 'boolean' ? raw.autoDeleteExpiredCards : true,
     proStorageLimit,
     proCreditAllocation,
+    globalProTrialExpiresAtMs,
     creditPurchasesEnabled: Boolean(raw.creditPurchasesEnabled),
     creditPurchaseProvider: 'unconfigured',
     updatedAtMs:
@@ -92,6 +109,14 @@ export function normalizePlatformConfig(
         ? raw.updatedAtMs
         : defaults.updatedAtMs,
   };
+}
+
+export function getEffectiveUserPlan(
+  user: Pick<StoredUser, 'plan' | 'proTrialExpiresAtMs'> | undefined,
+  now = Date.now()
+): 'starter' | 'pro' {
+  if (user?.plan === 'pro' || (user?.proTrialExpiresAtMs ?? 0) > now) return 'pro';
+  return 'starter';
 }
 
 function makeLedgerId(): string {
@@ -138,8 +163,64 @@ export function createNotification(
   return item;
 }
 
+function adjustLegacyCardCredits(store: StoreData, user: StoredUser, now: number): boolean {
+  if (user.legacyCardCreditsAdjusted) return false;
+
+  user.legacyCardCreditsAdjusted = true;
+  if (user.plan !== 'starter') return true;
+
+  const initializedAt = user.creditsInitializedAt;
+  if (typeof initializedAt !== 'number' || initializedAt <= 0) return true;
+
+  const cardCost = normalizePlatformConfig(store.platformConfig).cardCreateCost;
+  const availableBalance = Math.max(0, user.creditsBalance ?? 0);
+  const chargeableCards = store.cards
+    .filter(
+      (card) =>
+        card.ownerId === user.id &&
+        card.createdAtMs <= initializedAt &&
+        !store.creditLedger.some(
+          (transaction) =>
+            transaction.userId === user.id &&
+            transaction.referenceId === card.id &&
+            (transaction.type === 'card_create' ||
+              transaction.type === 'legacy_card_adjustment') &&
+            transaction.status === 'completed'
+        )
+    )
+    .sort((a, b) => a.createdAtMs - b.createdAtMs)
+    .slice(0, Math.floor(availableBalance / cardCost));
+
+  let balance = availableBalance;
+  for (const card of chargeableCards) {
+    const nextBalance = balance - cardCost;
+    store.creditLedger.unshift({
+      id: makeLedgerId(),
+      userId: user.id,
+      type: 'legacy_card_adjustment',
+      amount: -cardCost,
+      previousBalance: balance,
+      newBalance: nextBalance,
+      description: 'Existing saved card counted toward the free card allowance',
+      referenceId: card.id,
+      idempotencyKey: `legacy_card_adjustment:${user.id}:${card.id}`,
+      createdAtMs: now,
+      status: 'completed',
+      metadata: { cardCreatedAtMs: card.createdAtMs },
+    });
+    balance = nextBalance;
+  }
+
+  const totalDebited = availableBalance - balance;
+  if (totalDebited > 0) {
+    user.creditsBalance = balance;
+    user.totalCreditsSpent = (user.totalCreditsSpent ?? 0) + totalDebited;
+  }
+  return true;
+}
+
 /**
- * Grants the initial 30 credits strictly once per user (never auto-restores after depletion).
+ * Grants the initial credits once, then reconciles uncharged legacy cards against that allowance.
  */
 export function ensureUserCreditsInitialized(
   store: StoreData,
@@ -149,6 +230,14 @@ export function ensureUserCreditsInitialized(
   if (user.id === OFFICIAL_SYSTEM_USER_ID) {
     return false;
   }
+  const globalTrialExpiry =
+    normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
+  const trialUpdated =
+    user.plan === 'starter' &&
+    typeof globalTrialExpiry === 'number' &&
+    globalTrialExpiry > now &&
+    (user.proTrialExpiresAtMs ?? 0) < globalTrialExpiry;
+  if (trialUpdated) user.proTrialExpiresAtMs = globalTrialExpiry;
   if (typeof user.creditsInitializedAt === 'number' && user.creditsInitializedAt > 0) {
     if (typeof user.creditsBalance !== 'number' || !Number.isFinite(user.creditsBalance)) {
       user.creditsBalance = 0;
@@ -159,7 +248,7 @@ export function ensureUserCreditsInitialized(
     if (typeof user.totalCreditsSpent !== 'number' || !Number.isFinite(user.totalCreditsSpent)) {
       user.totalCreditsSpent = 0;
     }
-    return false;
+    return adjustLegacyCardCredits(store, user, now) || trialUpdated;
   }
 
   const initialCredits = store.platformConfig?.freeInitialCredits || INITIAL_FREE_CREDITS;
@@ -178,6 +267,7 @@ export function ensureUserCreditsInitialized(
     if (typeof user.totalCreditsSpent !== 'number') {
       user.totalCreditsSpent = 0;
     }
+    adjustLegacyCardCredits(store, user, now);
     return true;
   }
 
@@ -199,6 +289,7 @@ export function ensureUserCreditsInitialized(
     createdAtMs: now,
     status: 'completed',
   });
+  adjustLegacyCardCredits(store, user, now);
   return true;
 }
 
@@ -269,6 +360,29 @@ export function chargeUserCredits(
   }
 
   const currentBalance = user.creditsBalance ?? 0;
+  if (isOwnerUser(user) && user.ownerUnlimitedCreditsEnabled === true) {
+    const transaction: StoredCreditTransaction = {
+      id: makeLedgerId(),
+      userId: user.id,
+      type: input.type,
+      amount: 0,
+      previousBalance: currentBalance,
+      newBalance: currentBalance,
+      description: `${input.description.trim().slice(0, 150)} (owner unlimited credits)`,
+      referenceId: input.referenceId,
+      idempotencyKey: input.idempotencyKey,
+      createdAtMs: now,
+      status: 'completed',
+      metadata: {
+        ...input.metadata,
+        ownerUnlimitedCredits: true,
+        waivedAmount: amount,
+      },
+    };
+    store.creditLedger.unshift(transaction);
+    return { ok: true, transaction, balance: currentBalance };
+  }
+
   if (currentBalance < amount) {
     return {
       ok: false,
@@ -770,6 +884,7 @@ export function createRedeemCodesBatch(
     maxUsesPerUser: number;
     expiresAtMs?: number | null;
     note?: string;
+    isPublic?: boolean;
     now?: number;
   }
 ): { ok: true; codes: StoredRedeemCode[] } | CreditMutationError {
@@ -818,6 +933,7 @@ export function createRedeemCodesBatch(
       expiresAtMs: input.expiresAtMs || null,
       createdAtMs: now,
       createdByUserId: input.adminUserId,
+      isPublic: input.isPublic === true,
       note: cleanNote || undefined,
     };
     store.redeemCodes.unshift(record);
@@ -847,6 +963,7 @@ export function createRedeemCodesBatch(
       expiresAtMs: input.expiresAtMs || null,
       createdAtMs: now,
       createdByUserId: input.adminUserId,
+      isPublic: input.isPublic === true,
       note: cleanNote || undefined,
     };
     store.redeemCodes.unshift(record);
@@ -959,6 +1076,8 @@ export function getUserCreditSummary(store: StoreData, userId: string) {
 
   return {
     balance: user?.creditsBalance ?? 0,
+    unlimitedCreditsEnabled:
+      Boolean(user && isOwnerUser(user) && user.ownerUnlimitedCreditsEnabled === true),
     totalReceived: user?.totalCreditsReceived ?? 0,
     totalSpent: user?.totalCreditsSpent ?? 0,
     creditsInitializedAt: user?.creditsInitializedAt ?? null,

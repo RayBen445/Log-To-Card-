@@ -2,13 +2,16 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import {
   adminAdjustUserCredits,
   createRedeemCodesBatch,
+  createNotification,
   findRecipientByUsername,
   getUserCreditSummary,
+  isOwnerUser,
   normalizePlatformConfig,
   redeemCodeForUser,
   removeOwnCredits,
   transferUserCredits,
 } from './creditsService.ts';
+import { syncUserCardsRetentionOnPlanChange } from './retentionService.ts';
 import type { StoreData, StoredUser } from './storeTypes.ts';
 
 export interface CreditRouteDeps {
@@ -21,6 +24,7 @@ export interface CreditRouteDeps {
 
 const REDEEM_WINDOW_MS = 10 * 60 * 1000;
 const REDEEM_MAX_FAILURES = 8;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function createRedeemRateLimiter(maxFailures = REDEEM_MAX_FAILURES, windowMs = REDEEM_WINDOW_MS) {
   const buckets = new Map<string, number[]>();
@@ -80,6 +84,47 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         return getUserCreditSummary(store, userId);
       });
       res.json(summary);
+    }
+  );
+
+  app.get(
+    '/api/credits/available-codes',
+    (req, res, next) => void deps.requireAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+
+      const store = await deps.readStoreAsync();
+      const userId = req.authUser.id;
+      const now = Date.now();
+      const codes = store.redeemCodes
+        .filter((code) => {
+          if (
+            !code.isPublic ||
+            !code.active ||
+            code.usedCount >= code.maxUses ||
+            (typeof code.expiresAtMs === 'number' && code.expiresAtMs <= now)
+          ) {
+            return false;
+          }
+          const successfulUses = store.redemptionAttempts.filter(
+            (attempt) =>
+              attempt.userId === userId && attempt.codeId === code.id && attempt.success
+          ).length;
+          return successfulUses < code.maxUsesPerUser;
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .map((code) => ({
+          id: code.id,
+          code: code.code,
+          creditReward: code.creditReward,
+          expiresAtMs: code.expiresAtMs,
+          createdAtMs: code.createdAtMs,
+          note: code.note,
+        }));
+      res.json({ codes });
     }
   );
 
@@ -367,6 +412,7 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             ? Date.parse(body['expiresAt'])
             : null;
       const note = typeof body['note'] === 'string' ? body['note'] : undefined;
+      const isPublic = body['isPublic'] === true;
 
       if (expiresAtMs !== null && Number.isNaN(expiresAtMs)) {
         res.status(400).json({ error: 'Invalid expiration date format.' });
@@ -385,6 +431,7 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
           maxUsesPerUser,
           expiresAtMs,
           note,
+          isPublic,
         })
       );
 
@@ -423,6 +470,180 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
   );
 
   app.post(
+    '/api/owner/announcements',
+    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title = typeof body['title'] === 'string' ? body['title'].trim() : '';
+      const message = typeof body['message'] === 'string' ? body['message'].trim() : '';
+      const target = body['target'];
+      if (title.length < 2 || title.length > 120 || message.length < 2 || message.length > 400) {
+        res.status(400).json({ error: 'Announcement title must be 2–120 characters and message 2–400 characters.' });
+        return;
+      }
+
+      const result = await deps.withStoreLock((store) => {
+        let recipients: StoredUser[];
+        if (target === 'all') {
+          recipients = store.users.filter((user) => !isOwnerUser(user));
+        } else if (target === 'users' && Array.isArray(body['identifiers'])) {
+          const identifiers = Array.from(
+            new Set(
+              body['identifiers']
+                .filter((value): value is string => typeof value === 'string')
+                .map((value) => value.trim().replace(/^@/, '').toLowerCase())
+                .filter(Boolean)
+            )
+          );
+          if (identifiers.length === 0 || identifiers.length > 100) {
+            return {
+              errorStatus: 400,
+              error: 'Provide between 1 and 100 usernames or email addresses.',
+            } as const;
+          }
+          const matches = identifiers.map((identifier) =>
+            store.users.find(
+              (user) =>
+                user.username.toLowerCase() === identifier ||
+                user.email.trim().toLowerCase() === identifier
+            )
+          );
+          const missing = identifiers.filter((_, index) => !matches[index]);
+          if (missing.length > 0) {
+            return {
+              errorStatus: 404,
+              error: `No account found for: ${missing.join(', ')}`,
+            } as const;
+          }
+          recipients = matches.filter((user): user is StoredUser => Boolean(user));
+        } else {
+          return {
+            errorStatus: 400,
+            error: 'Choose all users or provide one or more usernames/email addresses.',
+          } as const;
+        }
+
+        const now = Date.now();
+        const announcementId = `announcement_${now}`;
+        for (const user of recipients) {
+          createNotification(store, {
+            userId: user.id,
+            type: 'system',
+            title,
+            message,
+            referenceId: announcementId,
+            now,
+          });
+        }
+        return { recipientCount: recipients.length, announcementId };
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
+    }
+  );
+
+  app.post(
+    '/api/owner/pro-trials',
+    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const days = Number(body['days']);
+      const target = body['target'];
+      if (!Number.isInteger(days) || days < 1 || days > 3650) {
+        res.status(400).json({ error: 'Trial duration must be between 1 and 3650 whole days.' });
+        return;
+      }
+
+      const now = Date.now();
+      const result = await deps.withStoreLock((store) => {
+        if (target === 'all') {
+          const currentConfig = normalizePlatformConfig(store.platformConfig);
+          const expiresAtMs =
+            Math.max(now, currentConfig.globalProTrialExpiresAtMs ?? 0) +
+            days * DAY_MS;
+          store.platformConfig = normalizePlatformConfig({
+            ...currentConfig,
+            globalProTrialExpiresAtMs: expiresAtMs,
+            updatedAtMs: now,
+          });
+          const eligibleUsers = store.users.filter((user) => user.plan === 'starter');
+          for (const user of eligibleUsers) {
+            user.proTrialExpiresAtMs = Math.max(
+              user.proTrialExpiresAtMs ?? 0,
+              expiresAtMs
+            );
+            syncUserCardsRetentionOnPlanChange(store, user, now);
+          }
+          return {
+            target: 'all' as const,
+            expiresAtMs,
+            affectedUsers: eligibleUsers.length,
+          };
+        }
+
+        if (target !== 'users' || !Array.isArray(body['identifiers'])) {
+          return {
+            errorStatus: 400,
+            error: 'Choose all users or provide one or more usernames/email addresses.',
+          } as const;
+        }
+        const identifiers = Array.from(
+          new Set(
+            body['identifiers']
+              .filter((value): value is string => typeof value === 'string')
+              .map((value) => value.trim().replace(/^@/, '').toLowerCase())
+              .filter(Boolean)
+          )
+        );
+        if (identifiers.length === 0 || identifiers.length > 100) {
+          return {
+            errorStatus: 400,
+            error: 'Provide between 1 and 100 usernames or email addresses.',
+          } as const;
+        }
+        const users = identifiers.map((identifier) =>
+          store.users.find(
+            (user) =>
+              user.username.toLowerCase() === identifier ||
+              user.email.trim().toLowerCase() === identifier
+          )
+        );
+        const missing = identifiers.filter((_, index) => !users[index]);
+        if (missing.length > 0) {
+          return {
+            errorStatus: 404,
+            error: `No account found for: ${missing.join(', ')}`,
+          } as const;
+        }
+        const eligibleUsers = users.filter(
+          (user): user is StoredUser => Boolean(user && user.plan === 'starter')
+        );
+        for (const user of eligibleUsers) {
+          user.proTrialExpiresAtMs =
+            Math.max(now, user.proTrialExpiresAtMs ?? 0) + days * DAY_MS;
+          syncUserCardsRetentionOnPlanChange(store, user, now);
+        }
+        return {
+          target: 'users' as const,
+          expiresAtMs: now + days * DAY_MS,
+          affectedUsers: eligibleUsers.length,
+          usernames: eligibleUsers.map((user) => user.username),
+        };
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.post(
     '/api/owner/credits/adjust',
     (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
     async (req: AuthedReq, res: Response) => {
@@ -457,6 +678,71 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         transaction: result.transaction,
         balance: result.balance,
       });
+    }
+  );
+
+  app.get(
+    '/api/owner/self-entitlements',
+    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const store = await deps.readStoreAsync();
+      const user = store.users.find((item) => item.id === req.authUser?.id);
+      if (!user) {
+        res.status(404).json({ error: 'Owner account not found.' });
+        return;
+      }
+      res.json({
+        plan: user.plan,
+        unlimitedCreditsEnabled: user.ownerUnlimitedCreditsEnabled === true,
+      });
+    }
+  );
+
+  app.patch(
+    '/api/owner/self-entitlements',
+    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const hasPlan = body['plan'] !== undefined;
+      const hasUnlimited = body['unlimitedCreditsEnabled'] !== undefined;
+      if (
+        (!hasPlan && !hasUnlimited) ||
+        (hasPlan && body['plan'] !== 'starter' && body['plan'] !== 'pro') ||
+        (hasUnlimited && typeof body['unlimitedCreditsEnabled'] !== 'boolean')
+      ) {
+        res.status(400).json({ error: 'Specify a valid plan or unlimited-credit setting.' });
+        return;
+      }
+
+      const updated = await deps.withStoreLock((store) => {
+        const user = store.users.find((item) => item.id === req.authUser?.id);
+        if (!user) return null;
+        const previousPlan = user.plan;
+        if (hasPlan) user.plan = body['plan'] as 'starter' | 'pro';
+        if (hasUnlimited) {
+          user.ownerUnlimitedCreditsEnabled = body['unlimitedCreditsEnabled'] as boolean;
+        }
+        if (hasPlan && user.plan !== previousPlan) {
+          syncUserCardsRetentionOnPlanChange(store, user);
+        }
+        return {
+          plan: user.plan,
+          unlimitedCreditsEnabled: user.ownerUnlimitedCreditsEnabled === true,
+        };
+      });
+      if (!updated) {
+        res.status(404).json({ error: 'Owner account not found.' });
+        return;
+      }
+      res.json(updated);
     }
   );
 

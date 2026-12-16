@@ -14,8 +14,11 @@ import {
   apiOwnerCreateRedeemCodes,
   apiOwnerGetPlatformConfig,
   apiOwnerGetRedeemCodes,
+  apiOwnerGetSelfEntitlements,
+  apiOwnerGrantProTrial,
   apiOwnerToggleRedeemCode,
   apiOwnerUpdatePlatformConfig,
+  apiOwnerUpdateSelfEntitlements,
 } from '../services/creditsApi';
 import {
   PlatformConfig,
@@ -26,11 +29,13 @@ import {
 interface OwnerCreditsAdminProps {
   getToken: () => Promise<string | null>;
   mode: 'codes' | 'config';
+  onEntitlementsUpdated?: () => Promise<void>;
 }
 
 export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   getToken,
   mode,
+  onEntitlementsUpdated,
 }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +53,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [maxUsesPerUser, setMaxUsesPerUser] = useState('1');
   const [expiresAtInput, setExpiresAtInput] = useState('');
   const [codeNote, setCodeNote] = useState('');
+  const [publishToCredits, setPublishToCredits] = useState(false);
   const [creatingCodes, setCreatingCodes] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -68,6 +74,13 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [proCreditsInput, setProCreditsInput] = useState('');
   const [purchasesEnabled, setPurchasesEnabled] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [ownerPlan, setOwnerPlan] = useState<'starter' | 'pro'>('starter');
+  const [unlimitedCreditsEnabled, setUnlimitedCreditsEnabled] = useState(false);
+  const [savingOwnerEntitlements, setSavingOwnerEntitlements] = useState(false);
+  const [trialDays, setTrialDays] = useState('7');
+  const [trialTarget, setTrialTarget] = useState<'all' | 'users'>('all');
+  const [trialIdentifiers, setTrialIdentifiers] = useState('');
+  const [grantingTrial, setGrantingTrial] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -83,8 +96,13 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         setCodes(res.codes);
         setAttempts(res.attempts);
       } else {
-        const res = await apiOwnerGetPlatformConfig(token);
+        const [res, ownerEntitlements] = await Promise.all([
+          apiOwnerGetPlatformConfig(token),
+          apiOwnerGetSelfEntitlements(token),
+        ]);
         setConfig(res.config);
+        setOwnerPlan(ownerEntitlements.plan);
+        setUnlimitedCreditsEnabled(ownerEntitlements.unlimitedCreditsEnabled);
         setProRetentionInput(
           res.config.proRetentionDays !== null ? String(res.config.proRetentionDays) : ''
         );
@@ -132,6 +150,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         maxUsesPerUser: Number(maxUsesPerUser),
         expiresAtMs,
         note: codeNote.trim() || undefined,
+        isPublic: publishToCredits,
       });
       setCodes((prev) => [...res.codes, ...prev]);
       setSingleCode('');
@@ -227,6 +246,63 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
       setError(err instanceof Error ? err.message : 'Failed to save configuration.');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleUpdateOwnerEntitlements = async (
+    patch: { plan: 'starter' | 'pro' } | { unlimitedCreditsEnabled: boolean }
+  ) => {
+    const token = await getToken();
+    if (!token) {
+      setError('Admin session token unavailable.');
+      return;
+    }
+    setSavingOwnerEntitlements(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await apiOwnerUpdateSelfEntitlements(token, patch);
+      setOwnerPlan(updated.plan);
+      setUnlimitedCreditsEnabled(updated.unlimitedCreditsEnabled);
+      await onEntitlementsUpdated?.();
+      setNotice('Your owner access settings were updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update owner access settings.');
+    } finally {
+      setSavingOwnerEntitlements(false);
+    }
+  };
+
+  const handleGrantProTrial = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const token = await getToken();
+    if (!token) {
+      setError('Admin session token unavailable.');
+      return;
+    }
+    const identifiers = trialIdentifiers
+      .split(/[,\n]/)
+      .map((identifier) => identifier.trim())
+      .filter(Boolean);
+    setGrantingTrial(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await apiOwnerGrantProTrial(token, {
+        target: trialTarget,
+        days: Number(trialDays),
+        identifiers: trialTarget === 'users' ? identifiers : undefined,
+      });
+      setNotice(
+        `Granted a ${trialDays}-day Pro trial to ${result.affectedUsers} user${result.affectedUsers === 1 ? '' : 's'}.`
+      );
+      setTrialIdentifiers('');
+      const refreshed = await apiOwnerGetPlatformConfig(token);
+      setConfig(refreshed.config);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not grant Pro trial.');
+    } finally {
+      setGrantingTrial(false);
     }
   };
 
@@ -404,6 +480,22 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                   className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                 />
               </div>
+              <label className="sm:col-span-2 lg:col-span-3 flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
+                <input
+                  type="checkbox"
+                  checked={publishToCredits}
+                  onChange={(e) => setPublishToCredits(e.target.checked)}
+                  className="mt-0.5 accent-zinc-900 dark:accent-white"
+                />
+                <span>
+                  <span className="block font-medium text-zinc-900 dark:text-zinc-100">
+                    Publish to the Credits page
+                  </span>
+                  <span className="mt-0.5 block text-zinc-500">
+                    Signed-in users can find and redeem this code.
+                  </span>
+                </span>
+              </label>
             </div>
 
             <div className="flex justify-end">
@@ -450,6 +542,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                       <th className="px-3 py-2.5 font-medium text-right">Usage</th>
                       <th className="px-3 py-2.5 font-medium">Per User</th>
                       <th className="px-3 py-2.5 font-medium">Expires</th>
+                      <th className="px-3 py-2.5 font-medium">Visibility</th>
                       <th className="px-3 py-2.5 font-medium">Status</th>
                       <th className="px-3 py-2.5 font-medium text-right">Actions</th>
                     </tr>
@@ -476,6 +569,9 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                         </td>
                         <td className="px-3 py-2.5 font-mono text-[11px] text-zinc-500">
                           {c.expiresAtMs ? new Date(c.expiresAtMs).toLocaleDateString() : 'Never'}
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px]">
+                          {c.isPublic ? 'Public' : 'Private'}
                         </td>
                         <td className="px-3 py-2.5 font-mono text-[11px]">
                           {c.active ? 'Active' : 'Inactive'}
@@ -622,6 +718,149 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
       )}
 
       {mode === 'config' && config && (
+        <>
+        <form
+          onSubmit={(event) => void handleGrantProTrial(event)}
+          className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-4"
+        >
+          <div className="border-b border-zinc-200 pb-3 dark:border-[#27272A]">
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+              Grant a Pro Trial
+            </h2>
+            <p className="mt-1 text-xs text-zinc-500">
+              All-users trials include existing accounts and new sign-ups until the campaign ends. Targeted trials return users to their existing plan when they expire.
+            </p>
+            {config.globalProTrialExpiresAtMs &&
+              config.globalProTrialExpiresAtMs > Date.now() && (
+                <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  Current all-user trial ends{' '}
+                  {new Date(config.globalProTrialExpiresAtMs).toLocaleString()}.
+                </p>
+              )}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Trial length (days)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                required
+                value={trialDays}
+                onChange={(event) => setTrialDays(event.target.value)}
+                className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Audience
+              </label>
+              <select
+                value={trialTarget}
+                onChange={(event) =>
+                  setTrialTarget(event.target.value as 'all' | 'users')
+                }
+                className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              >
+                <option value="all">All users (including future sign-ups)</option>
+                <option value="users">Selected users</option>
+              </select>
+            </div>
+            {trialTarget === 'users' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Usernames or emails (comma or newline separated)
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={trialIdentifiers}
+                  onChange={(event) => setTrialIdentifiers(event.target.value)}
+                  placeholder="@username, person@example.com"
+                  className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={grantingTrial}
+              className="min-h-10 rounded-lg bg-zinc-950 px-5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50"
+            >
+              {grantingTrial ? 'Granting...' : 'Grant Pro Trial'}
+            </button>
+          </div>
+        </form>
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-4">
+          <div className="border-b border-zinc-200 pb-3 dark:border-[#27272A]">
+            <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+              Owner Account Access
+            </h2>
+            <p className="mt-1 text-xs text-zinc-500">
+              These self-service overrides apply only to your owner account. Unlimited mode waives card creation and retention credit costs; transfers still use your actual balance.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+              <div>
+                <div className="text-sm font-semibold text-zinc-950 dark:text-white">
+                  Owner plan
+                </div>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {ownerPlan === 'pro'
+                    ? 'Pro features are enabled at no charge.'
+                    : 'Starter plan is active.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingOwnerEntitlements}
+                onClick={() =>
+                  void handleUpdateOwnerEntitlements({
+                    plan: ownerPlan === 'pro' ? 'starter' : 'pro',
+                  })
+                }
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-white dark:hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <Power className="h-3.5 w-3.5" />
+                {ownerPlan === 'pro' ? 'Return to Starter' : 'Enable Pro'}
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+              <div>
+                <div className="text-sm font-semibold text-zinc-950 dark:text-white">
+                  Unlimited credit costs
+                </div>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {unlimitedCreditsEnabled
+                    ? 'Creation and retention credit costs are waived.'
+                    : 'Normal credit charges are active.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingOwnerEntitlements}
+                onClick={() =>
+                  void handleUpdateOwnerEntitlements({
+                    unlimitedCreditsEnabled: !unlimitedCreditsEnabled,
+                  })
+                }
+                aria-pressed={unlimitedCreditsEnabled}
+                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold disabled:opacity-50 ${
+                  unlimitedCreditsEnabled
+                    ? 'bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500'
+                    : 'border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-white dark:hover:bg-zinc-800'
+                }`}
+              >
+                <Power className="h-3.5 w-3.5" />
+                {unlimitedCreditsEnabled ? 'Turn off' : 'Turn on'}
+              </button>
+            </div>
+          </div>
+        </section>
         <form
           onSubmit={(e) => void handleSaveConfig(e)}
           className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-5"
@@ -750,6 +989,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
             </button>
           </div>
         </form>
+        </>
       )}
     </div>
   );

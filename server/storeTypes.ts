@@ -57,6 +57,9 @@ export interface StoredUser {
   totalCreditsReceived?: number;
   totalCreditsSpent?: number;
   creditsInitializedAt?: number;
+  legacyCardCreditsAdjusted?: boolean;
+  ownerUnlimitedCreditsEnabled?: boolean;
+  proTrialExpiresAtMs?: number;
 }
 
 export interface StoredCardModeMeta {
@@ -135,6 +138,7 @@ export interface StoredCard {
   retentionDays?: number | null;
   lastRenewedAtMs?: number;
   expirationWarningsSent?: number[];
+  proTrialExpiresAtMs?: number;
 }
 
 export interface StoredFolder {
@@ -237,6 +241,7 @@ export interface StoredChangelogRelease {
 
 export type CreditTransactionType =
   | 'initial_grant'
+  | 'legacy_card_adjustment'
   | 'card_create'
   | 'card_renew'
   | 'transfer_out'
@@ -273,6 +278,7 @@ export interface StoredRedeemCode {
   expiresAtMs?: number | null;
   createdAtMs: number;
   createdByUserId: string;
+  isPublic?: boolean;
   note?: string;
 }
 
@@ -329,6 +335,7 @@ export interface StoredPlatformConfig {
   autoDeleteExpiredCards: boolean;
   proStorageLimit: number;
   proCreditAllocation: number | null;
+  globalProTrialExpiresAtMs: number | null;
   creditPurchasesEnabled: boolean;
   creditPurchaseProvider: 'unconfigured';
   updatedAtMs: number;

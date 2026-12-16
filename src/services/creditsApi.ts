@@ -1,6 +1,7 @@
 import {
   CreditSummary,
   CreditTransaction,
+  AvailableRedeemCode,
   PlatformConfig,
   RedeemCodeRecord,
   RedemptionAttempt,
@@ -35,6 +36,16 @@ export function createIdempotencyKey(prefix: string): string {
     return `${prefix}_${crypto.randomUUID()}`;
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export async function apiGetAvailableRedeemCodes(
+  token: string
+): Promise<AvailableRedeemCode[]> {
+  const res = await fetch('/api/credits/available-codes', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseCreditResponse<{ codes: AvailableRedeemCode[] }>(res);
+  return data.codes;
 }
 
 export async function apiGetCreditSummary(token: string): Promise<CreditSummary> {
@@ -199,6 +210,7 @@ export async function apiOwnerCreateRedeemCodes(
     maxUsesPerUser: number;
     expiresAtMs?: number | null;
     note?: string;
+    isPublic?: boolean;
   }
 ): Promise<{ codes: RedeemCodeRecord[] }> {
   const res = await fetch('/api/owner/redeem-codes', {
@@ -253,6 +265,75 @@ export async function apiOwnerGetPlatformConfig(
 ): Promise<{ config: PlatformConfig }> {
   const res = await fetch('/api/owner/platform-config', {
     headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseCreditResponse(res);
+}
+
+export interface OwnerSelfEntitlements {
+  plan: 'starter' | 'pro';
+  unlimitedCreditsEnabled: boolean;
+}
+
+export async function apiOwnerGrantProTrial(
+  token: string,
+  payload: { target: 'all' | 'users'; days: number; identifiers?: string[] }
+): Promise<{
+  target: 'all' | 'users';
+  expiresAtMs: number;
+  affectedUsers: number;
+  usernames?: string[];
+}> {
+  const res = await fetch('/api/owner/pro-trials', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerSendAnnouncement(
+  token: string,
+  payload: {
+    target: 'all' | 'users';
+    title: string;
+    message: string;
+    identifiers?: string[];
+  }
+): Promise<{ recipientCount: number; announcementId: string }> {
+  const res = await fetch('/api/owner/announcements', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerGetSelfEntitlements(
+  token: string
+): Promise<OwnerSelfEntitlements> {
+  const res = await fetch('/api/owner/self-entitlements', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiOwnerUpdateSelfEntitlements(
+  token: string,
+  patch: Partial<OwnerSelfEntitlements>
+): Promise<OwnerSelfEntitlements> {
+  const res = await fetch('/api/owner/self-entitlements', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
   });
   return parseCreditResponse(res);
 }

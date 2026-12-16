@@ -15,6 +15,26 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.10',
+    dateLabel: 'December 16, 2026',
+    title: 'A Clearer Credits, Brand & Sharing Experience',
+    summary:
+      'A dedicated Credits page makes balances and activity easier to follow, creator-published codes are easier to discover, Brand Kit has its own focused editor, and sharing card images is clearer.',
+    bullets: [
+      'Check your remaining credits and activity from the new Credits page and the balance shown in navigation.',
+      'Find creator-published codes and redemption updates in the Credits area, with card creation unavailable when your balance cannot cover it.',
+      'Manage your visual identity in a dedicated Brand Kit page, separated from account settings.',
+      'Find the image-link action more easily when sharing eligible public cards.',
+      'Pages across the app now use more focused layouts with clearer spacing and hierarchy.',
+    ],
+    cardQuote:
+      'LogToCard v2.10 makes credits, Brand Kit editing, and sharing card images easier to find and use.',
+    cardTheme: 'pro-emerald-atelier',
+    cardFont: 'bricolage',
+    cardBadge: 'RELEASE v2.10',
+    releasedAtMs: Date.UTC(2026, 11, 16),
+  },
+  {
     version: 'v2.9',
     dateLabel: 'December 2026 (Latest)',
     title: 'Credit Economy, 30-Day Card Retention, Safe SVG Uploads & Workspace Hardening',
