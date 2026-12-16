@@ -306,6 +306,46 @@ export async function uploadCardAsset(
   };
 }
 
+export async function deleteCardAssetObject(assetKey: string): Promise<boolean> {
+  const parts = assetKey.split('/');
+  if (parts.length !== 3) return false;
+  const [prefix, ownerFolder, filename] = parts;
+  const folderPrefix = getR2FolderPrefix();
+  const safeOwnerFolder = ownerFolder.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeFile = filename.replace(/[^a-zA-Z0-9._-]/g, '');
+  if (
+    prefix !== folderPrefix ||
+    !safeOwnerFolder.startsWith('assets_') ||
+    !safeFile ||
+    !/\.(png|jpg|webp)$/i.test(safeFile)
+  ) {
+    return false;
+  }
+
+  const cleanKey = `${prefix}/${safeOwnerFolder}/${safeFile}`;
+  const { accountId, apiToken, bucketName } = getR2Env();
+  const r2 = getR2Client();
+  try {
+    if (r2) {
+      await r2.client.send(new DeleteObjectCommand({ Bucket: r2.bucketName, Key: cleanKey }));
+    } else if (apiToken) {
+      const response = await fetch(buildRestObjectUrl(accountId, bucketName, cleanKey), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+      if (!response.ok) return false;
+    } else {
+      const localPath = resolveLocalMediaPath(prefix, safeOwnerFolder, safeFile);
+      if (fs.existsSync(localPath)) fs.unlinkSync(localPath);
+    }
+  } catch (err) {
+    console.error('Failed to delete background asset:', err);
+    return false;
+  }
+
+  return true;
+}
+
 export async function readCardAsset(
   ownerId: string,
   filename: string
@@ -575,6 +615,41 @@ export async function readR2Json<T>(relativeKey: string): Promise<T | null> {
   }
 
   return null;
+}
+
+export async function readR2JsonStrict<T>(relativeKey: string): Promise<T | null> {
+  const cleanRelative = relativeKey.replace(/^\/+/, '').replace(/\.\./g, '');
+  if (!cleanRelative) throw new Error('Invalid R2 JSON object key.');
+
+  const { accountId, apiToken, bucketName, folderPrefix } = getR2Env();
+  const key = `${folderPrefix}/${cleanRelative}`;
+  const r2 = getR2Client();
+  if (r2) {
+    try {
+      const out = await r2.client.send(
+        new GetObjectCommand({ Bucket: r2.bucketName, Key: key }),
+        { abortSignal: AbortSignal.timeout(9000) }
+      );
+      if (!out.Body) throw new Error('R2 returned an empty catalog object.');
+      return JSON.parse(await out.Body.transformToString()) as T;
+    } catch (err) {
+      const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+      if (status === 404) return null;
+      throw err;
+    }
+  }
+
+  if (apiToken && accountId && bucketName) {
+    const response = await fetch(buildRestObjectUrl(accountId, bucketName, key), {
+      headers: { Authorization: `Bearer ${apiToken}` },
+      signal: AbortSignal.timeout(9000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`R2 catalog read failed (${response.status}).`);
+    return JSON.parse(await response.text()) as T;
+  }
+
+  throw new Error('Cloudflare R2 is not configured.');
 }
 
 export async function writeR2Json(relativeKey: string, data: unknown): Promise<boolean> {

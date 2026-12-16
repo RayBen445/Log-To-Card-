@@ -17,6 +17,7 @@ import {
 } from './oauthHelpers.ts';
 import {
   deleteCardPng,
+  deleteCardAssetObject,
   ensureStorageFolderInitialized,
   getR2PublicMeta,
   isOwnedImageKey,
@@ -27,6 +28,7 @@ import {
   uploadCardPng,
   isR2Configured,
   readR2Json,
+  readR2JsonStrict,
   writeR2Json,
 } from './r2Storage.ts';
 import { CHANGELOG_RELEASES, ChangelogRelease } from '../src/data/changelogs.ts';
@@ -45,6 +47,8 @@ const OWNER_FEEDBACK_EMAIL = (
 )
   .trim()
   .toLowerCase();
+const BACKGROUND_LIBRARY_ADMIN_EMAIL = 'oladoyeheritage445@gmail.com';
+const BACKGROUND_LIBRARY_KEY = 'background-library/catalog.json';
 
 const SESSION_SECRET: string = (() => {
   const explicit = (process.env['SESSION_SECRET'] || '').trim();
@@ -369,6 +373,7 @@ export interface StoredMarketplaceTemplate {
     customDimensions?: { width: number; height: number };
     mode?: StoredCardMode;
     modeMeta?: StoredCardModeMeta;
+    imageMedia?: StoredCardMedia;
     layout?: StoredCardLayout;
   };
   installCount: number;
@@ -424,6 +429,17 @@ export interface StoredChangelogRelease {
   cardFont: StoredCardFont;
   cardBadge: string;
   releasedAtMs: number;
+}
+
+interface StoredLibraryBackground {
+  id: string;
+  title: string;
+  altText: string;
+  assetUrl: string;
+  assetKey: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 interface StoreData {
@@ -1082,6 +1098,63 @@ async function requireOwnerAuth(
     res.status(401).json({ error: 'Invalid or expired authentication token.' });
   } catch (err) {
     console.error('OwnerAuth middleware error:', err);
+    res.status(500).json({ error: 'Authentication check failed.' });
+  }
+}
+
+async function requireBackgroundLibraryAdmin(
+  req: AuthedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const token = header.slice(7).trim();
+    const serverPayload = verifyToken(token);
+    if (serverPayload) {
+      const store = await readStoreAsync();
+      const user =
+        store.users.find((candidate) => candidate.id === serverPayload.uid) ||
+        (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+      if (!user) {
+        res.status(401).json({ error: 'Account not found.' });
+        return;
+      }
+      if (user.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+        res.status(403).json({ error: 'Background Library administration is restricted.' });
+        return;
+      }
+      req.authUser = user;
+      req.authIdentity = { uid: user.id, kind: 'server' };
+      next();
+      return;
+    }
+
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      return;
+    }
+    if (
+      !verified.emailVerified ||
+      verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL
+    ) {
+      res.status(403).json({ error: 'Background Library administration is restricted.' });
+      return;
+    }
+
+    const store = await readStoreAsync();
+    req.authUser = store.users.find(
+      (candidate) => candidate.email.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL
+    );
+    req.authIdentity = { uid: verified.uid, kind: 'firebase' };
+    next();
+  } catch (err) {
+    console.error('Background Library admin auth error:', err);
     res.status(500).json({ error: 'Authentication check failed.' });
   }
 }
@@ -1939,6 +2012,29 @@ export function createApiApp(): Express {
       res.send(buffer);
     }
   );
+
+  app.get('/image/:id', async (req: Request, res: Response) => {
+    const cardId = String(req.params['id'] || '').trim();
+    const store = await readStoreAsync();
+    const card = store.cards.find((candidate) => candidate.id === cardId);
+    if (!card || card.visibility !== 'public' || card.archived || !card.imageKey) {
+      res.status(404).type('text/plain').send('Image not found.');
+      return;
+    }
+
+    const filename = card.imageKey.split('/').pop() || '';
+    const buffer = await readCardPng(card.ownerId, filename);
+    if (!buffer) {
+      res.status(404).type('text/plain').send('Image not found.');
+      return;
+    }
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buffer);
+  });
 
   app.post(
     '/api/media/delete',
@@ -3062,6 +3158,7 @@ export function createApiApp(): Express {
               : undefined,
           mode: normalizeMode(rawCard['mode']),
           modeMeta: normalizeModeMeta(rawCard['modeMeta']),
+          imageMedia: normalizeImageMedia(rawCard['imageMedia']),
           layout: normalizeLayout(rawCard['layout']),
         },
         installCount: 0,
@@ -3070,6 +3167,31 @@ export function createApiApp(): Express {
       store.templates.unshift(tpl);
       await writeStoreAsync(store);
       res.status(201).json({ template: tpl });
+    }
+  );
+
+  app.delete(
+    '/api/templates/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const id = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const index = store.templates.findIndex((template) => template.id === id);
+      if (index === -1) {
+        res.status(404).json({ error: 'Template not found.' });
+        return;
+      }
+      if (store.templates[index].authorId !== req.authUser.id) {
+        res.status(403).json({ error: 'Only the template author can delete it.' });
+        return;
+      }
+      store.templates.splice(index, 1);
+      await writeStoreAsync(store);
+      res.json({ deleted: true });
     }
   );
 

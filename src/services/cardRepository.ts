@@ -36,6 +36,17 @@ import {
   TeamWorkspace,
 } from '../types/card';
 
+export interface LibraryBackground {
+  id: string;
+  title: string;
+  altText: string;
+  assetUrl: string;
+  published: boolean;
+  createdAt: number;
+  updatedAt: number;
+  assetKey?: string;
+}
+
 export interface SavedCardRecord extends CardState {
   id: string;
   ownerId: string;

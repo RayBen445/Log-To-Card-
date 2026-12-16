@@ -193,6 +193,7 @@ export interface CommunityTemplate {
     customDimensions?: CardCustomDimensions;
     mode?: CardMode;
     modeMeta?: CardModeMeta;
+    imageMedia?: CardMediaConfig;
     layout?: Partial<CardLayoutConfig>;
   };
   installCount: number;

@@ -15,6 +15,7 @@ import {
   History,
   Image as ImageIcon,
   Layers,
+  Link2,
   Loader2,
   Plus,
   Repeat2,
@@ -797,7 +798,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       </div>
 
       {statusNote && (
-        <div className="mt-4 flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200">
+        <div role="status" aria-live="polite" className="mt-4 flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200">
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span>{statusNote}</span>
         </div>
@@ -1041,6 +1042,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     aria-label="Save PNG snapshot to R2"
                   >
                     <CloudUpload className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy || item.visibility !== 'public' || item.archived || !item.imageKey}
+                    title={
+                      item.archived
+                        ? 'Restore this card before sharing'
+                        : item.visibility !== 'public'
+                          ? 'Make this card public to share its image'
+                          : !item.imageKey
+                            ? 'Save a PNG snapshot first'
+                            : 'Copy image link'
+                    }
+                    onClick={async () => {
+                      const imageLink = `${window.location.origin}/image/${encodeURIComponent(item.id)}`;
+                      try {
+                        await navigator.clipboard.writeText(imageLink);
+                        setStatusNote('Image link copied to clipboard.');
+                      } catch {
+                        setStatusNote('Could not copy the image link. Check clipboard permissions.');
+                      }
+                    }}
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    aria-label="Copy image link"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    Copy image link
                   </button>
 
                   <button

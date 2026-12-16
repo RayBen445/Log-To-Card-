@@ -10,6 +10,7 @@ export type AppPage =
   | 'signup'
   | 'dashboard'
   | 'account'
+  | 'background-admin'
   | 'docs';
 
 export type DocPageId =
