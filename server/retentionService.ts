@@ -5,7 +5,7 @@ import {
   normalizePlatformConfig,
   OFFICIAL_SYSTEM_USER_ID,
 } from './creditsService.ts';
-import {
+import type {
   StoreData,
   StoredCard,
   StoredCreditTransaction,

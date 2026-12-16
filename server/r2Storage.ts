@@ -145,7 +145,8 @@ async function ensureR2FolderViaS3(
         Key: folderKey,
         Body: Buffer.alloc(0),
         ContentType: 'application/x-directory',
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(9000) }
     );
     ensuredFolderKey = markerSig;
     return true;
@@ -173,6 +174,7 @@ async function ensureR2FolderViaRest(
         'Content-Type': 'application/x-directory',
       },
       body: new Uint8Array(0),
+      signal: AbortSignal.timeout(9000),
     });
     if (resp.ok) {
       ensuredFolderKey = markerSig;
@@ -194,8 +196,12 @@ export async function ensureStorageFolderInitialized(): Promise<{
   const localFolderDir = path.resolve(MEDIA_DIR, folderPrefix);
   let localReady = false;
   if (localFolderDir.startsWith(MEDIA_DIR + path.sep)) {
-    fs.mkdirSync(localFolderDir, { recursive: true });
-    localReady = true;
+    try {
+      fs.mkdirSync(localFolderDir, { recursive: true });
+      localReady = true;
+    } catch (err) {
+      console.warn('Could not initialize local media directory:', err);
+    }
   }
 
   let r2FolderCreated = false;
@@ -269,37 +275,56 @@ export async function uploadCardAsset(
   const hasHttpsPublicUrl = Boolean(publicUrl && publicUrl.startsWith('https://'));
 
   const r2 = getR2Client();
+  let lastR2Error: unknown = null;
   if (r2) {
-    await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
-    await r2.client.send(
-      new PutObjectCommand({
-        Bucket: r2.bucketName,
-        Key: assetKey,
-        Body: buffer,
-        ContentType: contentType,
-        CacheControl: 'public, max-age=31536000, immutable',
-      })
-    );
-    const assetUrl = `/api/assets/${safeOwner}/${fileId}`;
-    return { assetKey, assetUrl, storage: 'r2' };
+    try {
+      await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
+      await r2.client.send(
+        new PutObjectCommand({
+          Bucket: r2.bucketName,
+          Key: assetKey,
+          Body: buffer,
+          ContentType: contentType,
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+        { abortSignal: AbortSignal.timeout(9000) }
+      );
+      const assetUrl = `/api/assets/${safeOwner}/${fileId}`;
+      return { assetKey, assetUrl, storage: 'r2' };
+    } catch (err) {
+      lastR2Error = err;
+      console.warn('R2 S3 asset upload failed:', err);
+    }
   }
 
   if (apiToken) {
-    await ensureR2FolderViaRest(accountId, bucketName, folderPrefix, apiToken);
-    const restUrl = buildRestObjectUrl(accountId, bucketName, assetKey);
-    const resp = await fetch(restUrl, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        'Content-Type': contentType,
-      },
-      body: new Uint8Array(buffer),
-    });
-    if (!resp.ok) {
-      throw new Error(`Cloudflare R2 asset upload failed (${resp.status})`);
+    try {
+      await ensureR2FolderViaRest(accountId, bucketName, folderPrefix, apiToken);
+      const restUrl = buildRestObjectUrl(accountId, bucketName, assetKey);
+      const resp = await fetch(restUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': contentType,
+        },
+        body: new Uint8Array(buffer),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!resp.ok) {
+        throw new Error(`Cloudflare R2 asset upload failed (${resp.status})`);
+      }
+      const assetUrl = `/api/assets/${safeOwner}/${fileId}`;
+      return { assetKey, assetUrl, storage: 'r2' };
+    } catch (err) {
+      lastR2Error = err;
+      console.warn('R2 REST asset upload failed:', err);
     }
-    const assetUrl = `/api/assets/${safeOwner}/${fileId}`;
-    return { assetKey, assetUrl, storage: 'r2' };
+  }
+
+  if (lastR2Error && process.env['VERCEL']) {
+    throw lastR2Error instanceof Error
+      ? lastR2Error
+      : new Error('Cloudflare R2 asset upload failed.');
   }
 
   const targetPath = resolveLocalMediaPath(folderPrefix, `assets_${safeOwner}`, fileId);
@@ -425,42 +450,61 @@ export async function uploadCardPng(
 
   // 1. S3-compatible R2 credentials (R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY)
   const r2 = getR2Client();
+  let lastR2Error: unknown = null;
   if (r2) {
-    await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
-    await r2.client.send(
-      new PutObjectCommand({
-        Bucket: r2.bucketName,
-        Key: imageKey,
-        Body: pngBuffer,
-        ContentType: 'image/png',
-        CacheControl: 'public, max-age=31536000, immutable',
-      })
-    );
-    const imageUrl = `/api/media/${safeOwner}/${fileId}`;
-    return { imageKey, imageUrl, storage: 'r2' };
+    try {
+      await ensureR2FolderViaS3(r2.client, r2.bucketName, r2.folderPrefix);
+      await r2.client.send(
+        new PutObjectCommand({
+          Bucket: r2.bucketName,
+          Key: imageKey,
+          Body: pngBuffer,
+          ContentType: 'image/png',
+          CacheControl: 'public, max-age=31536000, immutable',
+        }),
+        { abortSignal: AbortSignal.timeout(9000) }
+      );
+      const imageUrl = `/api/media/${safeOwner}/${fileId}`;
+      return { imageKey, imageUrl, storage: 'r2' };
+    } catch (err) {
+      lastR2Error = err;
+      console.warn('R2 S3 card PNG upload failed:', err);
+    }
   }
 
   // 2. Cloudflare Bearer API token (R2_API_TOKEN / CLOUDFLARE_API_TOKEN starting with cf...)
   if (apiToken) {
-    await ensureR2FolderViaRest(accountId, bucketName, folderPrefix, apiToken);
-    const restUrl = buildRestObjectUrl(accountId, bucketName, imageKey);
-    const resp = await fetch(restUrl, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        'Content-Type': 'image/png',
-      },
-      body: new Uint8Array(pngBuffer),
-    });
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => '');
-      throw new Error(`Cloudflare R2 upload failed (${resp.status}): ${errText.slice(0, 140)}`);
+    try {
+      await ensureR2FolderViaRest(accountId, bucketName, folderPrefix, apiToken);
+      const restUrl = buildRestObjectUrl(accountId, bucketName, imageKey);
+      const resp = await fetch(restUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'image/png',
+        },
+        body: new Uint8Array(pngBuffer),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        throw new Error(`Cloudflare R2 upload failed (${resp.status}): ${errText.slice(0, 140)}`);
+      }
+      const imageUrl = `/api/media/${safeOwner}/${fileId}`;
+      return { imageKey, imageUrl, storage: 'r2' };
+    } catch (err) {
+      lastR2Error = err;
+      console.warn('R2 REST card PNG upload failed:', err);
     }
-    const imageUrl = `/api/media/${safeOwner}/${fileId}`;
-    return { imageKey, imageUrl, storage: 'r2' };
   }
 
-  // 3. Fallback local storage inside .data/media/logtocard/ when R2 keys are not yet configured
+  if (lastR2Error && process.env['VERCEL']) {
+    throw lastR2Error instanceof Error
+      ? lastR2Error
+      : new Error('Cloudflare R2 upload failed.');
+  }
+
+  // 3. Fallback local storage inside .data/media/logtocard/ when R2 is unavailable locally
   const targetPath = resolveLocalMediaPath(folderPrefix, safeOwner, fileId);
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   fs.writeFileSync(targetPath, pngBuffer);

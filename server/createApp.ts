@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
-import express, { Express, NextFunction, Request, Response } from 'express';
+import express from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import {
   consumeOAuthState,
   createOAuthSessionCookie,
@@ -31,7 +32,8 @@ import {
   readR2JsonStrict,
   writeR2Json,
 } from './r2Storage.ts';
-import { CHANGELOG_RELEASES, ChangelogRelease } from '../src/data/changelogs.ts';
+import { CHANGELOG_RELEASES } from '../src/data/changelogs.ts';
+import type { ChangelogRelease } from '../src/data/changelogs.ts';
 import {
   CARD_CREATE_COST,
   chargeUserCredits,
@@ -51,7 +53,7 @@ import {
   syncUserCardsRetentionOnPlanChange,
 } from './retentionService.ts';
 import { sanitizeSvgPayload } from './svgSanitizer.ts';
-import {
+import type {
   StoreData,
   StoredBrandKit,
   StoredCard,
@@ -167,7 +169,9 @@ async function getGoogleCerts(): Promise<Record<string, string>> {
   if (Date.now() < cachedCertsExpiresAt && Object.keys(cachedCerts).length > 0) {
     return cachedCerts;
   }
-  const resp = await fetch(GOOGLE_CERTS_URL);
+  const resp = await fetch(GOOGLE_CERTS_URL, {
+    signal: AbortSignal.timeout(8000),
+  });
   if (!resp.ok) {
     throw new Error('Could not fetch Google public certs');
   }
@@ -311,6 +315,46 @@ function normalizeLayout(raw: unknown): StoredCardLayout {
   };
 }
 
+function normalizeLegacyMediaUrl(rawUrl: string, fallbackKey = ''): string {
+  const url = rawUrl.trim();
+  const deriveFromKey = (key: string): string => {
+    const parts = key.split('/').filter(Boolean);
+    if (parts.length === 3) {
+      const [, ownerSeg, file] = parts;
+      if (ownerSeg.startsWith('assets_')) {
+        return `/api/assets/${ownerSeg.slice('assets_'.length)}/${file}`;
+      }
+      return `/api/media/${ownerSeg}/${file}`;
+    }
+    return '';
+  };
+
+  if (url && /^https:\/\/[^/]*\.r2\.cloudflarestorage\.com\//i.test(url)) {
+    const fromKey = fallbackKey ? deriveFromKey(fallbackKey) : '';
+    if (fromKey) return fromKey;
+    try {
+      const parsed = new URL(url);
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts.length >= 3) {
+        const file = parts[parts.length - 1];
+        const ownerSeg = parts[parts.length - 2];
+        if (ownerSeg.startsWith('assets_')) {
+          return `/api/assets/${ownerSeg.slice('assets_'.length)}/${file}`;
+        }
+        return `/api/media/${ownerSeg}/${file}`;
+      }
+    } catch {
+      // Ignore malformed legacy URL
+    }
+    return '';
+  }
+
+  if (!url && fallbackKey) {
+    return deriveFromKey(fallbackKey);
+  }
+  return url;
+}
+
 function normalizeBrandKit(raw: unknown, fallbackWatermark = ''): StoredBrandKit {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const accentRaw = typeof src['accentColor'] === 'string' ? src['accentColor'].trim() : '';
@@ -327,7 +371,10 @@ function normalizeBrandKit(raw: unknown, fallbackWatermark = ''): StoredBrandKit
     typeof src['watermarkText'] === 'string'
       ? src['watermarkText'].trim().slice(0, 48)
       : fallbackWatermark.trim().slice(0, 48);
-  const logoRaw = typeof src['logoUrl'] === 'string' ? src['logoUrl'].trim().slice(0, 512) : '';
+  const logoRaw =
+    typeof src['logoUrl'] === 'string'
+      ? normalizeLegacyMediaUrl(src['logoUrl']).slice(0, 512)
+      : '';
   return {
     brandName:
       typeof src['brandName'] === 'string' ? src['brandName'].trim().slice(0, 48) : '',
@@ -356,11 +403,11 @@ function normalizeImageMedia(raw: unknown): StoredCardMedia | undefined {
   const src = raw as Record<string, unknown>;
   const bg =
     typeof src['backgroundImageUrl'] === 'string'
-      ? src['backgroundImageUrl'].trim().slice(0, 512)
+      ? normalizeLegacyMediaUrl(src['backgroundImageUrl']).slice(0, 512)
       : '';
   const logo =
     typeof src['logoImageUrl'] === 'string'
-      ? src['logoImageUrl'].trim().slice(0, 512)
+      ? normalizeLegacyMediaUrl(src['logoImageUrl']).slice(0, 512)
       : '';
   const safeBg = bg && isSafeImageUrl(bg) ? bg : '';
   const safeLogo = logo && isSafeImageUrl(logo) ? logo : '';
@@ -461,7 +508,10 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
     archived: Boolean(raw.archived),
     visibility: raw.visibility === 'public' ? 'public' : 'private',
     imageKey: typeof raw.imageKey === 'string' ? raw.imageKey : '',
-    imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
+    imageUrl: normalizeLegacyMediaUrl(
+      typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
+      typeof raw.imageKey === 'string' ? raw.imageKey : ''
+    ),
     layout: normalizeLayout(raw.layout),
     versions,
     likedBy: Array.isArray(raw.likedBy)
@@ -575,25 +625,59 @@ function syncChangelogCardsIntoStore(store: StoreData): boolean {
     dirty = true;
   }
 
-  const existingIds = new Set(store.cards.map((c) => c.id));
+  const byCardId = new Map(store.cards.map((c, idx) => [c.id, idx]));
   const releases = getAllMergedChangelogs(store);
 
   for (const rel of releases) {
     const cardId = buildChangelogCardId(rel.version);
-    if (existingIds.has(cardId)) continue;
+    const targetQuote = rel.cardQuote.slice(0, 260);
+    const targetTheme = VALID_THEMES.has(rel.cardTheme)
+      ? rel.cardTheme
+      : 'pro-obsidian-brass';
+    const targetFont = VALID_FONTS.has(rel.cardFont) ? rel.cardFont : 'fraunces';
+    const targetBadge = rel.cardBadge.slice(0, 40);
+
+    const existingIdx = byCardId.get(cardId);
+    if (existingIdx !== undefined) {
+      const existing = store.cards[existingIdx];
+      if (
+        existing.quote !== targetQuote ||
+        existing.theme !== targetTheme ||
+        existing.font !== targetFont ||
+        existing.modeMeta?.badge !== targetBadge ||
+        existing.expiresAtMs !== null
+      ) {
+        store.cards[existingIdx] = {
+          ...existing,
+          quote: targetQuote,
+          theme: targetTheme,
+          font: targetFont,
+          modeMeta: {
+            ...(existing.modeMeta || {}),
+            badge: targetBadge,
+            ctaText: existing.modeMeta?.ctaText || 'Read Changelog',
+          },
+          expiresAtMs: null,
+          retentionDays: null,
+          updatedAtMs: Math.max(existing.updatedAtMs || 0, rel.releasedAtMs),
+        };
+        dirty = true;
+      }
+      continue;
+    }
 
     const newCard = normalizeCard({
       id: cardId,
       ownerId: OFFICIAL_CHANGELOG_USER_ID,
       ownerUsername: OFFICIAL_CHANGELOG_USERNAME,
-      quote: rel.cardQuote.slice(0, 260),
+      quote: targetQuote,
       author: 'Kontyra Engineering',
-      theme: VALID_THEMES.has(rel.cardTheme) ? rel.cardTheme : 'pro-obsidian-brass',
-      font: VALID_FONTS.has(rel.cardFont) ? rel.cardFont : 'fraunces',
+      theme: targetTheme,
+      font: targetFont,
       aspectRatio: '1:1',
       mode: 'announcement',
       modeMeta: {
-        badge: rel.cardBadge.slice(0, 40),
+        badge: targetBadge,
         ctaText: 'Read Changelog',
       },
       showWatermark: true,
@@ -612,9 +696,11 @@ function syncChangelogCardsIntoStore(store: StoreData): boolean {
       },
       createdAtMs: rel.releasedAtMs,
       updatedAtMs: rel.releasedAtMs,
+      expiresAtMs: null,
+      retentionDays: null,
     });
     store.cards.push(newCard);
-    existingIds.add(cardId);
+    byCardId.set(cardId, store.cards.length - 1);
     dirty = true;
   }
 
@@ -1317,6 +1403,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   app.use('/api/media/upload-asset', express.json({ limit: '5mb' }));
   app.use('/api/backgrounds/admin', express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '64kb' }));
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    if (req.body === undefined || req.body === null || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      req.body = {};
+    }
+    next();
+  });
 
   // --- Kontyra Identity Callback & Auth ---
   app.get('/api/auth/kontyra/url', (req: Request, res: Response) => {
@@ -1590,7 +1682,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   // --- Sign Up: username, fullName, email, password, confirmPassword ---
   app.post('/api/auth/signup', async (req: Request, res: Response) => {
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body || {}) as Record<string, unknown>;
     const usernameCheck = validateUsername(
       typeof body['username'] === 'string' ? body['username'] : ''
     );
@@ -1842,7 +1934,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const plan = body['plan'] === 'pro' ? 'pro' : 'starter';
       const customWatermark =
         typeof body['customWatermark'] === 'string'
@@ -1884,7 +1976,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const userId = req.authUser.id;
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const result = await withStoreLock((store) => {
         const idx = store.users.findIndex((u) => u.id === userId);
         if (idx === -1) {
@@ -1965,7 +2057,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const userId = req.authUser.id;
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const currentPassword =
         typeof body['currentPassword'] === 'string' ? body['currentPassword'] : '';
       const newPassword =
@@ -2268,7 +2360,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
 
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const rawBase64 = typeof body['pngBase64'] === 'string' ? body['pngBase64'].trim() : '';
       const cleanBase64 = rawBase64.replace(/^data:image\/png;base64,/i, '');
       if (!cleanBase64) {
@@ -2292,7 +2384,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(201).json(result);
       } catch (err) {
         console.error('Media upload failed:', err);
-        res.status(500).json({ error: 'Could not upload card PNG.' });
+        res.status(503).json({
+          error:
+            err instanceof Error && err.message
+              ? `Storage service temporarily unavailable: ${err.message}`
+              : 'Storage service temporarily unavailable. Could not upload card PNG.',
+        });
       }
     }
   );
@@ -2356,7 +2453,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const imageKey = typeof body['imageKey'] === 'string' ? body['imageKey'] : '';
       if (!isOwnedImageKey(imageKey, req.authIdentity.uid)) {
         res.status(403).json({ error: 'Forbidden' });
@@ -2375,7 +2472,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const rawDataUrl =
         typeof body['imageBase64'] === 'string' ? body['imageBase64'].trim() : '';
       if (!rawDataUrl) {
@@ -2426,7 +2523,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(201).json(result);
       } catch (err) {
         console.error('Asset upload failed:', err);
-        res.status(500).json({ error: 'Could not upload card image asset.' });
+        res.status(503).json({
+          error:
+            err instanceof Error && err.message
+              ? `Storage service temporarily unavailable: ${err.message}`
+              : 'Storage service temporarily unavailable. Could not upload card image asset.',
+        });
       }
     }
   );
@@ -2585,7 +2687,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
       const quote =
         typeof body['quote'] === 'string' ? body['quote'].trim().slice(0, 2400) : '';
       const author =
@@ -2805,7 +2907,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
 
       const updateResult = await withStoreLock((store) => {
         const idx = store.cards.findIndex((c) => c.id === cardId);
@@ -2935,7 +3037,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       const userId = req.authUser.id;
       const cardId = String(req.params['id'] || '');
-      const body = req.body as Record<string, unknown>;
+      const body = (req.body || {}) as Record<string, unknown>;
 
       const patchResult = await withStoreLock((store) => {
         const idx = store.cards.findIndex((c) => c.id === cardId);

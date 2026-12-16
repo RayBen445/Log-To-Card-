@@ -1,4 +1,4 @@
-import { CardFontId, CardThemeId } from '../types/card';
+import type { CardFontId, CardThemeId } from '../types/card';
 
 export interface ChangelogRelease {
   version: string;

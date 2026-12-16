@@ -1,4 +1,4 @@
-import { Express, NextFunction, Request, Response } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import {
   adminAdjustUserCredits,
   createRedeemCodesBatch,
@@ -9,7 +9,7 @@ import {
   removeOwnCredits,
   transferUserCredits,
 } from './creditsService.ts';
-import { StoreData, StoredUser } from './storeTypes.ts';
+import type { StoreData, StoredUser } from './storeTypes.ts';
 
 export interface CreditRouteDeps {
   readStoreAsync: () => Promise<StoreData>;

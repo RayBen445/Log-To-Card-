@@ -41,6 +41,10 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
   try {
     const app = getApp();
     return app(req as Request, res as Response, (err?: unknown) => {
+      if (!err) {
+        sendJsonFallbackError(res, 404, 'API endpoint not found.');
+        return;
+      }
       console.error('Unhandled Express handler error:', err);
       const message =
         err instanceof Error && err.message

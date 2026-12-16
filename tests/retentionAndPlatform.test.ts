@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createApiApp } from '../server/createApp.ts';
 import { DAY_MS, processCardRetention } from '../server/retentionService.ts';
-import { StoreData } from '../server/storeTypes.ts';
+import type { StoreData } from '../server/storeTypes.ts';
 
 interface TestClient {
   baseUrl: string;
@@ -593,6 +593,29 @@ test('Malformed JSON bodies and unknown /api routes always return structured JSO
     assert.equal(notFound.status, 404);
     assert.ok(notFound.contentType.includes('application/json'));
     assert.equal(typeof notFound.data.error, 'string');
+
+    // Non-JSON / empty body POST must return structured 400 validation error, never 500 TypeError
+    const emptyFormRes = await client.request<{ error: string }>(
+      'POST',
+      '/api/auth/signup',
+      {
+        rawBody: '',
+        contentType: 'text/plain',
+      }
+    );
+    assert.equal(emptyFormRes.status, 400);
+    assert.ok(emptyFormRes.contentType.includes('application/json'));
+    assert.equal(typeof emptyFormRes.data.error, 'string');
+
+    // Explore & Changelogs never expose r2.cloudflarestorage.com or internal inbox terms
+    const explore = await client.request<{
+      cards: Array<{ quote: string; imageUrl?: string }>;
+    }>('GET', '/api/explore');
+    assert.equal(explore.status, 200);
+    for (const card of explore.data.cards) {
+      assert.equal((card.imageUrl || '').includes('r2.cloudflarestorage.com'), false);
+      assert.equal(/founder inbox/i.test(card.quote), false);
+    }
   } finally {
     await cleanup();
   }
