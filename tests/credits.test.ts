@@ -16,7 +16,11 @@ interface TestClient {
   ) => Promise<{ status: number; data: T }>;
 }
 
-async function createTestServer(): Promise<{ client: TestClient; cleanup: () => Promise<void> }> {
+async function createTestServer(): Promise<{
+  client: TestClient;
+  storePath: string;
+  cleanup: () => Promise<void>;
+}> {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'logtocard-credits-test-'));
   const storePath = path.join(tempDir, 'store.json');
   const app = createApiApp({ storePath, disableR2: true });
@@ -60,6 +64,7 @@ async function createTestServer(): Promise<{ client: TestClient; cleanup: () => 
 
   return {
     client,
+    storePath,
     async cleanup() {
       await client.close();
       await fs.rm(tempDir, { recursive: true, force: true });
@@ -219,6 +224,91 @@ test('Initial 30 credits granted once, never auto-restored, and card lifecycle b
   }
 });
 
+test('Previously saved uncharged cards reduce a Starter balance once without double-charging paid cards', async () => {
+  const { client, storePath, cleanup } = await createTestServer();
+  try {
+    const alice = await signupUser(client, {
+      username: 'legacy_creator',
+      fullName: 'Legacy Creator',
+      email: 'legacy@example.com',
+    });
+
+    const billedCard = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: alice.token,
+        body: { quote: 'Already billed card', author: '@legacy_creator' },
+      }
+    );
+    assert.equal(billedCard.status, 201);
+
+    const store = JSON.parse(await fs.readFile(storePath, 'utf8')) as {
+      users: Array<Record<string, unknown>>;
+      cards: Array<Record<string, unknown>>;
+      creditLedger: Array<Record<string, unknown>>;
+    };
+    const user = store.users.find((candidate) => candidate.id === alice.user.id);
+    assert.ok(user);
+    const initializedAt = user.creditsInitializedAt;
+    assert.equal(typeof initializedAt, 'number');
+    delete user.legacyCardCreditsAdjusted;
+
+    for (const id of ['legacy-card-1', 'legacy-card-2']) {
+      store.cards.push({
+        id,
+        ownerId: alice.user.id,
+        quote: 'Saved before the credit allowance',
+        author: '@legacy_creator',
+        theme: 'midnight-dark',
+        font: 'sans',
+        aspectRatio: '1:1',
+        showWatermark: true,
+        archived: false,
+        visibility: 'private',
+        imageKey: '',
+        imageUrl: '',
+        exportCount: 0,
+        viewCount: 0,
+        lastExportedAtMs: 0,
+        createdAtMs: Number(initializedAt) - 1000,
+        updatedAtMs: Number(initializedAt) - 1000,
+      });
+    }
+    await fs.writeFile(storePath, JSON.stringify(store), 'utf8');
+
+    const summary = await client.request<{
+      balance: number;
+      totalSpent: number;
+      transactions: Array<{ type: string; amount: number; referenceId: string }>;
+    }>('GET', '/api/credits/summary', { token: alice.token });
+    assert.equal(summary.status, 200);
+    assert.equal(summary.data.balance, 24);
+    assert.equal(summary.data.totalSpent, 6);
+    assert.equal(
+      summary.data.transactions.filter((transaction) => transaction.type === 'legacy_card_adjustment')
+        .length,
+      2
+    );
+    assert.equal(
+      summary.data.transactions.some(
+        (transaction) => transaction.type === 'legacy_card_adjustment' && transaction.referenceId === billedCard.data.card.id
+      ),
+      false
+    );
+
+    const repeatedSummary = await client.request<{ balance: number; totalSpent: number }>(
+      'GET',
+      '/api/credits/summary',
+      { token: alice.token }
+    );
+    assert.equal(repeatedSummary.data.balance, 24);
+    assert.equal(repeatedSummary.data.totalSpent, 6);
+  } finally {
+    await cleanup();
+  }
+});
+
 test('Atomic concurrency, recipient lookup privacy, irreversible transfers, notifications, and voluntary credit removal', async () => {
   const { client, cleanup } = await createTestServer();
   try {
@@ -352,6 +442,197 @@ test('Atomic concurrency, recipient lookup privacy, irreversible transfers, noti
   }
 });
 
+test('Owner access toggles, targeted Pro trials, global trials, and announcements are owner-only', async () => {
+  const { client, storePath, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'owner_account',
+      fullName: 'Owner Account',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const member = await signupUser(client, {
+      username: 'trial_member',
+      fullName: 'Trial Member',
+      email: 'trial@example.com',
+    });
+    const stranger = await signupUser(client, {
+      username: 'normal_member',
+      fullName: 'Normal Member',
+      email: 'normal@example.com',
+    });
+
+    const forbidden = await client.request('PATCH', '/api/owner/self-entitlements', {
+      token: stranger.token,
+      body: { unlimitedCreditsEnabled: true },
+    });
+    assert.equal(forbidden.status, 403);
+
+    const unlimitedOn = await client.request<{
+      unlimitedCreditsEnabled: boolean;
+    }>('PATCH', '/api/owner/self-entitlements', {
+      token: owner.token,
+      body: { unlimitedCreditsEnabled: true },
+    });
+    assert.equal(unlimitedOn.status, 200);
+    assert.equal(unlimitedOn.data.unlimitedCreditsEnabled, true);
+
+    const ownerCard = await client.request<{ card: { id: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: owner.token,
+        body: { quote: 'Owner unlimited mode', author: '@owner_account' },
+      }
+    );
+    assert.equal(ownerCard.status, 201);
+    const afterOwnerCard = await client.request<{
+      balance: number;
+      unlimitedCreditsEnabled: boolean;
+      transactions: Array<{ type: string; amount: number; metadata?: Record<string, unknown> }>;
+    }>('GET', '/api/credits/summary', { token: owner.token });
+    assert.equal(afterOwnerCard.data.balance, 30);
+    assert.equal(afterOwnerCard.data.unlimitedCreditsEnabled, true);
+    assert.equal(
+      afterOwnerCard.data.transactions.find(
+        (transaction) => transaction.type === 'card_create'
+      )?.amount,
+      0
+    );
+
+    const turnUnlimitedOff = await client.request(
+      'PATCH',
+      '/api/owner/self-entitlements',
+      { token: owner.token, body: { unlimitedCreditsEnabled: false } }
+    );
+    assert.equal(turnUnlimitedOff.status, 200);
+    const ownerBalanceReset = await client.request(
+      'POST',
+      '/api/owner/credits/adjust',
+      {
+        token: owner.token,
+        body: { username: 'owner_account', delta: -30, reason: 'Test balance reset' },
+      }
+    );
+    assert.equal(ownerBalanceReset.status, 200);
+    const blockedOwnerCard = await client.request('POST', '/api/cards', {
+      token: owner.token,
+      body: { quote: 'Must respect normal balance when disabled' },
+    });
+    assert.equal(blockedOwnerCard.status, 402);
+    await client.request('PATCH', '/api/owner/self-entitlements', {
+      token: owner.token,
+      body: { unlimitedCreditsEnabled: true },
+    });
+    const ownerCardAtZero = await client.request('POST', '/api/cards', {
+      token: owner.token,
+      body: { quote: 'Unlimited mode works at zero balance' },
+    });
+    assert.equal(ownerCardAtZero.status, 201);
+    const zeroBalanceSummary = await client.request<{ balance: number }>(
+      'GET',
+      '/api/credits/summary',
+      { token: owner.token }
+    );
+    assert.equal(zeroBalanceSummary.data.balance, 0);
+
+    const ownerPlanPro = await client.request<{ plan: string }>(
+      'PATCH',
+      '/api/owner/self-entitlements',
+      { token: owner.token, body: { plan: 'pro' } }
+    );
+    assert.equal(ownerPlanPro.status, 200);
+    assert.equal(ownerPlanPro.data.plan, 'pro');
+    const ownerSession = await client.request<{ user: { plan: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: owner.token }
+    );
+    assert.equal(ownerSession.data.user.plan, 'pro');
+    const ownerPlanStarter = await client.request<{ plan: string }>(
+      'PATCH',
+      '/api/owner/self-entitlements',
+      { token: owner.token, body: { plan: 'starter' } }
+    );
+    assert.equal(ownerPlanStarter.data.plan, 'starter');
+
+    const targetedTrial = await client.request<{ affectedUsers: number }>(
+      'POST',
+      '/api/owner/pro-trials',
+      {
+        token: owner.token,
+        body: { target: 'users', days: 3, identifiers: ['trial@example.com'] },
+      }
+    );
+    assert.equal(targetedTrial.status, 200);
+    assert.equal(targetedTrial.data.affectedUsers, 1);
+    const memberSession = await client.request<{
+      user: { plan: string; proTrialExpiresAtMs: number };
+    }>('GET', '/api/auth/me', { token: member.token });
+    assert.equal(memberSession.data.user.plan, 'pro');
+    assert.ok(memberSession.data.user.proTrialExpiresAtMs > Date.now());
+    const storeWithActiveTrial = JSON.parse(await fs.readFile(storePath, 'utf8')) as {
+      users: Array<Record<string, unknown>>;
+    };
+    const trialMemberRecord = storeWithActiveTrial.users.find(
+      (user) => user.id === member.user.id
+    );
+    assert.ok(trialMemberRecord);
+    trialMemberRecord.proTrialExpiresAtMs = Date.now() - 1;
+    await fs.writeFile(storePath, JSON.stringify(storeWithActiveTrial), 'utf8');
+    const expiredTrialSession = await client.request<{ user: { plan: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: member.token }
+    );
+    assert.equal(expiredTrialSession.data.user.plan, 'starter');
+
+    const globalTrial = await client.request<{ affectedUsers: number }>(
+      'POST',
+      '/api/owner/pro-trials',
+      { token: owner.token, body: { target: 'all', days: 2 } }
+    );
+    assert.equal(globalTrial.status, 200);
+    assert.ok(globalTrial.data.affectedUsers >= 2);
+    const futureMember = await signupUser(client, {
+      username: 'future_trial_member',
+      fullName: 'Future Trial Member',
+      email: 'future-trial@example.com',
+    });
+    const futureMemberSession = await client.request<{ user: { plan: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: futureMember.token }
+    );
+    assert.equal(futureMemberSession.data.user.plan, 'pro');
+
+    const announcement = await client.request<{ recipientCount: number }>(
+      'POST',
+      '/api/owner/announcements',
+      {
+        token: owner.token,
+        body: {
+          target: 'users',
+          identifiers: ['trial_member'],
+          title: 'New feature',
+          message: 'A new feature is now available.',
+        },
+      }
+    );
+    assert.equal(announcement.status, 201);
+    assert.equal(announcement.data.recipientCount, 1);
+    const memberCredits = await client.request<{
+      notifications: Array<{ title: string; message: string }>;
+    }>('GET', '/api/credits/summary', { token: member.token });
+    assert.ok(
+      memberCredits.data.notifications.some(
+        (notification) => notification.title === 'New feature'
+      )
+    );
+  } finally {
+    await cleanup();
+  }
+});
+
 test('Redeem code limits, batch creation, attempt history, brute-force limiter, and owner adjustments/config', async () => {
   const { client, cleanup } = await createTestServer();
   try {
@@ -389,6 +670,36 @@ test('Redeem code limits, batch creation, attempt history, brute-force limiter, 
     );
     assert.equal(singleCreate.status, 201);
     assert.equal(singleCreate.data.codes[0].code, 'SHIP-25');
+
+    const publicCode = await client.request<{ codes: Array<{ id: string; code: string }> }>(
+      'POST',
+      '/api/owner/redeem-codes',
+      {
+        token: owner.token,
+        body: {
+          code: 'PUBLIC-WELCOME',
+          creditReward: 12,
+          maxUses: 3,
+          maxUsesPerUser: 1,
+          isPublic: true,
+          note: 'Public launch offer',
+        },
+      }
+    );
+    assert.equal(publicCode.status, 201);
+
+    const availableBeforeRedeem = await client.request<{
+      codes: Array<Record<string, unknown>>;
+    }>('GET', '/api/credits/available-codes', { token: member.token });
+    assert.equal(availableBeforeRedeem.status, 200);
+    assert.deepEqual(
+      availableBeforeRedeem.data.codes.map((code) => code.code),
+      ['PUBLIC-WELCOME']
+    );
+    assert.deepEqual(
+      Object.keys(availableBeforeRedeem.data.codes[0]).sort(),
+      ['code', 'createdAtMs', 'creditReward', 'expiresAtMs', 'id', 'note'].sort()
+    );
 
     const batchCreate = await client.request<{ codes: Array<{ id: string; code: string }> }>(
       'POST',
@@ -469,6 +780,16 @@ test('Redeem code limits, batch creation, attempt history, brute-force limiter, 
     assert.equal(okRedeem.data.creditsAwarded, 25);
     assert.equal(okRedeem.data.summary.balance, 55);
 
+    const redeemPublicCode = await client.request('POST', '/api/credits/redeem', {
+      token: member.token,
+      body: { code: 'PUBLIC-WELCOME', idempotencyKey: 'rdm_public' },
+    });
+    assert.equal(redeemPublicCode.status, 200);
+    const availableAfterRedeem = await client.request<{
+      codes: Array<{ code: string }>;
+    }>('GET', '/api/credits/available-codes', { token: member.token });
+    assert.equal(availableAfterRedeem.data.codes.length, 0);
+
     const idempotentRedeem = await client.request<{
       deduplicated: boolean;
       summary: { balance: number };
@@ -478,7 +799,7 @@ test('Redeem code limits, batch creation, attempt history, brute-force limiter, 
     });
     assert.equal(idempotentRedeem.status, 200);
     assert.equal(idempotentRedeem.data.deduplicated, true);
-    assert.equal(idempotentRedeem.data.summary.balance, 55);
+    assert.equal(idempotentRedeem.data.summary.balance, 67);
 
     const secondPerUser = await client.request('POST', '/api/credits/redeem', {
       token: member.token,
@@ -499,7 +820,7 @@ test('Redeem code limits, batch creation, attempt history, brute-force limiter, 
       body: { username: 'regular_user', delta: -5, reason: 'Correction test' },
     });
     assert.equal(adj.status, 200);
-    assert.equal(adj.data.balance, 50);
+    assert.equal(adj.data.balance, 62);
 
     const cfgPatch = await client.request<{
       config: { proRetentionDays: number | null; proStorageLimit: number; creditPurchasesEnabled: boolean };

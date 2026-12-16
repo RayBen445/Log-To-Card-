@@ -1,5 +1,6 @@
 export type CreditTransactionType =
   | 'initial_grant'
+  | 'legacy_card_adjustment'
   | 'card_create'
   | 'card_renew'
   | 'transfer_out'
@@ -72,6 +73,7 @@ export interface CreditPurchaseReadiness {
 
 export interface CreditSummary {
   balance: number;
+  unlimitedCreditsEnabled: boolean;
   totalReceived: number;
   totalSpent: number;
   creditsInitializedAt: number | null;
@@ -94,6 +96,16 @@ export interface RedeemCodeRecord {
   expiresAtMs?: number | null;
   createdAtMs: number;
   createdByUserId: string;
+  isPublic?: boolean;
+  note?: string;
+}
+
+export interface AvailableRedeemCode {
+  id: string;
+  code: string;
+  creditReward: number;
+  expiresAtMs?: number | null;
+  createdAtMs: number;
   note?: string;
 }
 
@@ -107,6 +119,7 @@ export interface PlatformConfig {
   autoDeleteExpiredCards?: boolean;
   proStorageLimit: number;
   proCreditAllocation: number | null;
+  globalProTrialExpiresAtMs: number | null;
   creditPurchasesEnabled: boolean;
   creditPurchaseProvider: 'unconfigured';
   updatedAtMs: number;

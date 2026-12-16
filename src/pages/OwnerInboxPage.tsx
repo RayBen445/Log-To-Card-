@@ -40,6 +40,7 @@ interface OwnerInboxPageProps {
   isSignedIn: boolean;
   isOwner: boolean;
   getToken: () => Promise<string | null>;
+  onEntitlementsUpdated: () => Promise<void>;
   onUnreadCountChange?: (count: number) => void;
   onOpenCreatorProfile: (username: string) => void;
   onNavigateFeedback: () => void;
@@ -53,6 +54,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
   isSignedIn,
   isOwner,
   getToken,
+  onEntitlementsUpdated,
   onUnreadCountChange,
   onOpenCreatorProfile,
   onNavigateFeedback,
@@ -441,6 +443,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
         <OwnerCreditsAdmin
           getToken={getToken}
           mode={adminTab === 'codes' ? 'codes' : 'config'}
+          onEntitlementsUpdated={onEntitlementsUpdated}
         />
       ) : (
         <>

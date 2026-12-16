@@ -5,11 +5,15 @@ export type AppPage =
   | 'marketplace'
   | 'feedback'
   | 'inbox'
+  | 'admin'
   | 'profile'
   | 'signin'
   | 'signup'
   | 'dashboard'
   | 'account'
+  | 'credits'
+  | 'brand-kit'
+  | 'changelog'
   | 'background-admin'
   | 'shared-card'
   | 'docs';
@@ -38,7 +42,9 @@ export interface ClipQueryParams {
 export interface ParsedRoute {
   page: AppPage;
   docSection: DocPageId;
+  adminTab?: 'inbox' | 'backgrounds';
   profileUsername?: string;
+  changelogVersion?: string;
   shareCardId?: string;
   clipQuery?: ClipQueryParams;
 }
@@ -46,8 +52,6 @@ export interface ParsedRoute {
 const DOC_SLUGS: Record<string, DocPageId> = {
   '/docs': 'docs',
   '/shortcuts': 'shortcuts',
-  '/changelog': 'changelog',
-  '/brand-kit': 'brand-kit',
   '/terms': 'terms',
   '/privacy': 'privacy',
   '/cookies': 'cookies',
@@ -93,16 +97,34 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/explore') return { page: 'explore', docSection: 'docs', clipQuery };
   if (clean === '/marketplace') return { page: 'marketplace', docSection: 'docs', clipQuery };
   if (clean === '/feedback') return { page: 'feedback', docSection: 'docs', clipQuery };
-  if (clean === '/inbox') return { page: 'inbox', docSection: 'docs', clipQuery };
+  if (clean === '/admin') {
+    const tab = new URLSearchParams(search).get('tab');
+    return {
+      page: 'admin',
+      docSection: 'docs',
+      adminTab: tab === 'backgrounds' ? 'backgrounds' : 'inbox',
+      clipQuery,
+    };
+  }
+  if (clean === '/inbox') return { page: 'admin', docSection: 'docs', adminTab: 'inbox', clipQuery };
   if (clean === '/signin') return { page: 'signin', docSection: 'docs', clipQuery };
   if (clean === '/signup') return { page: 'signup', docSection: 'docs', clipQuery };
   if (clean === '/dashboard') return { page: 'dashboard', docSection: 'docs', clipQuery };
   if (clean === '/account') return { page: 'account', docSection: 'docs', clipQuery };
+  if (clean === '/credits') return { page: 'credits', docSection: 'docs', clipQuery };
+  if (clean === '/brand-kit') return { page: 'brand-kit', docSection: 'docs', clipQuery };
+  if (clean === '/changelog') return { page: 'changelog', docSection: 'docs', clipQuery };
+  if (clean.startsWith('/changelog/')) {
+    const version = clean.slice('/changelog/'.length);
+    if (/^[a-zA-Z0-9._-]{1,32}$/.test(version)) {
+      return { page: 'changelog', docSection: 'docs', changelogVersion: version, clipQuery };
+    }
+  }
   if (clean.startsWith('/c/') && clean.length > 3) {
     const cardId = clean.slice(3).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
     if (cardId) return { page: 'shared-card', docSection: 'docs', shareCardId: cardId, clipQuery };
   }
-  if (clean === '/background-admin') return { page: 'background-admin', docSection: 'docs', clipQuery };
+  if (clean === '/background-admin') return { page: 'admin', docSection: 'docs', adminTab: 'backgrounds', clipQuery };
 
   if (clean.startsWith('/@') && clean.length > 2) {
     const username = clean.slice(2).toLowerCase().replace(/[^a-z0-9_]/g, '');

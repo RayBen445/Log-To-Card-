@@ -195,6 +195,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   );
 
   const isViewer = Boolean(activeTeam && activeTeamRole === 'viewer');
+  const isCreateCreditBlocked = Boolean(
+    creditSummary &&
+      !creditSummary.unlimitedCreditsEnabled &&
+      creditSummary.balance < creditSummary.costs.createCard
+  );
+  const isRenewCreditBlocked = Boolean(
+    creditSummary &&
+      !creditSummary.unlimitedCreditsEnabled &&
+      creditSummary.balance < renewCardCost
+  );
 
   const expiringCards = useMemo(() => {
     return cards
@@ -507,6 +517,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             New Card
           </button>
         </div>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-2 rounded-xl border border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-[#27272A] dark:bg-[#121215] sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-2.5">
+          <Link2 className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
+          <div>
+            <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              Need a direct image link?
+            </p>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              On a card, choose <span className="font-semibold">Copy image link</span>. The card must be public, active, and have a saved PNG snapshot.
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[10px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
+          PUBLIC + PNG SNAPSHOT
+        </span>
       </div>
 
       {/* 4-Card Workspace Stats Strip */}
@@ -1139,10 +1166,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {retention.canRenew && onRenewCard && serverToken && (
                     <button
                       type="button"
-                      disabled={isBusy || isViewer}
+                      disabled={isBusy || isViewer || isRenewCreditBlocked}
                       title={
                         isViewer
                           ? 'Viewer access is read-only'
+                          : isRenewCreditBlocked
+                            ? 'Not enough credits to renew retention'
                           : `Renew card retention for +30 days (${renewCardCost} credits)`
                       }
                       onClick={() =>
@@ -1161,8 +1190,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <button
                     type="button"
-                    disabled={isBusy || isViewer}
-                    title={isViewer ? 'Viewer access is read-only' : 'Duplicate card'}
+                    disabled={isBusy || isViewer || isCreateCreditBlocked}
+                    title={
+                      isViewer
+                        ? 'Viewer access is read-only'
+                        : isCreateCreditBlocked
+                          ? 'Not enough credits to create a duplicate'
+                          : 'Duplicate card'
+                    }
                     aria-label="Duplicate card"
                     onClick={() =>
                       void handleAction(item.id, 'Card duplicated.', () =>
@@ -1255,7 +1290,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         setStatusNote('Could not copy the image link. Check clipboard permissions.');
                       }
                     }}
-                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-[11px] font-medium text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 transition-colors hover:border-zinc-500 hover:bg-zinc-50 hover:text-zinc-950 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-[#27272A] dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     aria-label="Copy image link"
                   >
                     <Link2 className="h-3.5 w-3.5" />

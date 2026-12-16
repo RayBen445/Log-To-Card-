@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { CHANGELOG_RELEASES, ChangelogRelease } from '../data/changelogs';
+import { CHANGELOG_RELEASES, type ChangelogRelease } from '../data/changelogs';
 import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
 import { DocPageId } from '../types/routes';
 
 interface DocsPageProps {
   activeSection: DocPageId;
   onSelectSection: (section: DocPageId) => void;
+  onOpenChangelogRelease: (version: string) => void;
   onNavigateHome: () => void;
 }
 
@@ -43,6 +44,7 @@ const NAV_GROUPS: {
 export const DocsPage: React.FC<DocsPageProps> = ({
   activeSection,
   onSelectSection,
+  onOpenChangelogRelease,
   onNavigateHome,
 }) => {
   const [supportEmail, setSupportEmail] = useState('');
@@ -259,15 +261,15 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   4. Credit Economy &amp; Card Retention
                 </h2>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Every new Free Starter account receives a one-time allocation of <strong className="text-zinc-950 dark:text-white">30 credits</strong> (up to 15 newly saved cards). Editing saved cards and downloading PNG exports are always free.
+                  Every new Free Starter account receives a one-time allocation of <strong className="text-zinc-950 dark:text-white">30 credits</strong> (2 credits per new card, up to 15 cards). Existing uncharged cards on legacy accounts count against this allowance. Extra credits can fund more cards up to the 25-card Starter storage cap. Editing saved cards and downloading PNG exports are always free.
                 </p>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
-                  <li>New card / Duplicate card: 2 credits</li>
+                  <li>New Card / Duplicate card: 2 credits</li>
                   <li>Renew card retention (+30 days): 2 credits</li>
                   <li>Edit existing card / Download PNG: 0 credits (Free)</li>
                   <li>Free Card Retention: 30 days with 7d, 3d &amp; 24h alerts before auto-deletion</li>
                   <li>Pro Retention: Extended retention policy configured by your workspace tier</li>
-                  <li>Sharing &amp; Codes: Transfer credits by @username, redeem promo codes, or retire unused credits in Account / Dashboard</li>
+                  <li>Credits: Check your balance and history, transfer credits by @username, redeem promo codes, or retire unused credits from the Credits page, Account, or Dashboard. Existing uncharged cards count toward the one-time 30-credit allowance.</li>
                 </ul>
               </div>
             </div>
@@ -312,30 +314,27 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   Changelog
                 </h1>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Product updates shipped by the Kontyra engineering team. Each release automatically generates an Announcement Card in public Explore.
+                  Product updates shipped by the LogToCard team. Open a release for details and a shareable page.
                 </p>
               </div>
-              <div className="space-y-6 border-t border-zinc-200 pt-6 dark:border-[#27272A]">
+              <div className="space-y-3 border-t border-zinc-200 pt-6 dark:border-[#27272A]">
                 {changelogs.map((rel) => (
-                  <div key={rel.version}>
-                    <div className="text-xs font-mono text-zinc-500">
+                  <button
+                    key={rel.version}
+                    type="button"
+                    onClick={() => onOpenChangelogRelease(rel.version)}
+                    className="w-full rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#121215] dark:hover:border-zinc-600"
+                  >
+                    <span className="text-xs font-mono text-zinc-500">
                       {rel.version} · {rel.dateLabel}
-                    </div>
-                    <h2 className="mt-1 text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                    </span>
+                    <span className="mt-1 block text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                       {rel.title}
-                    </h2>
-                    {rel.bullets && rel.bullets.length > 0 ? (
-                      <ul className="mt-2 list-disc pl-5 space-y-1 text-zinc-600 dark:text-zinc-400">
-                        {rel.bullets.map((b, i) => (
-                          <li key={i}>{b}</li>
-                        ))}
-                      </ul>
-                    ) : rel.summary ? (
-                      <p className="mt-1.5 text-zinc-600 dark:text-zinc-400">
-                        {rel.summary}
-                      </p>
-                    ) : null}
-                  </div>
+                    </span>
+                    <span className="mt-1.5 block text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+                      {rel.summary || rel.bullets?.[0] || rel.cardQuote}
+                    </span>
+                  </button>
                 ))}
               </div>
             </div>

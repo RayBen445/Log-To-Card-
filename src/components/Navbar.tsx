@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Coins,
   Globe,
   HelpCircle,
   Home,
@@ -13,7 +14,9 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  Palette,
   Sparkles,
+  ShieldCheck,
   Store,
   Sun,
   Tag,
@@ -32,6 +35,9 @@ interface NavbarProps {
   userLabel: string | null;
   providerLabel: string | null;
   savedCount: number;
+  creditBalance?: number | null;
+  unlimitedCreditsEnabled?: boolean;
+  loadingCredits?: boolean;
   onToggleTheme: () => void;
   onNavigateHomeSection: (sectionId?: string) => void;
   onNavigatePage: (page: AppPage) => void;
@@ -48,6 +54,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   userLabel,
   providerLabel,
   savedCount,
+  creditBalance = null,
+  unlimitedCreditsEnabled = false,
+  loadingCredits = false,
   onToggleTheme,
   onNavigateHomeSection,
   onNavigatePage,
@@ -198,6 +207,36 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => onNavigatePage('credits')}
+                    aria-label={`Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                      currentPage === 'credits'
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Coins className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Credits</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                      {unlimitedCreditsEnabled
+                        ? '∞'
+                        : creditBalance ?? (loadingCredits ? '…' : '—')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('brand-kit')}
+                    className={navBtnClass(currentPage === 'brand-kit')}
+                  >
+                    <Palette className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Brand Kit</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => onNavigatePage('explore')}
                     className={navBtnClass(currentPage === 'explore' || currentPage === 'profile')}
                   >
@@ -224,32 +263,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
 
                   {isOwner && (
-                    <>
                     <button
                       type="button"
-                      onClick={() => onNavigatePage('background-admin')}
-                      className={navBtnClass(currentPage === 'background-admin')}
-                    >
-                      <Layers className="h-4 w-4 shrink-0" />
-                      <span className="truncate">Background Library</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigatePage('inbox')}
+                      onClick={() => onNavigatePage('admin')}
                       className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                        currentPage === 'inbox'
+                        currentPage === 'admin'
                           ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
                           : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
                         <Inbox className="h-4 w-4 shrink-0" />
-                        <span className="truncate">Founder Inbox</span>
+                        <span className="truncate">Admin</span>
                       </span>
                       {unreadOwnerCount > 0 && (
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0 ${
-                            currentPage === 'inbox'
+                            currentPage === 'admin'
                               ? 'bg-white/20 text-white dark:bg-[#09090B]/15 dark:text-[#09090B]'
                               : 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
                           }`}
@@ -258,7 +288,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </span>
                       )}
                     </button>
-                    </>
                   )}
 
                   <button
@@ -505,16 +534,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {([
                   { page: 'studio', label: 'Studio', icon: LayoutTemplate },
                   { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+                  { page: 'credits', label: 'Credits', icon: Coins },
+                  { page: 'brand-kit', label: 'Brand Kit', icon: Palette },
                   { page: 'explore', label: 'Explore', icon: Globe },
                   { page: 'marketplace', label: 'Marketplace', icon: Store },
                   { page: 'feedback', label: 'Feedback', icon: MessageSquare },
                     ...(isOwner
-                      ? ([
-                          { page: 'background-admin', label: 'Background Library', icon: Layers },
-                          { page: 'inbox', label: 'Founder Inbox', icon: Inbox },
-                        ] as const)
-
-                    : []),
+                      ? ([{ page: 'admin', label: 'Admin', icon: ShieldCheck }] as const)
+                      : []),
                   { page: 'account', label: 'Account', icon: User },
                   { page: 'home', label: 'Landing Page', icon: Home },
                   { page: 'docs', label: 'Documentation', icon: BookOpen },
@@ -534,7 +561,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {page === 'dashboard' && (
                       <span className="ml-auto font-mono text-xs tabular-nums">{savedCount}</span>
                     )}
-                    {page === 'inbox' && unreadOwnerCount > 0 && (
+                    {page === 'credits' && (
+                      <span className="ml-auto font-mono text-xs tabular-nums">
+                        {unlimitedCreditsEnabled
+                          ? '∞'
+                          : creditBalance ?? (loadingCredits ? '…' : '—')}
+                      </span>
+                    )}
+                    {page === 'brand-kit' && (
+                      <span className="ml-auto text-[10px] font-medium text-zinc-500">
+                        Edit
+                      </span>
+                    )}
+                    {page === 'admin' && unreadOwnerCount > 0 && (
                       <span className="ml-auto font-mono text-xs font-bold tabular-nums">
                         {unreadOwnerCount}
                       </span>
@@ -665,7 +704,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               : 'translate-y-full pointer-events-none'
           }`}
         >
-          <div className="grid grid-cols-4 h-14">
+          <div className="grid grid-cols-5 h-14">
             <button
               type="button"
               onClick={() => onNavigatePage('studio')}
@@ -712,6 +751,29 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
               <Globe className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">Explore</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigatePage('credits')}
+              aria-label={`Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`}
+              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                currentPage === 'credits'
+                  ? 'text-zinc-950 dark:text-white font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+              }`}
+            >
+              {currentPage === 'credits' && (
+                <span className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+              )}
+              <Coins className="h-[18px] w-[18px] shrink-0" />
+              <span className="truncate">
+                {unlimitedCreditsEnabled
+                  ? '∞ credits'
+                  : creditBalance !== null
+                    ? `${creditBalance} cr`
+                    : 'Credits'}
+              </span>
             </button>
 
             <button

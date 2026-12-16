@@ -24,15 +24,17 @@ import { WallOfCardsSection } from './components/WallOfCardsSection';
 import { WorkflowSection } from './components/WorkflowSection';
 import { auth, googleProvider } from './lib/firebase';
 import { AccountPage } from './pages/AccountPage';
-import { BackgroundLibraryAdminPage } from './pages/BackgroundLibraryAdminPage';
+import { AdminPage } from './pages/AdminPage';
 import { AuthPage } from './pages/AuthPage';
+import { BrandKitPage } from './pages/BrandKitPage';
+import { ChangelogPage } from './pages/ChangelogPage';
 import { CreatorProfilePage } from './pages/CreatorProfilePage';
+import { CreditsPage } from './pages/CreditsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocsPage } from './pages/DocsPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MarketplacePage } from './pages/MarketplacePage';
-import { OwnerInboxPage } from './pages/OwnerInboxPage';
 import { SharedCardPage } from './pages/SharedCardPage';
 import {
   apiChangePassword,
@@ -190,7 +192,13 @@ function MainApp() {
   const navigate = useCallback(
     (
       page: AppPage,
-      options?: { docSection?: DocPageId; scrollToId?: string; username?: string }
+      options?: {
+        adminTab?: 'inbox' | 'backgrounds';
+        changelogVersion?: string;
+        docSection?: DocPageId;
+        scrollToId?: string;
+        username?: string;
+      }
     ) => {
       let targetPath = '/';
       if (page === 'studio') targetPath = '/studio';
@@ -199,9 +207,20 @@ function MainApp() {
       else if (page === 'explore') targetPath = '/explore';
       else if (page === 'marketplace') targetPath = '/marketplace';
       else if (page === 'feedback') targetPath = '/feedback';
-      else if (page === 'inbox') targetPath = '/inbox';
+      else if (page === 'inbox') targetPath = '/admin?tab=inbox';
+      else if (page === 'admin') {
+        targetPath =
+          options?.adminTab === 'backgrounds' ? '/admin?tab=backgrounds' : '/admin';
+      } else if (page === 'background-admin') targetPath = '/admin?tab=backgrounds';
       else if (page === 'dashboard') targetPath = '/dashboard';
       else if (page === 'account') targetPath = '/account';
+      else if (page === 'credits') targetPath = '/credits';
+      else if (page === 'brand-kit') targetPath = '/brand-kit';
+      else if (page === 'changelog') {
+        targetPath = options?.changelogVersion
+          ? `/changelog/${encodeURIComponent(options.changelogVersion)}`
+          : '/changelog';
+      }
       else if (page === 'profile' && options?.username) {
         targetPath = `/@${options.username.replace(/^@/, '').toLowerCase()}`;
       } else if (page === 'docs') {
@@ -214,9 +233,19 @@ function MainApp() {
       }
 
       setRoute({
-        page,
+        page:
+          page === 'inbox' || page === 'background-admin'
+            ? 'admin'
+            : page,
         docSection: options?.docSection || 'docs',
+        adminTab:
+          page === 'background-admin'
+            ? 'backgrounds'
+            : page === 'inbox'
+              ? 'inbox'
+              : options?.adminTab,
         profileUsername: options?.username?.replace(/^@/, '').toLowerCase(),
+        changelogVersion: page === 'changelog' ? options?.changelogVersion : undefined,
       });
 
       if (options?.scrollToId) {
@@ -415,6 +444,12 @@ function MainApp() {
   );
   const [unreadOwnerCount, setUnreadOwnerCount] = useState(0);
 
+  useEffect(() => {
+    if (accessReady && route.page === 'admin' && !isOwner) {
+      navigate(isSignedIn ? 'studio' : 'home');
+    }
+  }, [accessReady, isOwner, isSignedIn, navigate, route.page]);
+
   const userLabel = serverUser
     ? `@${serverUser.username}`
     : fbUser?.displayName || fbUser?.email || null;
@@ -436,7 +471,13 @@ function MainApp() {
         ? 'owner'
         : activeTeam.members.find((m) => m.userId === serverUser.id)?.role || null
       : null;
-  const activePlan: PlanTier = serverUser ? serverUser.plan : fbWorkspace.plan;
+  const activePlan: PlanTier = serverUser
+    ? serverUser.basePlan === 'pro' ||
+      (serverUser.basePlan === undefined && serverUser.plan === 'pro') ||
+      (serverUser.proTrialExpiresAtMs ?? 0) > Date.now()
+      ? 'pro'
+      : 'starter'
+    : fbWorkspace.plan;
   const activeWatermark = activeTeam
     ? activeTeam.brandKit.watermarkText
     : serverUser
@@ -446,7 +487,22 @@ function MainApp() {
     ? activeTeam.brandKit
     : serverUser?.brandKit || fbWorkspace.brandKit || DEFAULT_BRAND_KIT;
   const activeStorageLimit =
-    serverUser?.storageLimit || (activePlan === 'pro' ? 500 : 25);
+    activePlan === 'pro' ? serverUser?.storageLimit || 500 : 25;
+
+  useEffect(() => {
+    const expiresAtMs = serverUser?.proTrialExpiresAtMs;
+    if (typeof expiresAtMs !== 'number' || expiresAtMs <= Date.now()) return;
+    const timer = window.setTimeout(
+      () =>
+        setServerUser((current) =>
+          current
+            ? { ...current, plan: current.basePlan ?? 'starter' }
+            : current
+        ),
+      expiresAtMs - Date.now() + 1
+    );
+    return () => window.clearTimeout(timer);
+  }, [serverUser?.basePlan, serverUser?.proTrialExpiresAtMs]);
 
   const defaultAuthorHandle = serverUser?.username
     ? `@${serverUser.username}`
@@ -472,6 +528,32 @@ function MainApp() {
     if (fbUser) return fbUser.getIdToken();
     return null;
   }, [serverToken, fbUser]);
+
+  const refreshOwnerAccount = useCallback(async () => {
+    const token = await getMediaToken();
+    if (!token) throw new Error('Admin session token unavailable.');
+    if (serverToken) {
+      const updatedUser = await apiGetServerSession(serverToken);
+      setServerUser(updatedUser);
+      await refreshCreditSummary();
+      return;
+    }
+    if (!fbUser) throw new Error('Could not refresh the owner account session.');
+    const synced = await apiSyncOAuthProfile({
+      idToken: await fbUser.getIdToken(),
+      fullName: fbUser.displayName || 'Founder',
+    });
+    if (!synced.user || !synced.token) {
+      throw new Error('Could not refresh the owner account session.');
+    }
+    setServerToken(synced.token);
+    setServerUser(synced.user);
+    try {
+      window.localStorage.setItem('logtocard_server_token', synced.token);
+    } catch {
+      // Ignore unavailable storage
+    }
+  }, [fbUser, getMediaToken, refreshCreditSummary, serverToken]);
 
   const refreshOwnerUnreadCount = useCallback(async () => {
     if (!isOwner || !isSignedIn) {
@@ -1015,6 +1097,20 @@ function MainApp() {
     });
   };
 
+  const handleSaveBrandKit = async (patch: {
+    customWatermark: string;
+    brandKit: BrandKitConfig;
+  }) => {
+    await handleSaveProfileAndWorkspace({
+      fullName: serverUser?.fullName || fbUser?.displayName || 'Creator',
+      username: serverUser?.username,
+      bio: serverUser?.bio || '',
+      plan: activePlan,
+      customWatermark: patch.customWatermark,
+      brandKit: patch.brandKit,
+    });
+  };
+
   const handleChangePassword = async (payload: {
     currentPassword?: string;
     newPassword: string;
@@ -1057,6 +1153,9 @@ function MainApp() {
         userLabel={userLabel}
         providerLabel={providerLabel}
         savedCount={savedCards.length}
+        creditBalance={creditSummary?.balance ?? serverUser?.creditsBalance ?? null}
+        unlimitedCreditsEnabled={creditSummary?.unlimitedCreditsEnabled ?? false}
+        loadingCredits={loadingCredits}
         onToggleTheme={() => setIsDark((prev) => !prev)}
         onNavigateHomeSection={(sec) => navigate('home', { scrollToId: sec })}
         onNavigatePage={(p) => navigate(p)}
@@ -1069,7 +1168,7 @@ function MainApp() {
           isSignedIn ? 'pb-16 md:pb-0' : ''
         }`}
       >
-        <main className="flex-1 w-full min-w-0">
+        <main className="relative flex-1 w-full min-w-0 bg-gradient-to-br from-white via-zinc-50/60 to-white dark:from-[#09090B] dark:via-[#101012] dark:to-[#09090B]">
           {/* Public Landing Page — Accessible Signed Out & Signed In */}
           {route.page === 'home' && (
             <>
@@ -1157,10 +1256,14 @@ function MainApp() {
                 onCancelEdit={() => setEditingCardId(null)}
                 onNavigateSignIn={() => navigate('signin')}
                 onNavigateAccount={() => navigate('account')}
+                onNavigateCredits={() => navigate('credits')}
                 onNavigateMarketplace={() => navigate('marketplace')}
                 onSaveCard={handleSaveCardAndPng}
                 creditBalance={
                   creditSummary?.balance ?? serverUser?.creditsBalance ?? null
+                }
+                unlimitedCreditsEnabled={
+                  creditSummary?.unlimitedCreditsEnabled ?? false
                 }
                 createCardCost={creditSummary?.costs.createCard ?? 2}
               />
@@ -1217,22 +1320,13 @@ function MainApp() {
             />
           )}
 
-          {route.page === 'background-admin' && (
-            isOwner ? (
-              <BackgroundLibraryAdminPage getToken={getMediaToken} />
-            ) : (
-              <section className="mx-auto w-full max-w-2xl px-4 py-12 text-center">
-                <h1 className="text-xl font-semibold text-zinc-950 dark:text-white">Administrator access required</h1>
-                <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">The Background Library is restricted to the designated administrator account.</p>
-              </section>
-            )
-          )}
-
-          {route.page === 'inbox' && (
-            <OwnerInboxPage
+          {route.page === 'admin' && accessReady && isOwner && (
+            <AdminPage
               isSignedIn={isSignedIn}
               isOwner={isOwner}
               getToken={getMediaToken}
+              initialTab={route.adminTab}
+              unreadOwnerCount={unreadOwnerCount}
               onUnreadCountChange={setUnreadOwnerCount}
               onOpenCreatorProfile={(username) =>
                 navigate('profile', { username })
@@ -1240,6 +1334,7 @@ function MainApp() {
               onNavigateFeedback={() => navigate('feedback')}
               onNavigateStudio={() => navigate('studio')}
               onNavigateSignIn={() => navigate('signin')}
+              onEntitlementsUpdated={refreshOwnerAccount}
             />
           )}
 
@@ -1297,6 +1392,40 @@ function MainApp() {
             />
           )}
 
+          {route.page === 'credits' && (
+            <CreditsPage
+              serverToken={serverToken}
+              summary={creditSummary}
+              loading={loadingCredits}
+              onRefresh={refreshCreditSummary}
+              onSummaryUpdate={applyCreditSummary}
+              onNavigateSignIn={() => navigate('signin')}
+            />
+          )}
+
+          {route.page === 'brand-kit' && (
+            <BrandKitPage
+              isSignedIn={isSignedIn}
+              serverToken={serverToken}
+              plan={activePlan}
+              customWatermark={activeWatermark}
+              brandKit={activeBrandKit}
+              userLabel={userLabel}
+              onNavigateSignIn={() => navigate('signin')}
+              onSave={handleSaveBrandKit}
+            />
+          )}
+
+          {route.page === 'changelog' && (
+            <ChangelogPage
+              version={route.changelogVersion}
+              onOpenRelease={(version) =>
+                navigate('changelog', { changelogVersion: version })
+              }
+              onOpenIndex={() => navigate('changelog')}
+            />
+          )}
+
           {route.page === 'account' && (
             <AccountPage
               isSignedIn={isSignedIn}
@@ -1321,6 +1450,7 @@ function MainApp() {
                 navigate('profile', { username })
               }
               onNavigateDashboard={() => navigate('dashboard')}
+              onNavigateBrandKit={() => navigate('brand-kit')}
               onNavigateSignIn={() => navigate('signin')}
               onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
               onChangePassword={handleChangePassword}
@@ -1335,13 +1465,26 @@ function MainApp() {
           {route.page === 'docs' && (
             <DocsPage
               activeSection={route.docSection}
-              onSelectSection={(sec) => navigate('docs', { docSection: sec })}
+              onSelectSection={(sec) =>
+                sec === 'changelog'
+                  ? navigate('changelog')
+                  : navigate('docs', { docSection: sec })
+              }
+              onOpenChangelogRelease={(version) =>
+                navigate('changelog', { changelogVersion: version })
+              }
               onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
             />
           )}
         </main>
 
-        <Footer onOpenDoc={(sec) => navigate('docs', { docSection: sec })} />
+        <Footer
+          onOpenDoc={(sec) =>
+            sec === 'changelog'
+              ? navigate('changelog')
+              : navigate('docs', { docSection: sec })
+          }
+        />
       </div>
 
       <QuickClipModal

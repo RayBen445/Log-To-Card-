@@ -84,9 +84,11 @@ interface HeroPlaygroundProps {
   onCancelEdit?: () => void;
   onNavigateSignIn: () => void;
   onNavigateAccount: () => void;
+  onNavigateCredits: () => void;
   onNavigateMarketplace?: () => void;
   onSaveCard: (options?: { saveAsNew?: boolean; idempotencyKey?: string }) => Promise<void>;
   creditBalance?: number | null;
+  unlimitedCreditsEnabled?: boolean;
   createCardCost?: number;
 }
 
@@ -154,13 +156,19 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   onCancelEdit,
   onNavigateSignIn,
   onNavigateAccount,
+  onNavigateCredits,
   onNavigateMarketplace,
   onSaveCard,
   creditBalance = null,
+  unlimitedCreditsEnabled = false,
   createCardCost = 2,
 }) => {
   const isPro = plan === 'pro';
   const isViewer = Boolean(activeTeamId && activeTeamRole === 'viewer');
+  const isCreditBlocked =
+    !unlimitedCreditsEnabled &&
+    typeof creditBalance === 'number' &&
+    creditBalance < createCardCost;
   const layout = resolveCardLayout(card.layout);
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -310,11 +318,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     const isCreatingNew = !editingCardId || saveAsNew;
     if (
       isCreatingNew &&
-      typeof creditBalance === 'number' &&
-      creditBalance < createCardCost
+      isCreditBlocked
     ) {
       setActionError(
-        `Insufficient credits (${creditBalance} available, ${createCardCost} needed to create a new card). Open Account to redeem a code or receive credits. Editing existing cards and exporting PNGs remain free.`
+        `Insufficient credits (${creditBalance} available, ${createCardCost} needed to create a new card). Open Credits to redeem a code or receive credits. Editing existing cards and exporting PNGs remain free.`
       );
       return;
     }
@@ -1040,32 +1047,56 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {typeof creditBalance === 'number' && (
+                    {(typeof creditBalance === 'number' || unlimitedCreditsEnabled) && (
                       <button
                         type="button"
-                        onClick={onNavigateAccount}
-                        title="View Credit Balance, Transfers & Redeem Codes"
+                        onClick={onNavigateCredits}
+                        title="View remaining credits, creator codes, transfers, and history"
                         className="inline-flex min-h-[36px] items-center rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
                       >
-                        Credits: {creditBalance}
+                        Credits: {unlimitedCreditsEnabled ? '∞' : creditBalance}
                       </button>
                     )}
                     {editingCardId && (
                       <button
                         type="button"
                         onClick={() => void handleSave(true)}
-                        disabled={isSaving || isViewer}
-                        title={isViewer ? 'Viewer access cannot save to this team workspace' : undefined}
+                        disabled={
+                          isSaving ||
+                          isViewer ||
+                          isCreditBlocked
+                        }
+                        title={
+                          isViewer
+                            ? 'Viewer access cannot save to this team workspace'
+                            : isCreditBlocked
+                              ? 'Not enough credits to save a new card'
+                              : undefined
+                        }
                         className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                       >
-                        Save as New ({createCardCost} cr)
+                        {unlimitedCreditsEnabled
+                          ? 'Save as New (No credit cost)'
+                          : `Save as New (${createCardCost} cr)`}
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => void handleSave(false)}
-                      disabled={isSaving || isViewer}
-                      title={isViewer ? 'Viewer access cannot save to this team workspace' : undefined}
+                      disabled={
+                        isSaving ||
+                        isViewer ||
+                        (!editingCardId &&
+                          isCreditBlocked)
+                      }
+                      title={
+                        isViewer
+                          ? 'Viewer access cannot save to this team workspace'
+                          : !editingCardId &&
+                              isCreditBlocked
+                            ? 'Not enough credits to create a card'
+                            : undefined
+                      }
                       className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                     >
                       {saveSuccess ? (
@@ -1080,12 +1111,28 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                             ? 'Saving PNG...'
                             : editingCardId
                               ? 'Update Card (Free)'
-                              : `Save to Account (${createCardCost} cr)`}
+                              : unlimitedCreditsEnabled
+                                ? 'Save to Account (Unlimited)'
+                                : `Save to Account (${createCardCost} cr)`}
                         </>
                       )}
                     </button>
                   </div>
                 </div>
+
+                {isCreditBlocked && (
+                  <p role="status" className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    You need {createCardCost} credits to create a card.{' '}
+                    <button
+                      type="button"
+                      onClick={onNavigateCredits}
+                      className="font-medium underline underline-offset-2 cursor-pointer hover:text-zinc-950 dark:hover:text-white"
+                    >
+                      View Credits
+                    </button>{' '}
+                    Existing card edits and PNG exports stay free.
+                  </p>
+                )}
 
                 {actionError && (
                   <p role="alert" className="mt-2 text-xs text-zinc-700 dark:text-zinc-300">

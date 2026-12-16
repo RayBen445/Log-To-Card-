@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   HardDrive,
-  Image as ImageIcon,
   Loader2,
   Lock,
   LogOut,
@@ -19,7 +18,6 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { CardPreview } from '../components/CardPreview';
 import { CreditsSection } from '../components/CreditsSection';
 import { PasswordChecklist } from '../components/PasswordChecklist';
 import { PlanTier } from '../components/PricingSection';
@@ -29,16 +27,10 @@ import {
   apiInviteTeamMember,
   apiRemoveTeamMember,
   apiUpdateTeamBrandKit,
-  apiUploadCardAsset,
   StorageStatus,
 } from '../services/cardRepository';
 import {
   BrandKitConfig,
-  CARD_FONTS,
-  CARD_THEME_LIST,
-  CardFontId,
-  CardThemeId,
-  DEFAULT_BRAND_KIT,
   TeamWorkspace,
 } from '../types/card';
 import {
@@ -68,6 +60,7 @@ interface AccountPageProps {
   onRefreshTeams: () => Promise<void>;
   onNavigateCreatorProfile?: (username: string) => void;
   onNavigateDashboard: () => void;
+  onNavigateBrandKit: () => void;
   onNavigateSignIn: () => void;
   onSaveProfileAndWorkspace: (patch: {
     fullName: string;
@@ -87,53 +80,6 @@ interface AccountPageProps {
   loadingCredits?: boolean;
   onRefreshCredits: () => Promise<void>;
   onCreditSummaryChange: (summary: CreditSummary) => void;
-}
-
-const ACCENT_SWATCHES = [
-  '#D4AF37',
-  '#FAFAFA',
-  '#6EE7B7',
-  '#FB923C',
-  '#7DD3FC',
-  '#F43F5E',
-];
-
-async function readLogoDataUrl(file: File): Promise<string> {
-  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-  if (isSvg) {
-    if (file.size > 512 * 1024) {
-      throw new Error('SVG logo file must be 512 KB or smaller.');
-    }
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not read SVG file.'));
-      reader.readAsDataURL(file);
-    });
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, 512 / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas unavailable.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/png'));
-      };
-      img.onerror = () => reject(new Error('Could not decode logo image.'));
-      img.src = String(reader.result);
-    };
-    reader.onerror = () => reject(new Error('Could not read file.'));
-    reader.readAsDataURL(file);
-  });
 }
 
 export const AccountPage: React.FC<AccountPageProps> = ({
@@ -157,6 +103,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onRefreshTeams,
   onNavigateCreatorProfile,
   onNavigateDashboard,
+  onNavigateBrandKit,
   onNavigateSignIn,
   onSaveProfileAndWorkspace,
   onChangePassword,
@@ -166,17 +113,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onRefreshCredits,
   onCreditSummaryChange,
 }) => {
-  const logoInputRef = useRef<HTMLInputElement | null>(null);
-
   const [fullName, setFullName] = useState(initialFullName);
   const [username, setUsername] = useState(initialUsername);
   const [bio, setBio] = useState(initialBio);
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
-  const [customWatermark, setCustomWatermark] = useState(initialWatermark);
-  const [brandKit, setBrandKit] = useState<BrandKitConfig>(
-    initialBrandKit || DEFAULT_BRAND_KIT
-  );
-  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,15 +149,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setUsername(initialUsername);
     setBio(initialBio);
     setPlan(initialPlan);
-    setCustomWatermark(initialWatermark);
-    setBrandKit(initialBrandKit || DEFAULT_BRAND_KIT);
   }, [
     initialFullName,
     initialUsername,
     initialBio,
     initialPlan,
-    initialWatermark,
-    initialBrandKit,
   ]);
 
   useEffect(() => {
@@ -298,23 +234,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     );
   }
 
-  const handleUploadBrandLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !serverToken) return;
-    setUploadingLogo(true);
-    setError(null);
-    try {
-      const dataUrl = await readLogoDataUrl(file);
-      const uploaded = await apiUploadCardAsset(serverToken, dataUrl);
-      setBrandKit((prev) => ({ ...prev, logoUrl: uploaded.assetUrl }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Logo upload failed.');
-    } finally {
-      setUploadingLogo(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isServerUser) {
@@ -332,10 +251,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setSaving(true);
     setSavedBanner(false);
     setError(null);
-    const cleanedWatermark = (brandKit.watermarkText || customWatermark).trim();
+    const cleanedWatermark = (initialBrandKit.watermarkText || initialWatermark).trim();
     const nextBrandKit: BrandKitConfig = {
-      ...brandKit,
-      brandName: brandKit.brandName.trim(),
+      ...initialBrandKit,
+      brandName: initialBrandKit.brandName.trim(),
       watermarkText: cleanedWatermark,
     };
 
@@ -467,7 +386,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setTeamBusy(true);
     setTeamMessage(null);
     try {
-      await apiUpdateTeamBrandKit(serverToken, selectedTeam.id, brandKit);
+      await apiUpdateTeamBrandKit(serverToken, selectedTeam.id, initialBrandKit);
       await onRefreshTeams();
       setTeamMessage(`Updated Brand Kit for ${selectedTeam.name}.`);
     } catch (err) {
@@ -721,223 +640,34 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           </div>
         </div>
 
-        {/* Custom Brand Kit & Header Branding */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-              <Palette className="h-4 w-4 text-zinc-500" />
-              Custom Brand Kit &amp; Watermarks
+        {/* Brand Kit shortcut */}
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
+                <Palette className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Brand Kit
+                </h2>
+                <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
+                  {initialBrandKit.brandName
+                    ? `Your ${initialBrandKit.brandName} colors, watermark, logo, and default card styles are ready to edit.`
+                    : 'Set your brand colors, watermark, logo, and default card styles on the dedicated Brand Kit page.'}
+                </p>
+              </div>
             </div>
-            <span className="text-[11px] font-mono text-zinc-500">
-              {plan === 'pro' ? 'Pro Active' : 'Pro Feature'}
-            </span>
+            <button
+              type="button"
+              onClick={onNavigateBrandKit}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200"
+            >
+              Open Brand Kit
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <p className="mt-1 text-xs text-zinc-500">
-            Customize your Pro header watermark, brand logo badge, accent color, and default Studio style. Every card retains the permanent <span className="font-mono">LogToCard · Kontyra</span> footer attribution mark.
-          </p>
-
-          <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 space-y-4">
-              <div>
-                <label
-                  htmlFor="acct-brand-name"
-                  className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                >
-                  Brand Name
-                </label>
-                <input
-                  id="acct-brand-name"
-                  type="text"
-                  maxLength={48}
-                  value={brandKit.brandName}
-                  onChange={(e) =>
-                    setBrandKit((prev) => ({ ...prev, brandName: e.target.value }))
-                  }
-                  placeholder="Acme Engineering"
-                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="acct-watermark"
-                  className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                >
-                  Header Watermark / Domain
-                </label>
-                <input
-                  id="acct-watermark"
-                  type="text"
-                  maxLength={48}
-                  value={brandKit.watermarkText || customWatermark}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCustomWatermark(val);
-                    setBrandKit((prev) => ({ ...prev, watermarkText: val }));
-                  }}
-                  placeholder="notes.yourdomain.com"
-                  className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white"
-                />
-              </div>
-
-              {isServerUser && (
-                <div>
-                  <span className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                    Brand Kit Logo Badge
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
-                      className="hidden"
-                      onChange={(e) => void handleUploadBrandLogo(e)}
-                    />
-                    <button
-                      type="button"
-                      disabled={uploadingLogo}
-                      onClick={() => logoInputRef.current?.click()}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-60"
-                    >
-                      {uploadingLogo ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <ImageIcon className="h-3.5 w-3.5" />
-                      )}
-                      {brandKit.logoUrl ? 'Replace Logo' : 'Upload Logo (PNG/JPG/SVG)'}
-                    </button>
-                    {brandKit.logoUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setBrandKit((prev) => ({ ...prev, logoUrl: undefined }))
-                        }
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-500 hover:text-zinc-950 dark:border-[#27272A] dark:hover:text-white cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <span className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Brand Accent Color
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  {ACCENT_SWATCHES.map((hex) => {
-                    const selected =
-                      brandKit.accentColor.toLowerCase() === hex.toLowerCase();
-                    return (
-                      <button
-                        key={hex}
-                        type="button"
-                        aria-label={`Select accent color ${hex}`}
-                        onClick={() =>
-                          setBrandKit((prev) => ({ ...prev, accentColor: hex }))
-                        }
-                        className={`h-8 w-8 rounded-lg border transition-transform cursor-pointer ${
-                          selected
-                            ? 'scale-110 ring-2 ring-zinc-950 dark:ring-white border-transparent'
-                            : 'border-zinc-300 dark:border-zinc-700'
-                        }`}
-                        style={{ backgroundColor: hex }}
-                      />
-                    );
-                  })}
-                  <input
-                    type="text"
-                    maxLength={7}
-                    aria-label="Custom hex color"
-                    value={brandKit.accentColor}
-                    onChange={(e) =>
-                      setBrandKit((prev) => ({ ...prev, accentColor: e.target.value }))
-                    }
-                    className="w-24 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="acct-default-theme"
-                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    Default Surface Theme
-                  </label>
-                  <select
-                    id="acct-default-theme"
-                    value={brandKit.defaultTheme}
-                    onChange={(e) =>
-                      setBrandKit((prev) => ({
-                        ...prev,
-                        defaultTheme: e.target.value as CardThemeId,
-                      }))
-                    }
-                    className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white cursor-pointer"
-                  >
-                    {CARD_THEME_LIST.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="acct-default-font"
-                    className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                  >
-                    Default Typography
-                  </label>
-                  <select
-                    id="acct-default-font"
-                    value={brandKit.defaultFont}
-                    onChange={(e) =>
-                      setBrandKit((prev) => ({
-                        ...prev,
-                        defaultFont: e.target.value as CardFontId,
-                      }))
-                    }
-                    className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white cursor-pointer"
-                  >
-                    {CARD_FONTS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Live Brand Kit Preview */}
-            <div className="lg:col-span-5">
-              <div className="mb-2 text-xs font-medium text-zinc-500">Live Brand Kit Preview</div>
-              <CardPreview
-                pulseKey={0}
-                customWatermark={
-                  plan === 'pro' ? brandKit.watermarkText || customWatermark : undefined
-                }
-                brandName={plan === 'pro' ? brandKit.brandName : undefined}
-                brandAccentColor={plan === 'pro' ? brandKit.accentColor : undefined}
-                brandLogoUrl={plan === 'pro' ? brandKit.logoUrl : undefined}
-                card={{
-                  quote: 'Ship weekly updates with unmistakable visual clarity.',
-                  author: userLabel || '@username',
-                  theme: brandKit.defaultTheme,
-                  font: brandKit.defaultFont,
-                  aspectRatio: '1:1',
-                  showWatermark: true,
-                }}
-              />
-            </div>
-          </div>
-        </div>
+        </section>
 
         {error && (
           <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
@@ -948,7 +678,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         {savedBanner && (
           <div className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-white">
             <Check className="h-4 w-4" />
-            Account &amp; Brand Kit settings saved.
+            Account settings saved.
           </div>
         )}
 
