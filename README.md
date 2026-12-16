@@ -1,4 +1,4 @@
-# LogToCard
+# LogToCard by Kontyra
 
 LogToCard is a card-design app for creating, customizing, saving, and sharing visual cards. It uses a Vite/React frontend and an Express backend, with JSON-store persistence, optional R2 mirroring, and Firestore card workflows.
 
