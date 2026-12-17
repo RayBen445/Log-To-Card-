@@ -625,11 +625,21 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
   };
 }
 
+function normalizeScratchFoilStyle(value: unknown): StoredScratchFoilStyle {
+  if (
+    value === 'brass' ||
+    value === 'obsidian' ||
+    value === 'sparkle' ||
+    value === 'rose-gold' ||
+    value === 'emerald'
+  ) {
+    return value;
+  }
+  return 'silver';
+}
+
 function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCard {
-  const foilStyle: StoredScratchFoilStyle =
-    raw.foilStyle === 'brass' || raw.foilStyle === 'obsidian' || raw.foilStyle === 'sparkle'
-      ? raw.foilStyle
-      : 'silver';
+  const foilStyle = normalizeScratchFoilStyle(raw.foilStyle);
   const logoVariant: StoredLogoVariant =
     raw.logoVariant === 'stack' || raw.logoVariant === 'fold' || raw.logoVariant === 'seal'
       ? raw.logoVariant
@@ -640,10 +650,15 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
     ownerUsername:
       typeof raw.ownerUsername === 'string' && raw.ownerUsername ? raw.ownerUsername : undefined,
     isGuest: typeof raw.isGuest === 'boolean' ? raw.isGuest : !raw.ownerId,
+    editKey: typeof raw.editKey === 'string' && raw.editKey ? raw.editKey : undefined,
     coverPrompt:
       typeof raw.coverPrompt === 'string' && raw.coverPrompt.trim()
         ? raw.coverPrompt.trim().slice(0, 90)
         : 'Scratch to reveal',
+    headerBadge:
+      typeof raw.headerBadge === 'string' && raw.headerBadge.trim()
+        ? raw.headerBadge.trim().slice(0, 40)
+        : undefined,
     foilStyle,
     logoVariant,
     revealMessage: typeof raw.revealMessage === 'string' ? raw.revealMessage.slice(0, 600) : '',
@@ -654,11 +669,16 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
       raw.aspectRatio === '16:9' || raw.aspectRatio === '4:5' || raw.aspectRatio === '9:16'
         ? raw.aspectRatio
         : '1:1',
+    layout: raw.layout ? normalizeLayout(raw.layout) : undefined,
     scratchedCount:
       typeof raw.scratchedCount === 'number' && Number.isFinite(raw.scratchedCount)
         ? Math.max(0, Math.floor(raw.scratchedCount))
         : 0,
     createdAtMs: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : Date.now(),
+    updatedAtMs:
+      typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs)
+        ? raw.updatedAtMs
+        : undefined,
     expiresAtMs:
       raw.expiresAtMs === null
         ? null
@@ -666,6 +686,21 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
           ? raw.expiresAtMs
           : Date.now() + 24 * 60 * 60 * 1000,
   };
+}
+
+function sanitizeScratchCardForResponse(
+  card: StoredScratchCard
+): Omit<StoredScratchCard, 'editKey'> {
+  const { editKey: _omit, ...rest } = card;
+  return rest;
+}
+
+function scratchEditTokenMatches(storedKey: string | undefined, providedToken: unknown): boolean {
+  if (!storedKey || typeof providedToken !== 'string' || !providedToken) return false;
+  const a = Buffer.from(storedKey, 'utf8');
+  const b = Buffer.from(providedToken.trim(), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreData {
@@ -5914,11 +5949,69 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             item.ownerId === req.authUser?.id &&
             (item.expiresAtMs === null || item.expiresAtMs > now)
         )
-        .sort((a, b) => b.createdAtMs - a.createdAtMs)
-        .slice(0, 50);
+        .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs))
+        .slice(0, 50)
+        .map(sanitizeScratchCardForResponse);
       res.json({ scratchCards: list });
     }
   );
+
+  app.post('/api/scratch/history', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawItems = Array.isArray(body['items']) ? body['items'].slice(0, 50) : [];
+    const tokensById = new Map<string, string[]>();
+    for (const entry of rawItems) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const id = typeof obj['id'] === 'string' ? obj['id'].replace(/[^a-zA-Z0-9_-]/g, '') : '';
+      const editToken = typeof obj['editToken'] === 'string' ? obj['editToken'].trim() : '';
+      if (id && editToken) {
+        const list = tokensById.get(id) || [];
+        if (list.length < 5) {
+          list.push(editToken);
+          tokensById.set(id, list);
+        }
+      }
+    }
+
+    let authedUserId: string | undefined;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (payload) authedUserId = payload.uid;
+    }
+
+    const store = await readStoreAsync();
+    const now = Date.now();
+    const results: Array<{
+      scratchCard: Omit<StoredScratchCard, 'editKey'>;
+      canEdit: boolean;
+      isExpired: boolean;
+    }> = [];
+
+    for (const item of store.scratchCards || []) {
+      const ownedByUser = Boolean(authedUserId && item.ownerId === authedUserId);
+      const candidateTokens = tokensById.get(item.id) || [];
+      const tokenMatch = candidateTokens.some((tok) =>
+        scratchEditTokenMatches(item.editKey, tok)
+      );
+      if (!ownedByUser && !tokenMatch) continue;
+      const isExpired = item.expiresAtMs !== null && now >= item.expiresAtMs;
+      results.push({
+        scratchCard: sanitizeScratchCardForResponse(item),
+        canEdit: !isExpired && (ownedByUser || tokenMatch),
+        isExpired,
+      });
+    }
+
+    results.sort(
+      (a, b) =>
+        (b.scratchCard.updatedAtMs || b.scratchCard.createdAtMs) -
+        (a.scratchCard.updatedAtMs || a.scratchCard.createdAtMs)
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ entries: results.slice(0, 50) });
+  });
 
   app.post('/api/scratch', async (req: Request, res: Response) => {
     const body = (req.body || {}) as Record<string, unknown>;
@@ -5932,6 +6025,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const coverPromptRaw =
       typeof body['coverPrompt'] === 'string' ? body['coverPrompt'].trim().slice(0, 90) : '';
     const coverPrompt = coverPromptRaw || 'Scratch to reveal';
+    const headerBadgeRaw =
+      typeof body['headerBadge'] === 'string' ? body['headerBadge'].trim().slice(0, 40) : '';
+    const headerBadge = headerBadgeRaw || undefined;
     const attribution =
       typeof body['attribution'] === 'string' ? body['attribution'].trim().slice(0, 64) : '';
     const themeRaw = typeof body['theme'] === 'string' ? body['theme'] : 'midnight-dark';
@@ -5946,18 +6042,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       body['aspectRatio'] === '4:5' || body['aspectRatio'] === '16:9' || body['aspectRatio'] === '9:16'
         ? body['aspectRatio']
         : '1:1';
-    const foilStyle: StoredScratchFoilStyle =
-      body['foilStyle'] === 'brass' ||
-      body['foilStyle'] === 'obsidian' ||
-      body['foilStyle'] === 'sparkle'
-        ? body['foilStyle']
-        : 'silver';
+    const foilStyle = normalizeScratchFoilStyle(body['foilStyle']);
     const logoVariant: StoredLogoVariant =
       body['logoVariant'] === 'stack' ||
       body['logoVariant'] === 'fold' ||
       body['logoVariant'] === 'seal'
         ? body['logoVariant']
         : 'fan';
+    const layout =
+      body['layout'] && typeof body['layout'] === 'object'
+        ? normalizeLayout(body['layout'] as Partial<StoredCardLayout>)
+        : undefined;
 
     let resolvedUser: StoredUser | undefined;
     const authHeader = req.headers.authorization;
@@ -5986,12 +6081,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : now + Math.max(1, cfg.freeRetentionDays) * 24 * 60 * 60 * 1000;
     }
 
+    const editKey = !resolvedUser ? crypto.randomBytes(16).toString('hex') : undefined;
     const scratchCard: StoredScratchCard = {
       id: `scr_${crypto.randomBytes(6).toString('hex')}`,
       ownerId: resolvedUser?.id,
       ownerUsername: resolvedUser?.username,
       isGuest: !resolvedUser,
+      editKey,
       coverPrompt,
+      headerBadge,
       foilStyle,
       logoVariant,
       revealMessage,
@@ -5999,8 +6097,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       theme,
       font,
       aspectRatio,
+      layout,
       scratchedCount: 0,
       createdAtMs: now,
+      updatedAtMs: now,
       expiresAtMs,
     };
 
@@ -6015,7 +6115,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
     });
 
-    res.status(201).json({ scratchCard });
+    res.status(201).json({
+      scratchCard: sanitizeScratchCardForResponse(scratchCard),
+      ...(editKey ? { editToken: editKey } : {}),
+    });
   });
 
   app.get('/api/scratch/:id', async (req: Request, res: Response) => {
@@ -6039,7 +6142,145 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ scratchCard: item });
+    res.json({ scratchCard: sanitizeScratchCardForResponse(item) });
+  });
+
+  app.put('/api/scratch/:id', async (req: Request, res: Response) => {
+    const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const revealMessage =
+      typeof body['revealMessage'] === 'string' ? body['revealMessage'].trim().slice(0, 600) : '';
+    if (!revealMessage) {
+      res.status(400).json({ error: 'Please write a message to reveal under the scratch foil.' });
+      return;
+    }
+
+    let authedUserId: string | undefined;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (payload) authedUserId = payload.uid;
+    }
+    const editTokenHeader =
+      typeof req.headers['x-scratch-edit-token'] === 'string'
+        ? req.headers['x-scratch-edit-token']
+        : body['editToken'];
+
+    const coverPromptRaw =
+      typeof body['coverPrompt'] === 'string' ? body['coverPrompt'].trim().slice(0, 90) : '';
+    const coverPrompt = coverPromptRaw || 'Scratch to reveal';
+    const headerBadgeRaw =
+      typeof body['headerBadge'] === 'string' ? body['headerBadge'].trim().slice(0, 40) : '';
+    const headerBadge = headerBadgeRaw || undefined;
+    const attribution =
+      typeof body['attribution'] === 'string' ? body['attribution'].trim().slice(0, 64) : '';
+    const themeRaw = typeof body['theme'] === 'string' ? body['theme'] : 'midnight-dark';
+    const theme: StoredCardTheme = VALID_THEMES.has(themeRaw as StoredCardTheme)
+      ? (themeRaw as StoredCardTheme)
+      : 'midnight-dark';
+    const fontRaw = typeof body['font'] === 'string' ? body['font'] : 'sans';
+    const font: StoredCardFont = VALID_FONTS.has(fontRaw as StoredCardFont)
+      ? (fontRaw as StoredCardFont)
+      : 'sans';
+    const aspectRatio: StoredCardAspectRatio =
+      body['aspectRatio'] === '4:5' || body['aspectRatio'] === '16:9' || body['aspectRatio'] === '9:16'
+        ? body['aspectRatio']
+        : '1:1';
+    const foilStyle = normalizeScratchFoilStyle(body['foilStyle']);
+    const logoVariant: StoredLogoVariant =
+      body['logoVariant'] === 'stack' ||
+      body['logoVariant'] === 'fold' ||
+      body['logoVariant'] === 'seal'
+        ? body['logoVariant']
+        : 'fan';
+    const layout =
+      body['layout'] && typeof body['layout'] === 'object'
+        ? normalizeLayout(body['layout'] as Partial<StoredCardLayout>)
+        : undefined;
+
+    const now = Date.now();
+    const outcome = await withStoreLock((store) => {
+      const idx = (store.scratchCards || []).findIndex((entry) => entry.id === id);
+      if (idx === -1) return { status: 404 as const };
+      const existing = store.scratchCards![idx];
+      if (existing.expiresAtMs !== null && now >= existing.expiresAtMs) {
+        return { status: 410 as const };
+      }
+      const isOwner = Boolean(authedUserId && existing.ownerId === authedUserId);
+      const hasEditToken = scratchEditTokenMatches(existing.editKey, editTokenHeader);
+      if (!isOwner && !hasEditToken) {
+        return { status: 403 as const };
+      }
+
+      const updated: StoredScratchCard = {
+        ...existing,
+        coverPrompt,
+        headerBadge,
+        foilStyle,
+        logoVariant,
+        revealMessage,
+        attribution,
+        theme,
+        font,
+        aspectRatio,
+        layout: layout ?? existing.layout,
+        updatedAtMs: now,
+      };
+      store.scratchCards![idx] = updated;
+      return { status: 200 as const, scratchCard: sanitizeScratchCardForResponse(updated) };
+    });
+
+    if (outcome.status === 404) {
+      res.status(404).json({ error: 'Scratch card not found.' });
+      return;
+    }
+    if (outcome.status === 410) {
+      res.status(410).json({ error: 'This scratch card has expired and can no longer be edited.', expired: true });
+      return;
+    }
+    if (outcome.status === 403) {
+      res.status(403).json({ error: 'You do not have permission to edit this scratch card.' });
+      return;
+    }
+    res.json({ scratchCard: outcome.scratchCard });
+  });
+
+  app.delete('/api/scratch/:id', async (req: Request, res: Response) => {
+    const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    let authedUserId: string | undefined;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (payload) authedUserId = payload.uid;
+    }
+    const editTokenHeader =
+      typeof req.headers['x-scratch-edit-token'] === 'string'
+        ? req.headers['x-scratch-edit-token']
+        : undefined;
+
+    const outcome = await withStoreLock((store) => {
+      const list = store.scratchCards || [];
+      const idx = list.findIndex((entry) => entry.id === id);
+      if (idx === -1) return { status: 404 as const };
+      const existing = list[idx];
+      const isOwner = Boolean(authedUserId && existing.ownerId === authedUserId);
+      const hasEditToken = scratchEditTokenMatches(existing.editKey, editTokenHeader);
+      if (!isOwner && !hasEditToken) {
+        return { status: 403 as const };
+      }
+      list.splice(idx, 1);
+      return { status: 200 as const };
+    });
+
+    if (outcome.status === 404) {
+      res.status(404).json({ error: 'Scratch card not found.' });
+      return;
+    }
+    if (outcome.status === 403) {
+      res.status(403).json({ error: 'You do not have permission to delete this scratch card.' });
+      return;
+    }
+    res.json({ deleted: true });
   });
 
   app.post('/api/scratch/:id/reveal', async (req: Request, res: Response) => {

@@ -11,7 +11,7 @@ interface TestClient {
   request: <T = Record<string, unknown>>(
     method: string,
     urlPath: string,
-    options?: { token?: string; body?: unknown }
+    options?: { token?: string; editToken?: string; body?: unknown }
   ) => Promise<{ status: number; data: T }>;
 }
 
@@ -37,10 +37,11 @@ async function createTestClient(): Promise<{
     async request<T = Record<string, unknown>>(
       method: string,
       urlPath: string,
-      options?: { token?: string; body?: unknown }
+      options?: { token?: string; editToken?: string; body?: unknown }
     ) {
       const headers: Record<string, string> = {};
       if (options?.token) headers.Authorization = `Bearer ${options.token}`;
+      if (options?.editToken) headers['X-Scratch-Edit-Token'] = options.editToken;
       if (options?.body !== undefined) headers['Content-Type'] = 'application/json';
       const response = await fetch(`${baseUrl}${urlPath}`, {
         method,
@@ -146,6 +147,147 @@ test('cold-start public-cards lookup automatically syncs changelog announcement 
     assert.equal(res.data.card.id, 'card_changelog_v2_11');
     assert.equal(res.data.card.ownerUsername, 'logtocard');
     assert.equal(res.data.card.visibility, 'public');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('scratch card history, authorized guest edit preserving ID, unauthorized guard, and delete work end to end', async () => {
+  const { client, cleanup } = await createTestClient();
+  try {
+    // 1. Create a premium rose-gold card with headerBadge and layout
+    const createRes = await client.request<{
+      scratchCard: {
+        id: string;
+        foilStyle: string;
+        headerBadge?: string;
+        layout?: { textAlign?: string; patternOverlay?: string; accentStyle?: string };
+        editKey?: string;
+      };
+      editToken?: string;
+    }>('POST', '/api/scratch', {
+      body: {
+        coverPrompt: 'VIP Foil Invitation',
+        headerBadge: 'PRIVATE EDITION',
+        revealMessage: 'Meet us at 8pm',
+        attribution: '@host',
+        foilStyle: 'rose-gold',
+        logoVariant: 'seal',
+        theme: 'pro-obsidian-brass',
+        font: 'fraunces',
+        aspectRatio: '1:1',
+        layout: {
+          patternOverlay: 'sparkles',
+          accentStyle: 'frame',
+          textAlign: 'center',
+          verticalAlign: 'center',
+          paddingScale: 'balanced',
+          fontScale: 1,
+          backdropStrength: 80,
+        },
+      },
+    });
+
+    assert.equal(createRes.status, 201);
+    assert.equal(createRes.data.scratchCard.foilStyle, 'rose-gold');
+    assert.equal(createRes.data.scratchCard.headerBadge, 'PRIVATE EDITION');
+    assert.equal(createRes.data.scratchCard.layout?.textAlign, 'center');
+    assert.equal(createRes.data.scratchCard.editKey, undefined);
+    assert.ok(createRes.data.editToken && createRes.data.editToken.length >= 16);
+
+    const cardId = createRes.data.scratchCard.id;
+    const editToken = createRes.data.editToken!;
+
+    // 2. GET /api/scratch/:id must never leak editKey
+    const getRes = await client.request<{
+      scratchCard: { id: string; editKey?: string };
+    }>('GET', `/api/scratch/${encodeURIComponent(cardId)}`);
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.data.scratchCard.editKey, undefined);
+
+    // 3. History lookup returns only authorized guest tokens
+    const historyRes = await client.request<{
+      entries: Array<{
+        scratchCard: { id: string; coverPrompt: string };
+        canEdit: boolean;
+        isExpired: boolean;
+      }>;
+    }>('POST', '/api/scratch/history', {
+      body: {
+        items: [
+          { id: cardId, editToken },
+          { id: cardId, editToken: 'wrong-token' },
+        ],
+      },
+    });
+    assert.equal(historyRes.status, 200);
+    assert.equal(historyRes.data.entries.length, 1);
+    assert.equal(historyRes.data.entries[0].scratchCard.id, cardId);
+    assert.equal(historyRes.data.entries[0].canEdit, true);
+
+    // 4. Unauthorized PUT fails with 403
+    const badUpdateRes = await client.request('PUT', `/api/scratch/${encodeURIComponent(cardId)}`, {
+      editToken: 'invalid-token',
+      body: {
+        coverPrompt: 'Tampered',
+        revealMessage: 'Tampered',
+        foilStyle: 'emerald',
+        logoVariant: 'fan',
+        theme: 'pro-emerald-atelier',
+        font: 'cormorant',
+        aspectRatio: '1:1',
+      },
+    });
+    assert.equal(badUpdateRes.status, 403);
+
+    // 5. Authorized PUT updates content & foil while preserving exact card ID
+    const updateRes = await client.request<{
+      scratchCard: {
+        id: string;
+        coverPrompt: string;
+        revealMessage: string;
+        foilStyle: string;
+        updatedAtMs?: number;
+      };
+    }>('PUT', `/api/scratch/${encodeURIComponent(cardId)}`, {
+      editToken,
+      body: {
+        coverPrompt: 'Updated Emerald Pass',
+        headerBadge: 'UPDATED VIP',
+        revealMessage: 'Doors open at 9pm',
+        attribution: '@host',
+        foilStyle: 'emerald',
+        logoVariant: 'fan',
+        theme: 'pro-emerald-atelier',
+        font: 'cormorant',
+        aspectRatio: '4:5',
+      },
+    });
+    assert.equal(updateRes.status, 200);
+    assert.equal(updateRes.data.scratchCard.id, cardId);
+    assert.equal(updateRes.data.scratchCard.coverPrompt, 'Updated Emerald Pass');
+    assert.equal(updateRes.data.scratchCard.revealMessage, 'Doors open at 9pm');
+    assert.equal(updateRes.data.scratchCard.foilStyle, 'emerald');
+    assert.ok(typeof updateRes.data.scratchCard.updatedAtMs === 'number');
+
+    // 6. Unauthorized DELETE fails with 403, authorized DELETE removes card
+    const badDeleteRes = await client.request(
+      'DELETE',
+      `/api/scratch/${encodeURIComponent(cardId)}`,
+      { editToken: 'invalid' }
+    );
+    assert.equal(badDeleteRes.status, 403);
+
+    const deleteRes = await client.request<{ deleted: boolean }>(
+      'DELETE',
+      `/api/scratch/${encodeURIComponent(cardId)}`,
+      { editToken }
+    );
+    assert.equal(deleteRes.status, 200);
+    assert.equal(deleteRes.data.deleted, true);
+
+    const afterDeleteGet = await client.request('GET', `/api/scratch/${encodeURIComponent(cardId)}`);
+    assert.equal(afterDeleteGet.status, 404);
   } finally {
     await cleanup();
   }

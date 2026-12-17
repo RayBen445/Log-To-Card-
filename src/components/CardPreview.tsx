@@ -353,9 +353,11 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2, delay: 0.03, ease: MOTION_EASE }}
               className={`flex items-center min-h-[20px] gap-3 ${
-                customBrandLabel || activeLogoUrl || modeTopKicker
+                customBrandLabel || activeLogoUrl
                   ? 'justify-between'
-                  : justifyBarClass
+                  : modeTopKicker && layout.textAlign !== 'center'
+                    ? 'justify-between'
+                    : justifyBarClass
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">

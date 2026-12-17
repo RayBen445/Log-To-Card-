@@ -1554,7 +1554,13 @@ export async function apiDeleteBackground(token: string, id: string): Promise<vo
   await parseApiResponse<{ deleted: boolean }>(res);
 }
 
-export type ScratchFoilStyle = 'silver' | 'brass' | 'obsidian' | 'sparkle';
+export type ScratchFoilStyle =
+  | 'silver'
+  | 'brass'
+  | 'obsidian'
+  | 'sparkle'
+  | 'rose-gold'
+  | 'emerald';
 export type ScratchLogoVariant = 'fan' | 'stack' | 'fold' | 'seal';
 
 export interface ScratchCardRecord {
@@ -1563,6 +1569,7 @@ export interface ScratchCardRecord {
   ownerUsername?: string;
   isGuest: boolean;
   coverPrompt: string;
+  headerBadge?: string;
   foilStyle: ScratchFoilStyle;
   logoVariant: ScratchLogoVariant;
   revealMessage: string;
@@ -1570,9 +1577,57 @@ export interface ScratchCardRecord {
   theme: CardThemeId;
   font: CardFontId;
   aspectRatio: CardAspectRatio;
+  layout?: Partial<CardLayoutConfig>;
   scratchedCount: number;
   createdAtMs: number;
+  updatedAtMs?: number;
   expiresAtMs: number | null;
+  editToken?: string;
+}
+
+export interface ScratchHistoryEntry {
+  scratchCard: ScratchCardRecord;
+  canEdit: boolean;
+  isExpired: boolean;
+}
+
+const GUEST_SCRATCH_HISTORY_KEY = 'logtocard_guest_scratch_history';
+
+export function getStoredGuestScratchTokens(): Array<{ id: string; editToken: string }> {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(GUEST_SCRATCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is { id: string; editToken: string } =>
+        Boolean(item && typeof item.id === 'string' && typeof item.editToken === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredGuestScratchToken(id: string, editToken: string): void {
+  if (typeof window === 'undefined' || !id || !editToken) return;
+  try {
+    const current = getStoredGuestScratchTokens().filter((entry) => entry.id !== id);
+    const next = [{ id, editToken }, ...current].slice(0, 40);
+    window.localStorage.setItem(GUEST_SCRATCH_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function removeStoredGuestScratchToken(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const next = getStoredGuestScratchTokens().filter((entry) => entry.id !== id);
+    window.localStorage.setItem(GUEST_SCRATCH_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage write errors
+  }
 }
 
 export class ScratchCardFetchError extends Error {
@@ -1594,18 +1649,22 @@ export class ScratchCardFetchError extends Error {
   }
 }
 
+export interface ScratchCardPayload {
+  coverPrompt: string;
+  headerBadge?: string;
+  foilStyle: ScratchFoilStyle;
+  logoVariant: ScratchLogoVariant;
+  revealMessage: string;
+  attribution?: string;
+  theme: CardThemeId;
+  font: CardFontId;
+  aspectRatio: CardAspectRatio;
+  layout?: Partial<CardLayoutConfig>;
+  guestHours?: number;
+}
+
 export async function apiCreateScratchCard(
-  payload: {
-    coverPrompt: string;
-    foilStyle: ScratchFoilStyle;
-    logoVariant: ScratchLogoVariant;
-    revealMessage: string;
-    attribution?: string;
-    theme: CardThemeId;
-    font: CardFontId;
-    aspectRatio: CardAspectRatio;
-    guestHours?: number;
-  },
+  payload: ScratchCardPayload,
   token?: string | null
 ): Promise<ScratchCardRecord> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1615,8 +1674,70 @@ export async function apiCreateScratchCard(
     headers,
     body: JSON.stringify(payload),
   });
+  const data = await parseApiResponse<{
+    scratchCard: ScratchCardRecord;
+    editToken?: string;
+  }>(res);
+  if (data.editToken) {
+    saveStoredGuestScratchToken(data.scratchCard.id, data.editToken);
+  }
+  return {
+    ...data.scratchCard,
+    ...(data.editToken ? { editToken: data.editToken } : {}),
+  };
+}
+
+export async function apiUpdateScratchCard(
+  id: string,
+  payload: Omit<ScratchCardPayload, 'guestHours'>,
+  options?: { token?: string | null; editToken?: string | null }
+): Promise<ScratchCardRecord> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options?.token) headers['Authorization'] = `Bearer ${options.token}`;
+  const resolvedEditToken =
+    options?.editToken ||
+    getStoredGuestScratchTokens().find((entry) => entry.id === id)?.editToken;
+  if (resolvedEditToken) headers['X-Scratch-Edit-Token'] = resolvedEditToken;
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(payload),
+  });
   const data = await parseApiResponse<{ scratchCard: ScratchCardRecord }>(res);
   return data.scratchCard;
+}
+
+export async function apiDeleteScratchCard(
+  id: string,
+  options?: { token?: string | null; editToken?: string | null }
+): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (options?.token) headers['Authorization'] = `Bearer ${options.token}`;
+  const resolvedEditToken =
+    options?.editToken ||
+    getStoredGuestScratchTokens().find((entry) => entry.id === id)?.editToken;
+  if (resolvedEditToken) headers['X-Scratch-Edit-Token'] = resolvedEditToken;
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers,
+  });
+  await parseApiResponse<{ deleted: boolean }>(res);
+  removeStoredGuestScratchToken(id);
+}
+
+export async function apiGetScratchHistory(
+  token?: string | null
+): Promise<ScratchHistoryEntry[]> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const guestTokens = getStoredGuestScratchTokens();
+  const res = await fetch('/api/scratch/history', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ items: guestTokens }),
+  });
+  const data = await parseApiResponse<{ entries: ScratchHistoryEntry[] }>(res);
+  return data.entries || [];
 }
 
 export async function apiGetScratchCard(id: string): Promise<ScratchCardRecord> {
