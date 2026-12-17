@@ -2,12 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Download,
+  ExternalLink,
   Globe,
   Heart,
   Loader2,
+  Maximize2,
   Repeat2,
   User,
 } from 'lucide-react';
+import { CardFullScreenModal } from '../components/CardFullScreenModal';
+import { CardPreview } from '../components/CardPreview';
 import { ProBadge } from '../components/ProBadge';
 import {
   apiFetchExploreCards,
@@ -17,7 +21,7 @@ import {
   apiTrackRemix,
   ServerCard,
 } from '../services/cardRepository';
-import { CARD_FONTS, CARD_THEMES, resolveCardLayout } from '../types/card';
+import { CARD_THEMES } from '../types/card';
 import { exportCardToPng } from '../utils/exportCardPng';
 
 interface ExplorePageProps {
@@ -26,6 +30,7 @@ interface ExplorePageProps {
   isSignedIn: boolean;
   onRemixCard: (card: ServerCard) => void;
   onOpenCreatorProfile: (username: string) => void;
+  onOpenCardPermalink?: (cardId: string) => void;
   onRequireSignIn: () => void;
   onPromptFeedback: () => void;
 }
@@ -36,12 +41,14 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
   isSignedIn,
   onRemixCard,
   onOpenCreatorProfile,
+  onOpenCardPermalink,
   onRequireSignIn,
   onPromptFeedback,
 }) => {
   const [cards, setCards] = useState<ServerCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [fullScreenCard, setFullScreenCard] = useState<ServerCard | null>(null);
   const [filterMode, setFilterMode] = useState<
     'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks'
   >('recent');
@@ -145,7 +152,10 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
         mode: card.mode,
         modeMeta: card.modeMeta,
         imageMedia: card.imageMedia,
+        textLayers: card.textLayers,
+        shapes: card.shapes,
         showWatermark: true,
+        customWatermark: card.customWatermark,
         layout: card.layout,
       });
       void apiTrackCardEvent(card.id, 'export');
@@ -221,14 +231,6 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {visibleCards.map((card) => {
             const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
-            const layout = resolveCardLayout(card.layout);
-            const fontConfig = CARD_FONTS.find((f) => f.id === card.font);
-            const fontFamily = card.customFontFamily?.trim()
-              ? `"${card.customFontFamily.replace(/"/g, '')}", "Plus Jakarta Sans", sans-serif`
-              : fontConfig?.cssFamily || '"Plus Jakarta Sans", sans-serif';
-            const isBoldMono = card.theme === 'bold-monochrome';
-            const hasBgPhoto = Boolean(card.imageMedia?.backgroundImageUrl);
-            const isLight = hasBgPhoto ? false : theme.isLight;
             const likedBy = card.likedBy || [];
             const bookmarkedBy = card.bookmarkedBy || [];
             const isLiked = Boolean(currentUserId && likedBy.includes(currentUserId));
@@ -236,117 +238,32 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
               currentUserId && bookmarkedBy.includes(currentUserId)
             );
             const likeCount = likedBy.length;
-            const textAlignClass =
-              layout.textAlign === 'center'
-                ? 'text-center'
-                : layout.textAlign === 'right'
-                  ? 'text-right'
-                  : 'text-left';
 
             return (
               <article
                 key={card.id}
                 className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215] min-w-0"
               >
-                <div
-                  className={`relative aspect-[4/3] w-full overflow-hidden p-5 flex flex-col justify-between ${
-                    isBoldMono
-                      ? 'rounded-none border-2 border-zinc-950'
-                      : 'rounded-xl border'
-                  } ${theme.previewBgClass} ${theme.previewBorderClass}`}
-                >
-                  {card.imageMedia?.backgroundImageUrl && (
-                    <>
-                      <img
-                        src={card.imageMedia.backgroundImageUrl}
-                        alt=""
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                      <div
-                        className="absolute inset-0 bg-black"
-                        style={{
-                          opacity:
-                            typeof card.imageMedia.overlayOpacity === 'number'
-                              ? card.imageMedia.overlayOpacity / 100
-                              : 0.45,
-                        }}
-                      />
-                    </>
-                  )}
-
-                  <div
-                    className={`relative z-10 flex items-center gap-2 ${
-                      layout.textAlign === 'center'
-                        ? 'justify-center'
-                        : layout.textAlign === 'right'
-                          ? 'justify-end'
-                          : 'justify-between'
-                    }`}
-                  >
-                    {card.mode === 'announcement' && card.modeMeta?.badge ? (
-                      <span
-                        className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                          isLight
-                            ? 'border-black/20 text-zinc-900 bg-black/5'
-                            : 'border-white/25 text-white bg-white/10'
-                        }`}
-                      >
-                        {card.modeMeta.badge}
-                      </span>
-                    ) : layout.accentStyle === 'quotes' ? (
-                      <span
-                        aria-hidden="true"
-                        className="font-serif text-2xl font-bold leading-none"
-                        style={{ color: theme.accentBarColor }}
-                      >
-                        “
-                      </span>
-                    ) : layout.accentStyle !== 'none' ? (
-                      <div
-                        className={`h-0.5 w-6 ${isBoldMono ? '' : 'rounded-full'}`}
-                        style={{ backgroundColor: theme.accentBarColor }}
-                      />
-                    ) : (
-                      <span />
-                    )}
-
-                    {card.imageMedia?.logoImageUrl && (
-                      <img
-                        src={card.imageMedia.logoImageUrl}
-                        alt=""
-                        className="h-6 w-6 rounded object-cover"
-                      />
-                    )}
-                  </div>
-
-                  <p
-                    className={`relative z-10 my-auto py-2 text-sm sm:text-base font-semibold leading-snug tracking-tight line-clamp-4 break-words [overflow-wrap:anywhere] ${textAlignClass} ${
-                      hasBgPhoto ? 'text-white' : theme.quoteTextClass
-                    }`}
-                    style={{ fontFamily }}
-                  >
-                    {card.quote}
-                  </p>
-
-                  <div
-                    className={`relative z-10 flex items-center justify-between gap-2 border-t pt-2.5 text-xs ${
-                      hasBgPhoto
-                        ? 'border-white/20 text-zinc-200'
-                        : `${theme.dividerClass} ${theme.metaTextClass}`
-                    }`}
-                  >
-                    <span className="truncate font-medium">
-                      {card.author || 'Captured note'}
-                    </span>
-                    <span
-                      className={`font-mono text-[10px] whitespace-nowrap shrink-0 ${
-                        isLight ? 'text-zinc-900/55' : 'text-white/55'
-                      }`}
-                    >
-                      LogToCard · Kontyra
-                    </span>
-                  </div>
-                </div>
+                <CardPreview
+                  pulseKey={0}
+                  card={{
+                    quote: card.quote,
+                    author: card.author,
+                    theme: card.theme,
+                    font: card.font,
+                    customFontFamily: card.customFontFamily,
+                    aspectRatio: card.aspectRatio,
+                    customDimensions: card.customDimensions,
+                    mode: card.mode,
+                    modeMeta: card.modeMeta,
+                    imageMedia: card.imageMedia,
+                    textLayers: card.textLayers,
+                    shapes: card.shapes,
+                    showWatermark: true,
+                    customWatermark: card.customWatermark,
+                    layout: card.layout,
+                  }}
+                />
 
                 {/* Metadata & Creator Link */}
                 <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
@@ -357,9 +274,10 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenCreatorProfile(card.ownerUsername!)}
-                      className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer truncate"
+                      className="inline-flex min-w-0 items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer"
                     >
-                      <User className="h-3 w-3 shrink-0" />@{card.ownerUsername}
+                      <User className="h-3 w-3 shrink-0" />
+                      <span className="truncate">@{card.ownerUsername}</span>
                       {card.ownerIsPro && <ProBadge />}
                     </button>
                   )}
@@ -399,6 +317,30 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                         className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`}
                       />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setFullScreenCard(card)}
+                      aria-label="Open card in full screen"
+                      title="Full screen"
+                      className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </button>
+
+                    <a
+                      href={`/c/${encodeURIComponent(card.id)}`}
+                      onClick={(e) => {
+                        if (onOpenCardPermalink) {
+                          e.preventDefault();
+                          onOpenCardPermalink(card.id);
+                        }
+                      }}
+                      aria-label="Open dedicated card link"
+                      title="Open card link"
+                      className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -427,6 +369,20 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
           })}
         </div>
       )}
+
+      <CardFullScreenModal
+        open={Boolean(fullScreenCard)}
+        onClose={() => setFullScreenCard(null)}
+        card={fullScreenCard}
+        title={fullScreenCard?.ownerUsername ? `@${fullScreenCard.ownerUsername}` : 'Explore Card'}
+        subtitle={fullScreenCard ? `${(CARD_THEMES[fullScreenCard.theme] || CARD_THEMES['midnight-dark']).shortName} · ${fullScreenCard.aspectRatio}` : undefined}
+        permalinkPath={fullScreenCard ? `/c/${encodeURIComponent(fullScreenCard.id)}` : undefined}
+        onOpenPermalink={
+          fullScreenCard && onOpenCardPermalink
+            ? () => onOpenCardPermalink(fullScreenCard.id)
+            : undefined
+        }
+      />
     </section>
   );
 };

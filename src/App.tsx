@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import {
   browserLocalPersistence,
   onAuthStateChanged,
@@ -13,6 +14,7 @@ import { LayoutTemplate } from 'lucide-react';
 import { CookieBanner } from './components/CookieBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedbackNudge } from './components/FeedbackNudge';
+import { PageTransition } from './components/MotionPrimitives';
 import { ProAccessNotice } from './components/ProAccessNotice';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
@@ -38,6 +40,7 @@ import { DocsPage } from './pages/DocsPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MarketplacePage } from './pages/MarketplacePage';
+import { ScratchCardPage } from './pages/ScratchCardPage';
 import { SharedCardPage } from './pages/SharedCardPage';
 import {
   apiChangePassword,
@@ -234,6 +237,8 @@ function MainApp() {
         docSection?: DocPageId;
         scrollToId?: string;
         username?: string;
+        scratchCardId?: string;
+        shareCardId?: string;
       }
     ) => {
       let targetPath = '/';
@@ -242,6 +247,13 @@ function MainApp() {
       else if (page === 'signup') targetPath = '/signup';
       else if (page === 'explore') targetPath = '/explore';
       else if (page === 'marketplace') targetPath = '/marketplace';
+      else if (page === 'scratch') {
+        targetPath = options?.scratchCardId
+          ? `/scratch/${encodeURIComponent(options.scratchCardId)}`
+          : '/scratch';
+      } else if (page === 'shared-card' && options?.shareCardId) {
+        targetPath = `/c/${encodeURIComponent(options.shareCardId)}`;
+      }
       else if (page === 'feedback') targetPath = '/feedback';
       else if (page === 'inbox') targetPath = '/admin?tab=inbox';
       else if (page === 'admin') {
@@ -283,6 +295,8 @@ function MainApp() {
               : options?.adminTab,
         profileUsername: options?.username?.replace(/^@/, '').toLowerCase(),
         changelogVersion: page === 'changelog' ? options?.changelogVersion : undefined,
+        scratchCardId: page === 'scratch' ? options?.scratchCardId : undefined,
+        shareCardId: page === 'shared-card' ? options?.shareCardId : undefined,
       });
 
       if (options?.scrollToId) {
@@ -1196,7 +1210,16 @@ function MainApp() {
     navigate('account');
   };
 
+  const routeViewKey = [
+    route.page,
+    route.profileUsername || '',
+    route.shareCardId || '',
+    route.scratchCardId || '',
+    route.changelogVersion || '',
+  ].join(':');
+
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen w-full overflow-x-clip flex flex-col md:flex-row bg-white text-zinc-950 dark:bg-[#09090B] dark:text-[#FAFAFA] transition-colors duration-200">
       <Navbar
         isDark={isDark}
@@ -1225,6 +1248,7 @@ function MainApp() {
         }`}
       >
         <main className="relative flex-1 w-full min-w-0 bg-gradient-to-br from-white via-zinc-50/60 to-white dark:from-[#09090B] dark:via-[#101012] dark:to-[#09090B]">
+          <PageTransition key={routeViewKey}>
           {/* Public Landing Page — Accessible Signed Out & Signed In */}
           {route.page === 'home' && (
             <>
@@ -1233,6 +1257,7 @@ function MainApp() {
                 onNavigateStudio={() => navigate('studio')}
                 onNavigateDashboard={() => navigate('dashboard')}
                 onNavigateExplore={() => navigate('explore')}
+                onNavigateScratch={() => navigate('scratch')}
                 onNavigateSignUp={() => navigate('signup')}
                 onNavigateSignIn={() => navigate('signin')}
               />
@@ -1250,6 +1275,19 @@ function MainApp() {
                 onNavigateSignIn={() => navigate('signin')}
               />
             </>
+          )}
+
+          {route.page === 'scratch' && (
+            <ScratchCardPage
+              scratchCardId={route.scratchCardId}
+              isSignedIn={isSignedIn}
+              serverToken={serverToken}
+              onNavigateNewScratch={() => navigate('scratch')}
+              onOpenScratchCard={(id) => navigate('scratch', { scratchCardId: id })}
+              onNavigateSignUp={() => navigate('signup')}
+              onNavigateSignIn={() => navigate('signin')}
+              onPromptFeedback={promptForFeedback}
+            />
           )}
 
           {route.page === 'shared-card' && route.shareCardId && (
@@ -1355,6 +1393,9 @@ function MainApp() {
               onOpenCreatorProfile={(username) =>
                 navigate('profile', { username })
               }
+              onOpenCardPermalink={(cardId) =>
+                navigate('shared-card', { shareCardId: cardId })
+              }
               onRequireSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
             />
@@ -1410,6 +1451,9 @@ function MainApp() {
               isSignedIn={isSignedIn}
               onBackExplore={() => navigate('explore')}
               onRemixCard={handleRemixCard}
+              onOpenCardPermalink={(cardId) =>
+                navigate('shared-card', { shareCardId: cardId })
+              }
               onRequireSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
             />
@@ -1494,6 +1538,9 @@ function MainApp() {
                 navigate('changelog', { changelogVersion: version })
               }
               onOpenIndex={() => navigate('changelog')}
+              onOpenCardPermalink={(cardId) =>
+                navigate('shared-card', { shareCardId: cardId })
+              }
             />
           )}
 
@@ -1556,6 +1603,7 @@ function MainApp() {
               onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
             />
           )}
+          </PageTransition>
         </main>
 
         <Footer
@@ -1564,25 +1612,34 @@ function MainApp() {
               ? navigate('changelog')
               : navigate('docs', { docSection: sec })
           }
+          onOpenScratch={() => navigate('scratch')}
         />
-        {showFeedbackNudge && (
-          <FeedbackNudge
-            onDismiss={() => setShowFeedbackNudge(false)}
-            onOpenFeedback={() => {
-              setShowFeedbackNudge(false);
-              navigate(isSignedIn ? 'feedback' : 'docs', {
-                docSection: isSignedIn ? 'docs' : 'support',
-              });
-            }}
-            onOpenSupport={() => {
-              setShowFeedbackNudge(false);
-              navigate('docs', { docSection: 'support' });
-            }}
-          />
-        )}
-        {showProAccessNotice && (
-          <ProAccessNotice onDismiss={() => setShowProAccessNotice(false)} />
-        )}
+        <AnimatePresence>
+          {showFeedbackNudge && (
+            <FeedbackNudge
+              key="feedback-nudge"
+              onDismiss={() => setShowFeedbackNudge(false)}
+              onOpenFeedback={() => {
+                setShowFeedbackNudge(false);
+                navigate(isSignedIn ? 'feedback' : 'docs', {
+                  docSection: isSignedIn ? 'docs' : 'support',
+                });
+              }}
+              onOpenSupport={() => {
+                setShowFeedbackNudge(false);
+                navigate('docs', { docSection: 'support' });
+              }}
+            />
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {showProAccessNotice && (
+            <ProAccessNotice
+              key="pro-access-notice"
+              onDismiss={() => setShowProAccessNotice(false)}
+            />
+          )}
+        </AnimatePresence>
       </div>
 
       <QuickClipModal
@@ -1613,6 +1670,7 @@ function MainApp() {
         onOpenCookiePolicy={() => navigate('docs', { docSection: 'cookies' })}
       />
     </div>
+    </MotionConfig>
   );
 }
 

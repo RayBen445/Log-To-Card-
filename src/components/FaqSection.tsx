@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Minus, Plus } from 'lucide-react';
+import { MOTION_EASE, MOTION_FAST, RevealSection } from './MotionPrimitives';
 
 interface FaqItem {
   question: string;
@@ -38,7 +40,7 @@ export const FaqSection: React.FC = () => {
       className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-4xl px-4 sm:px-6">
-        <div className="mb-7 sm:mb-12">
+        <RevealSection className="mb-7 sm:mb-12">
           <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
             FAQ
           </p>
@@ -48,9 +50,9 @@ export const FaqSection: React.FC = () => {
           >
             Common questions
           </h2>
-        </div>
+        </RevealSection>
 
-        <div className="divide-y divide-zinc-200 border-t border-b border-zinc-200 dark:divide-[#27272A] dark:border-[#27272A]">
+        <RevealSection delay={0.05} className="divide-y divide-zinc-200 border-t border-b border-zinc-200 dark:divide-[#27272A] dark:border-[#27272A]">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             return (
@@ -64,23 +66,36 @@ export const FaqSection: React.FC = () => {
                   <span className="text-sm sm:text-base font-medium text-zinc-950 dark:text-[#FAFAFA]">
                     {item.question}
                   </span>
-                  <span className="flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400">
+                  <motion.span
+                    animate={{ rotate: isOpen ? 180 : 0 }}
+                    transition={MOTION_FAST}
+                    className="flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md border border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400"
+                  >
                     {isOpen ? (
                       <Minus className="h-3.5 w-3.5" />
                     ) : (
                       <Plus className="h-3.5 w-3.5" />
                     )}
-                  </span>
+                  </motion.span>
                 </button>
-                {isOpen && (
-                  <div className="pb-5 pr-2 sm:pr-10 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                    {item.answer}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      key="content"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.18, ease: MOTION_EASE }}
+                      className="pb-5 pr-2 sm:pr-10 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400"
+                    >
+                      {item.answer}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}
-        </div>
+        </RevealSection>
       </div>
     </section>
   );

@@ -371,7 +371,11 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                     customDimensions: card.customDimensions,
                     mode: card.mode,
                     modeMeta: card.modeMeta,
+                    imageMedia: card.imageMedia,
+                    textLayers: card.textLayers,
+                    shapes: card.shapes,
                     showWatermark: true,
+                    customWatermark: card.customWatermark,
                     layout: card.layout,
                   }}
                 />

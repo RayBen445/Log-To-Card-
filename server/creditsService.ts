@@ -128,10 +128,34 @@ export function normalizePlatformConfig(
 
 export function getEffectiveUserPlan(
   user: Pick<StoredUser, 'plan' | 'proTrialExpiresAtMs'> | undefined,
-  now = Date.now()
+  now = Date.now(),
+  globalProTrialExpiresAtMs?: number | null
 ): 'starter' | 'pro' {
-  if (user?.plan === 'pro' || (user?.proTrialExpiresAtMs ?? 0) > now) return 'pro';
+  if (
+    user?.plan === 'pro' ||
+    (user?.proTrialExpiresAtMs ?? 0) > now ||
+    (user?.plan === 'starter' &&
+      typeof globalProTrialExpiresAtMs === 'number' &&
+      globalProTrialExpiresAtMs > now)
+  ) {
+    return 'pro';
+  }
   return 'starter';
+}
+
+export function getEffectiveProTrialExpiresAtMs(
+  user: Pick<StoredUser, 'plan' | 'proTrialExpiresAtMs'> | undefined,
+  now = Date.now(),
+  globalProTrialExpiresAtMs?: number | null
+): number | undefined {
+  if (!user || user.plan !== 'starter') return undefined;
+  const effective = Math.max(
+    user.proTrialExpiresAtMs ?? 0,
+    typeof globalProTrialExpiresAtMs === 'number' && globalProTrialExpiresAtMs > now
+      ? globalProTrialExpiresAtMs
+      : 0
+  );
+  return effective > now ? effective : undefined;
 }
 
 function makeLedgerId(): string {

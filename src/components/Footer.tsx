@@ -1,11 +1,13 @@
 import React from 'react';
 import { DocPageId } from '../types/routes';
+import { BrandLogo } from './BrandLogo';
 
 interface FooterProps {
   onOpenDoc: (page: DocPageId) => void;
+  onOpenScratch?: () => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onOpenDoc }) => {
+export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
   return (
     <footer className="bg-white dark:bg-[#09090B] py-10 sm:py-14 lg:py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -41,6 +43,17 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc }) => {
                   Pricing
                 </a>
               </li>
+              {onOpenScratch && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenScratch}
+                    className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                  >
+                    Scratch Cards
+                  </button>
+                </li>
+              )}
               <li>
                 <button
                   type="button"
@@ -182,10 +195,16 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc }) => {
         </div>
 
         {/* Bottom Anchor Line */}
-        <div className="pt-6 sm:pt-8 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 text-xs text-zinc-500">
-          <p className="text-center sm:text-left font-medium text-zinc-700 dark:text-zinc-300">
-            LogToCard — Log it. Ship it. Card it. | A Kontyra Product.
-          </p>
+        <div className="pt-6 sm:pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+          <div className="flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
+            <BrandLogo />
+            <span className="hidden sm:inline text-zinc-300 dark:text-zinc-700" aria-hidden="true">
+              ·
+            </span>
+            <p className="text-zinc-600 dark:text-zinc-400">
+              Log it. Ship it. Card it.
+            </p>
+          </div>
           <p className="tabular-nums">© 2026 Kontyra. All rights reserved.</p>
         </div>
       </div>

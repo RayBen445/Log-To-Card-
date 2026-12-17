@@ -90,6 +90,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
       modeMeta: tpl.modeMeta,
       imageMedia: tpl.imageMedia,
       textLayers: tpl.textLayers || [],
+      shapes: tpl.shapes || [],
       layout: tpl.layout,
     });
   };
@@ -114,6 +115,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
       modeMeta: tpl.cardState.modeMeta,
       imageMedia: tpl.cardState.imageMedia,
       textLayers: tpl.cardState.textLayers || [],
+      shapes: tpl.cardState.shapes || [],
       layout: tpl.cardState.layout,
     });
   };
@@ -211,6 +213,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                       modeMeta: tpl.cardState.modeMeta,
                       imageMedia: tpl.cardState.imageMedia,
                       textLayers: tpl.cardState.textLayers,
+                      shapes: tpl.cardState.shapes,
                       showWatermark: true,
                       layout: tpl.cardState.layout,
                     }}
@@ -297,6 +300,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                     modeMeta: tpl.modeMeta,
                     imageMedia: tpl.imageMedia,
                     textLayers: tpl.textLayers,
+                    shapes: tpl.shapes,
                     showWatermark: true,
                     layout: tpl.layout,
                   }}

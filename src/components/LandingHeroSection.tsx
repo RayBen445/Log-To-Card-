@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { ArrowRight, Globe, Layers, Lock, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ArrowRight, ChevronLeft, ChevronRight, Globe, Layers, Lock, Pause, Play, Sparkles, Ticket } from 'lucide-react';
 import { CardPreview } from './CardPreview';
+import { MOTION_EASE, MOTION_SPRING, RevealSection } from './MotionPrimitives';
 import { CardState } from '../types/card';
 
 interface LandingHeroSectionProps {
@@ -8,12 +10,15 @@ interface LandingHeroSectionProps {
   onNavigateStudio: () => void;
   onNavigateDashboard: () => void;
   onNavigateExplore: () => void;
+  onNavigateScratch: () => void;
   onNavigateSignUp: () => void;
   onNavigateSignIn: () => void;
 }
 
-const SHOWCASE_CARDS: { label: string; card: CardState }[] = [
+const SHOWCASE_CARDS: { id: string; shortLabel: string; label: string; card: CardState }[] = [
   {
+    id: 'editorial-note',
+    shortLabel: 'Editorial',
     label: 'Editorial Note',
     card: {
       quote: 'Running a milestone beats jogging a few steps',
@@ -26,9 +31,11 @@ const SHOWCASE_CARDS: { label: string; card: CardState }[] = [
     },
   },
   {
+    id: 'release-announcement',
+    shortLabel: 'Release',
     label: 'Release Announcement',
     card: {
-      quote: 'LogToCard v2.7 ships folders, 15-step version history, custom photo backdrops, and Team Brand Kits.',
+      quote: 'LogToCard ships folders, version history, custom photo backdrops, and Team Brand Kits.',
       author: 'Kontyra Engineering',
       theme: 'pro-obsidian-brass',
       font: 'fraunces',
@@ -36,12 +43,14 @@ const SHOWCASE_CARDS: { label: string; card: CardState }[] = [
       showWatermark: true,
       mode: 'announcement',
       modeMeta: {
-        badge: 'RELEASE v2.7',
+        badge: 'RELEASE v2.11',
         ctaText: 'Read Changelog',
       },
     },
   },
   {
+    id: 'archival-print',
+    shortLabel: 'Archival',
     label: 'Archival Print',
     card: {
       quote: 'Good software feels quiet. Great software disappears into your rhythm.',
@@ -53,18 +62,130 @@ const SHOWCASE_CARDS: { label: string; card: CardState }[] = [
       mode: 'quote',
     },
   },
+  {
+    id: 'developer-log',
+    shortLabel: 'Dev Log',
+    label: 'Developer Log',
+    card: {
+      quote: 'Zero-latency Canvas PNG pipeline with subpixel font metrics and multi-ratio exports.',
+      author: 'changelog/logtocard-core',
+      theme: 'bold-monochrome',
+      font: 'mono',
+      aspectRatio: '1:1',
+      showWatermark: true,
+      mode: 'quote',
+    },
+  },
+  {
+    id: 'glass-axiom',
+    shortLabel: 'Glass',
+    label: 'Glass Axiom',
+    card: {
+      quote: 'Every extra click between an idea and sharing it cuts publishing momentum in half.',
+      author: '@darius_k · Product Notes',
+      theme: 'glass-gradient',
+      font: 'bricolage',
+      aspectRatio: '1:1',
+      showWatermark: true,
+      mode: 'quote',
+    },
+  },
 ];
+
+const fanCardVariants = {
+  enter: (dir: number) => ({
+    x: dir >= 0 ? '68%' : '-68%',
+    y: 32,
+    rotate: dir >= 0 ? 20 : -20,
+    scale: 0.72,
+    opacity: 0,
+    zIndex: 5,
+  }),
+  center: {
+    x: '0%',
+    y: 0,
+    rotate: 0,
+    scale: 1,
+    opacity: 1,
+    zIndex: 30,
+  },
+  left: {
+    x: '-40%',
+    y: 18,
+    rotate: -12,
+    scale: 0.81,
+    opacity: 0.84,
+    zIndex: 15,
+  },
+  right: {
+    x: '40%',
+    y: 18,
+    rotate: 12,
+    scale: 0.81,
+    opacity: 0.84,
+    zIndex: 15,
+  },
+  exit: (dir: number) => ({
+    x: dir >= 0 ? '-68%' : '68%',
+    y: 32,
+    rotate: dir >= 0 ? -20 : 20,
+    scale: 0.72,
+    opacity: 0,
+    zIndex: 5,
+  }),
+};
 
 export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
   isSignedIn,
   onNavigateStudio,
   onNavigateDashboard,
   onNavigateExplore,
+  onNavigateScratch,
   onNavigateSignUp,
   onNavigateSignIn,
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
-  const currentSample = SHOWCASE_CARDS[activeIndex] || SHOWCASE_CARDS[0];
+  const [direction, setDirection] = useState(1);
+  const [isHovering, setIsHovering] = useState(false);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
+  const shouldReduceMotion = useReducedMotion();
+
+  const totalCards = SHOWCASE_CARDS.length;
+
+  const stepMarquee = useCallback(
+    (delta: number) => {
+      setDirection(delta >= 0 ? 1 : -1);
+      setActiveIndex((prev) => (prev + delta + totalCards) % totalCards);
+    },
+    [totalCards]
+  );
+
+  const selectCardIndex = useCallback(
+    (targetIdx: number) => {
+      if (targetIdx === activeIndex) return;
+      const forwardDist = (targetIdx - activeIndex + totalCards) % totalCards;
+      const backwardDist = (activeIndex - targetIdx + totalCards) % totalCards;
+      setDirection(forwardDist <= backwardDist ? 1 : -1);
+      setActiveIndex(targetIdx);
+    },
+    [activeIndex, totalCards]
+  );
+
+  useEffect(() => {
+    if (!isAutoPlaying || isHovering || shouldReduceMotion) return;
+    const timer = window.setInterval(() => {
+      stepMarquee(1);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [isAutoPlaying, isHovering, shouldReduceMotion, stepMarquee]);
+
+  const prevIdx = (activeIndex - 1 + totalCards) % totalCards;
+  const nextIdx = (activeIndex + 1) % totalCards;
+  const fannedDeck = [
+    { slot: -1 as const, idx: prevIdx, item: SHOWCASE_CARDS[prevIdx] },
+    { slot: 0 as const, idx: activeIndex, item: SHOWCASE_CARDS[activeIndex] },
+    { slot: 1 as const, idx: nextIdx, item: SHOWCASE_CARDS[nextIdx] },
+  ];
 
   return (
     <section
@@ -72,41 +193,64 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
       className="border-b border-zinc-200 dark:border-[#27272A] py-10 sm:py-16 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left: Product Positioning & Primary CTAs */}
-          <div className="lg:col-span-6 min-w-0 space-y-6">
-            <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, ease: MOTION_EASE }}
+            className="lg:col-span-6 min-w-0 space-y-6"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: 0.03, ease: MOTION_EASE }}
+              className="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400"
+            >
               <Sparkles className="h-3.5 w-3.5 text-zinc-950 dark:text-white shrink-0" />
               <span>LogToCard by Kontyra · Quote &amp; Note Card Studio</span>
-            </div>
+            </motion.div>
 
-            <h1
+            <motion.h1
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, delay: 0.06, ease: MOTION_EASE }}
               className="text-3xl sm:text-5xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA] leading-[1.08]"
               style={{ textWrap: 'balance' }}
             >
               Log it. Ship it. Card it.
-            </h1>
+            </motion.h1>
 
-            <p className="text-sm sm:text-lg leading-relaxed text-zinc-600 dark:text-zinc-400 max-w-xl">
+            <motion.p
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.26, delay: 0.1, ease: MOTION_EASE }}
+              className="text-sm sm:text-lg leading-relaxed text-zinc-600 dark:text-zinc-400 max-w-xl"
+            >
               Turn fleeting thoughts, product changelogs, and web highlights into balanced, publication-grade PNG cards. Designed in monochrome clarity with instant multi-ratio exports and persistent workspace libraries.
-            </p>
+            </motion.p>
 
             {/* Primary Actions */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, delay: 0.14, ease: MOTION_EASE }}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1"
+            >
               {isSignedIn ? (
                 <>
                   <button
                     type="button"
                     onClick={onNavigateStudio}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                    className="group inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
                   >
                     Open Card Studio
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </button>
                   <button
                     type="button"
                     onClick={onNavigateDashboard}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                   >
                     Go to Dashboard
                   </button>
@@ -116,17 +260,25 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                   <button
                     type="button"
                     onClick={onNavigateSignUp}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                    className="group inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-5 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
                   >
                     Create Free Account
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onNavigateScratch}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                  >
+                    <Ticket className="h-4 w-4" />
+                    Try Scratch Card
                   </button>
                   <button
                     type="button"
                     onClick={onNavigateSignIn}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                   >
-                    Sign in to Studio
+                    Sign in
                   </button>
                   <button
                     type="button"
@@ -138,10 +290,15 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                   </button>
                 </>
               )}
-            </div>
+            </motion.div>
 
             {/* Key Product Metrics Row */}
-            <div className="pt-4 grid grid-cols-3 gap-4 border-t border-zinc-200 dark:border-[#27272A]">
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, delay: 0.18, ease: MOTION_EASE }}
+              className="pt-4 grid grid-cols-3 gap-4 border-t border-zinc-200 dark:border-[#27272A]"
+            >
               <div>
                 <div className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
                   16+
@@ -166,39 +323,145 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                   Lossless PNG export
                 </div>
               </div>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
 
-          {/* Right: Editorial Specimen Showcase */}
-          <div className="lg:col-span-6 min-w-0 space-y-3">
-            <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
-              <div className="mb-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          {/* Right: Editorial Specimen Showcase — Fanned \|/ Rotating Marquee */}
+          <motion.div
+            initial={{ opacity: 0, y: 14, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.3, delay: 0.08, ease: MOTION_EASE }}
+            className="lg:col-span-6 min-w-0 space-y-3"
+          >
+            <div
+              onMouseEnter={() => setIsHovering(true)}
+              onMouseLeave={() => setIsHovering(false)}
+              className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 shrink-0">
                   <Layers className="h-3.5 w-3.5 shrink-0" />
-                  <span>Specimen Preview</span>
+                  <span>Specimen Marquee</span>
                 </div>
-                <div className="grid w-full grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-white p-1 sm:inline-flex sm:w-auto sm:p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
-                  {SHOWCASE_CARDS.map((item, idx) => (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => setActiveIndex(idx)}
-                      className={`flex min-h-[36px] sm:min-h-[28px] items-center justify-center rounded-md px-2 py-1 text-center text-[11px] font-medium leading-tight transition-colors cursor-pointer sm:whitespace-nowrap sm:px-2.5 ${
-                        activeIndex === idx
-                          ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => stepMarquee(-1)}
+                    aria-label="Rotate previous card"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-colors hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAutoPlaying((prev) => !prev)}
+                    aria-label={isAutoPlaying ? 'Pause card marquee' : 'Play card marquee'}
+                    title={isAutoPlaying ? 'Pause marquee rotation' : 'Resume marquee rotation'}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-600 transition-colors hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                  >
+                    {isAutoPlaying ? (
+                      <Pause className="h-3 w-3" />
+                    ) : (
+                      <Play className="h-3 w-3" />
+                    )}
+                    <span>{isAutoPlaying ? 'Auto' : 'Paused'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepMarquee(1)}
+                    aria-label="Rotate next card"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-colors hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
 
-              <CardPreview card={currentSample.card} pulseKey={activeIndex} />
+              {/* Tab strip synced with center card */}
+              <div className="mb-3 flex items-center gap-1 overflow-x-auto rounded-lg border border-zinc-200 bg-white p-1 dark:border-[#27272A] dark:bg-[#09090B]">
+                {SHOWCASE_CARDS.map((item, idx) => {
+                  const isActive = activeIndex === idx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectCardIndex(idx)}
+                      className={`relative flex-1 min-w-0 rounded-md px-2 py-1.5 text-center text-[11px] font-medium leading-tight transition-colors cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'text-white dark:text-[#09090B]'
+                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="hero-specimen-tab"
+                          transition={MOTION_SPRING}
+                          className="absolute inset-0 rounded-md bg-zinc-950 dark:bg-white"
+                        />
+                      )}
+                      <span className="relative z-10">{item.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Fanned \|/ Card Marquee Stage */}
+              <div
+                aria-roledescription="carousel"
+                aria-label="Fanned card specimen marquee"
+                className="relative flex h-[285px] sm:h-[345px] w-full items-center justify-center overflow-hidden rounded-xl py-2 select-none"
+              >
+                <AnimatePresence initial={false} custom={direction}>
+                  {fannedDeck.map(({ slot, idx, item }) => {
+                    const isCenter = slot === 0;
+                    const variantKey = isCenter ? 'center' : slot === -1 ? 'left' : 'right';
+
+                    return (
+                      <motion.div
+                        key={item.id}
+                        custom={direction}
+                        variants={fanCardVariants}
+                        initial="enter"
+                        animate={variantKey}
+                        exit="exit"
+                        transition={{
+                          type: 'spring',
+                          stiffness: 240,
+                          damping: 26,
+                          mass: 0.9,
+                        }}
+                        whileHover={
+                          !isCenter
+                            ? { scale: 0.85, opacity: 0.96, y: 12 }
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (!isCenter) selectCardIndex(idx);
+                        }}
+                        role={isCenter ? undefined : 'button'}
+                        tabIndex={isCenter ? undefined : 0}
+                        aria-label={isCenter ? undefined : `Preview ${item.label}`}
+                        onKeyDown={(event) => {
+                          if (!isCenter && (event.key === 'Enter' || event.key === ' ')) {
+                            event.preventDefault();
+                            selectCardIndex(idx);
+                          }
+                        }}
+                        style={{ originY: 0.85 }}
+                        className={`absolute w-[225px] sm:w-[275px] lg:w-[285px] ${
+                          isCenter ? 'pointer-events-auto' : 'cursor-pointer pointer-events-auto'
+                        }`}
+                      >
+                        <CardPreview card={item.card} pulseKey={0} />
+                      </motion.div>
+                    );
+                  })}
+                </AnimatePresence>
+              </div>
 
               {!isSignedIn && (
-                <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs text-zinc-500">
+                <div className="mt-3 pt-2.5 border-t border-zinc-200/70 dark:border-[#27272A]/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs text-zinc-500">
                   <span className="inline-flex items-center gap-1.5">
                     <Lock className="h-3.5 w-3.5 shrink-0" />
                     <span>Sign in to unlock the interactive Card Studio editor</span>
@@ -213,7 +476,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                 </div>
               )}
             </div>
-          </div>
+          </motion.div>
         </div>
       </div>
     </section>
@@ -235,7 +498,7 @@ export const LandingCtaBanner: React.FC<LandingCtaBannerProps> = ({
 }) => {
   return (
     <section className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20">
-      <div className="mx-auto max-w-4xl px-4 sm:px-6 text-center">
+      <RevealSection className="mx-auto max-w-4xl px-4 sm:px-6 text-center">
         <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
           Ready to ship
         </p>
@@ -258,32 +521,32 @@ export const LandingCtaBanner: React.FC<LandingCtaBannerProps> = ({
             <button
               type="button"
               onClick={onNavigateStudio}
-              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+              className="group w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
             >
               Open Card Studio
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
             </button>
           ) : (
             <>
               <button
                 type="button"
                 onClick={onNavigateSignUp}
-                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                className="group w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
               >
                 Create Your Account
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </button>
               <button
                 type="button"
                 onClick={onNavigateSignIn}
-                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-6 py-2.5 text-sm font-medium text-zinc-950 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-6 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
               >
                 Sign in
               </button>
             </>
           )}
         </div>
-      </div>
+      </RevealSection>
     </section>
   );
 };

@@ -18,6 +18,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  Maximize2,
   Plus,
   Repeat2,
   RotateCcw,
@@ -27,6 +28,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
 import {
@@ -187,6 +189,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   // Version History Modal
   const [historyCard, setHistoryCard] = useState<SavedCardRecord | null>(null);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
+  const [fullScreenCard, setFullScreenCard] = useState<SavedCardRecord | null>(null);
 
   const activeTeam = useMemo(
     () => teams.find((t) => t.id === activeTeamId) || null,
@@ -1337,6 +1340,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => setFullScreenCard(item)}
+                    title="Open card in full screen"
+                    aria-label="Open card in full screen"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white cursor-pointer"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={isBusy}
                     title="Export PNG"
                     onClick={() => {
@@ -1649,6 +1662,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
       )}
+      <CardFullScreenModal
+        open={Boolean(fullScreenCard)}
+        onClose={() => setFullScreenCard(null)}
+        card={fullScreenCard}
+        title={fullScreenCard?.author || 'Saved Card'}
+        permalinkPath={
+          fullScreenCard && fullScreenCard.visibility === 'public' && !fullScreenCard.archived
+            ? `/c/${encodeURIComponent(fullScreenCard.id)}`
+            : undefined
+        }
+      />
     </section>
   );
 };

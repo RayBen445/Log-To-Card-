@@ -1,5 +1,6 @@
 import React from 'react';
 import { LayoutGrid, PenLine, Send } from 'lucide-react';
+import { RevealSection, StaggerContainer, StaggerItem } from './MotionPrimitives';
 
 const STEPS = [
   {
@@ -35,7 +36,7 @@ export const WorkflowSection: React.FC = () => {
       className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="max-w-2xl mb-8 sm:mb-12 lg:mb-14">
+        <RevealSection className="max-w-2xl mb-8 sm:mb-12 lg:mb-14">
           <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
             How It Works
           </p>
@@ -48,18 +49,18 @@ export const WorkflowSection: React.FC = () => {
           <p className="mt-2.5 text-sm sm:text-base text-zinc-600 dark:text-zinc-400 leading-relaxed">
             Built to eliminate design detours. Keep writing while LogToCard handles framing, spacing, and crisp export.
           </p>
-        </div>
+        </RevealSection>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 border border-zinc-200 dark:border-[#27272A] rounded-2xl bg-zinc-50/70 dark:bg-[#121215] divide-y md:divide-y-0 md:divide-x divide-zinc-200 dark:divide-[#27272A] overflow-hidden">
+        <StaggerContainer className="grid grid-cols-1 md:grid-cols-3 border border-zinc-200 dark:border-[#27272A] rounded-2xl bg-zinc-50/70 dark:bg-[#121215] divide-y md:divide-y-0 md:divide-x divide-zinc-200 dark:divide-[#27272A] overflow-hidden">
           {STEPS.map((step) => {
             const Icon = step.icon;
             return (
-              <div
+              <StaggerItem
                 key={step.number}
-                className="flex flex-col justify-between p-5 sm:p-7 lg:p-8"
+                className="group flex flex-col justify-between p-5 sm:p-7 lg:p-8 transition-colors hover:bg-white/70 dark:hover:bg-[#18181c]/70"
               >
                 <div>
-                  <div className="mb-4 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+                  <div className="mb-4 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 transition-transform duration-200 group-hover:-translate-y-0.5 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                     <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </div>
 
@@ -79,10 +80,10 @@ export const WorkflowSection: React.FC = () => {
                     {step.sampleBody}
                   </div>
                 </div>
-              </div>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerContainer>
       </div>
     </section>
   );

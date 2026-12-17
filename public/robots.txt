@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+
+Disallow: /api/
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /account
+Disallow: /credits
+Disallow: /close-friends
+Disallow: /brand-kit
+
+Sitemap: https://logtocard.com/sitemap.xml

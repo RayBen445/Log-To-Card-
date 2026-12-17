@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { Check, Copy, Download, ExternalLink, Loader2 } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Loader2, Maximize2 } from 'lucide-react';
 import { apiGetPublicCard } from '../services/cardRepository';
+import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { ProBadge } from '../components/ProBadge';
 import { PublicCardComments } from '../components/PublicCardComments';
@@ -24,6 +25,7 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
     () => apiGetPublicCard(cardId)
   );
   const [copied, setCopied] = useState<'card' | 'image' | null>(null);
+  const [fullScreenOpen, setFullScreenOpen] = useState(false);
 
   useEffect(() => {
     if (card) document.title = `${card.quote.slice(0, 58)} · LogToCard`;
@@ -58,8 +60,9 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-3 dark:border-[#27272A] dark:bg-[#121215]">
           <p className="min-w-0 flex-1 text-xs leading-relaxed text-zinc-500">A public card from LogToCard. Share the card page or its PNG image.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void copyLink('card')} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B]">{copied === 'card' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}{copied === 'card' ? 'Copied' : 'Copy card link'}</button>
-            <button type="button" onClick={() => void copyLink('image')} disabled={!card.hasImageSnapshot} title={!card.hasImageSnapshot ? 'The creator has not saved a PNG snapshot yet.' : 'Copy direct PNG link'} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B]">{copied === 'image' ? <Check className="size-3.5" /> : <ExternalLink className="size-3.5" />}{copied === 'image' ? 'Copied' : 'Copy image link'}</button>
+            <button type="button" onClick={() => setFullScreenOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B] cursor-pointer"><Maximize2 className="size-3.5" />Full Screen</button>
+            <button type="button" onClick={() => void copyLink('card')} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B] cursor-pointer">{copied === 'card' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}{copied === 'card' ? 'Copied' : 'Copy card link'}</button>
+            <button type="button" onClick={() => void copyLink('image')} disabled={!card.hasImageSnapshot} title={!card.hasImageSnapshot ? 'The creator has not saved a PNG snapshot yet.' : 'Copy direct PNG link'} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B] cursor-pointer">{copied === 'image' ? <Check className="size-3.5" /> : <ExternalLink className="size-3.5" />}{copied === 'image' ? 'Copied' : 'Copy image link'}</button>
             {card.hasImageSnapshot && <a href={`/image/${encodeURIComponent(card.id)}`} download className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950"><Download className="size-3.5" /> PNG</a>}
           </div>
         </div>
@@ -70,6 +73,14 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
         />
         <p className="mt-4 text-center text-xs text-zinc-500">Made with LogToCard</p>
       </div>
+
+      <CardFullScreenModal
+        open={fullScreenOpen}
+        onClose={() => setFullScreenOpen(false)}
+        card={card}
+        title={card.ownerUsername ? `@${card.ownerUsername}` : 'Public Card'}
+        permalinkPath={`/c/${encodeURIComponent(card.id)}`}
+      />
     </section>
   );
 };

@@ -407,9 +407,31 @@ export interface StoredPlatformConfig {
   updatedAtMs: number;
 }
 
+export type StoredScratchFoilStyle = 'silver' | 'brass' | 'obsidian' | 'sparkle';
+export type StoredLogoVariant = 'fan' | 'stack' | 'fold' | 'seal';
+
+export interface StoredScratchCard {
+  id: string;
+  ownerId?: string;
+  ownerUsername?: string;
+  isGuest: boolean;
+  coverPrompt: string;
+  foilStyle: StoredScratchFoilStyle;
+  logoVariant: StoredLogoVariant;
+  revealMessage: string;
+  attribution: string;
+  theme: StoredCardTheme;
+  font: StoredCardFont;
+  aspectRatio: StoredCardAspectRatio;
+  scratchedCount: number;
+  createdAtMs: number;
+  expiresAtMs: number | null;
+}
+
 export interface StoreData {
   users: StoredUser[];
   cards: StoredCard[];
+  scratchCards?: StoredScratchCard[];
   cardComments: StoredCardComment[];
   folders: StoredFolder[];
   teams: StoredTeam[];

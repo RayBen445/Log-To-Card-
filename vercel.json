@@ -30,6 +30,26 @@
       "destination": "/api/index?__vpath=/image/$1"
     },
     {
+      "source": "/changelog/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/scratch/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/c/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/@(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/u/(.*)",
+      "destination": "/index.html"
+    },
+    {
       "source": "/((?!api/|auth/callback|.*\\..*).*)",
       "destination": "/index.html"
     }

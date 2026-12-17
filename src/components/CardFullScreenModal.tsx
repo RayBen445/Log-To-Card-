@@ -1,0 +1,183 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Check, Copy, Download, ExternalLink, X } from 'lucide-react';
+import { CardState } from '../types/card';
+import { exportCardToPng } from '../utils/exportCardPng';
+import { CardPreview } from './CardPreview';
+import { MOTION_EASE, MOTION_FAST } from './MotionPrimitives';
+
+interface CardFullScreenModalProps {
+  open: boolean;
+  onClose: () => void;
+  card: CardState | null;
+  title?: string;
+  subtitle?: string;
+  permalinkPath?: string;
+  onOpenPermalink?: () => void;
+}
+
+export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
+  open,
+  onClose,
+  card,
+  title,
+  subtitle,
+  permalinkPath,
+  onOpenPermalink,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
+  const fullPermalink =
+    permalinkPath && typeof window !== 'undefined'
+      ? `${window.location.origin}${permalinkPath.startsWith('/') ? permalinkPath : `/${permalinkPath}`}`
+      : typeof window !== 'undefined'
+        ? window.location.href
+        : '';
+
+  const handleCopyLink = async () => {
+    if (!fullPermalink) return;
+    try {
+      await navigator.clipboard.writeText(fullPermalink);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!card) return;
+    setDownloading(true);
+    try {
+      await exportCardToPng(card);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const isTall = card?.aspectRatio === '9:16' || card?.aspectRatio === '4:5';
+  const maxWidthClass =
+    card?.aspectRatio === '9:16'
+      ? 'max-w-[360px]'
+      : card?.aspectRatio === '4:5'
+        ? 'max-w-[440px]'
+        : card?.aspectRatio === '16:9'
+          ? 'max-w-[780px]'
+          : 'max-w-[540px]';
+
+  return (
+    <AnimatePresence>
+      {open && card && (
+        <motion.div
+          key="card-fullscreen-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title || 'Full screen card view'}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={MOTION_FAST}
+          className="fixed inset-0 z-[90] flex flex-col bg-zinc-950/92 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
+          onClick={onClose}
+        >
+          {/* Floating Action Header */}
+          <div
+            className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2.5 text-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              {title && (
+                <div className="truncate text-sm font-semibold text-white">{title}</div>
+              )}
+              {subtitle && (
+                <div className="truncate text-xs text-zinc-400">{subtitle}</div>
+              )}
+              {!title && !subtitle && (
+                <div className="text-xs font-medium text-zinc-300">Full-Screen View</div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {permalinkPath && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLink()}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? 'Link Copied' : 'Copy Link'}
+                </button>
+              )}
+
+              {permalinkPath &&
+                (onOpenPermalink ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenPermalink();
+                    }}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open Link
+                  </button>
+                ) : (
+                  <a
+                    href={permalinkPath}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open Link
+                  </a>
+                ))}
+
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={() => void handleDownload()}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {downloading ? 'Exporting…' : 'Download PNG'}
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close full-screen view"
+                className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Centered Card Stage */}
+          <div className="my-auto flex w-full items-center justify-center py-6">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ duration: 0.22, ease: MOTION_EASE }}
+              className={`w-full ${maxWidthClass} ${isTall ? 'max-h-[80vh]' : ''}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <CardPreview card={card} pulseKey={0} />
+            </motion.div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

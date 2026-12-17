@@ -6,6 +6,7 @@ import {
   CardState,
   CardThemeId,
 } from '../types/card';
+import { RevealSection, StaggerContainer, StaggerItem } from './MotionPrimitives';
 
 interface SampleCardItem {
   id: string;
@@ -73,7 +74,7 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
       className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-6 mb-7 sm:mb-12">
+        <RevealSection className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-6 mb-7 sm:mb-12">
           <div className="max-w-xl">
             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
               Wall of Cards
@@ -88,9 +89,9 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-sm">
             Real PNG outputs balanced automatically. Load any example into the studio to remix it.
           </p>
-        </div>
+        </RevealSection>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+        <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           {WALL_OF_CARDS.map((item) => {
             const theme = CARD_THEMES[item.theme];
             const isLight =
@@ -105,9 +106,9 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
                   : 'font-sans';
 
             return (
-              <div
+              <StaggerItem
                 key={item.id}
-                className="min-w-0 flex flex-col justify-between rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
+                className="motion-interactive-card min-w-0 flex flex-col justify-between rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
               >
                 {/* Unboxed metadata header */}
                 <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2">
@@ -132,10 +133,10 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
                         aspectRatio: item.aspectRatio,
                       })
                     }
-                    className="inline-flex min-h-[36px] items-center gap-1 px-1 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="group inline-flex min-h-[36px] items-center gap-1 px-1 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Load in Studio
-                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </button>
                 </div>
 
@@ -193,10 +194,10 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
                     </>
                   )}
                 </div>
-              </div>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerContainer>
       </div>
     </section>
   );

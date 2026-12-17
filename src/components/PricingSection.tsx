@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check } from 'lucide-react';
+import { RevealSection, StaggerContainer, StaggerItem } from './MotionPrimitives';
 
 export type PlanTier = 'starter' | 'pro';
 
@@ -32,7 +33,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
       className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="mx-auto max-w-2xl sm:text-center mb-8 sm:mb-14">
+        <RevealSection className="mx-auto max-w-2xl sm:text-center mb-8 sm:mb-14">
           <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
             Pricing
           </p>
@@ -45,11 +46,11 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
           <p className="mt-2.5 text-sm sm:text-base text-zinc-600 dark:text-zinc-400">
             Start carding thoughts right away for free. Pro access is in development, and we’ll share an update when upgrades are ready.
           </p>
-        </div>
+        </RevealSection>
 
-        <div className="mx-auto grid max-w-4xl grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch">
+        <StaggerContainer className="mx-auto grid max-w-4xl grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch">
           {/* Free Starter Tier */}
-          <div className="flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-8">
+          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-8">
             <div>
               <div className="flex items-baseline justify-between gap-4">
                 <h3 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-[#FAFAFA]">
@@ -89,10 +90,10 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
             >
               Start Free
             </button>
-          </div>
+          </StaggerItem>
 
           {/* Pro Tier */}
-          <div className="flex flex-col justify-between rounded-2xl border-2 border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-[#18181C] p-5 sm:p-8 shadow-xl shadow-black/10 dark:shadow-black/40">
+          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border-2 border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-[#18181C] p-5 sm:p-8 shadow-xl shadow-black/10 dark:shadow-black/40">
             <div>
               <div className="flex items-baseline justify-between gap-4">
                 <h3 className="text-base sm:text-lg font-semibold text-white">Pro</h3>
@@ -132,8 +133,8 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
             >
               Get Pro — $8/mo
             </button>
-          </div>
-        </div>
+          </StaggerItem>
+        </StaggerContainer>
       </div>
     </section>
   );

@@ -1,5 +1,7 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { MessageSquare, X } from 'lucide-react';
+import { MOTION_BASE } from './MotionPrimitives';
 
 interface FeedbackNudgeProps {
   onDismiss: () => void;
@@ -12,9 +14,13 @@ export const FeedbackNudge: React.FC<FeedbackNudgeProps> = ({
   onOpenFeedback,
   onOpenSupport,
 }) => (
-  <aside
+  <motion.aside
     role="status"
     aria-live="polite"
+    initial={{ opacity: 0, y: 16, scale: 0.97 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    exit={{ opacity: 0, y: 12, scale: 0.97 }}
+    transition={MOTION_BASE}
     className="fixed bottom-20 right-4 z-[70] w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-[#3F3F46] dark:bg-[#18181B] sm:bottom-5"
   >
     <div className="flex items-start gap-3">
@@ -54,5 +60,5 @@ export const FeedbackNudge: React.FC<FeedbackNudgeProps> = ({
         Contact support
       </button>
     </div>
-  </aside>
+  </motion.aside>
 );

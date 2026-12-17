@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import {
   CARD_FONTS,
   CARD_THEMES,
@@ -8,6 +9,7 @@ import {
   resolveCardLayout,
 } from '../types/card';
 import { CardShapeView } from './CardShapeView';
+import { MOTION_BASE, MOTION_EASE } from './MotionPrimitives';
 
 interface CardPreviewProps {
   card: CardState;
@@ -29,6 +31,10 @@ const SNOW_PARTICLES = Array.from({ length: 28 }, (_, i) => {
     top: `${(seed(2) * 94 + 3).toFixed(1)}%`,
     size: Math.round(2 + seed(3) * 4),
     opacity: Number((0.18 + seed(4) * 0.4).toFixed(2)),
+    duration: `${(6.5 + seed(5) * 6).toFixed(1)}s`,
+    delay: `${(-seed(6) * 5).toFixed(1)}s`,
+    dx: `${((seed(7) - 0.5) * 14).toFixed(1)}px`,
+    dy: `${(-6 - seed(8) * 12).toFixed(1)}px`,
   };
 });
 
@@ -195,10 +201,13 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
 
   return (
     <div className="w-full min-w-0 flex items-center justify-center">
-      <div
+      <motion.div
         key={pulseKey}
+        initial={{ opacity: 0.86, scale: 0.978, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={MOTION_BASE}
         style={{ aspectRatio: `${dims.width} / ${dims.height}`, containerType: 'inline-size' }}
-        className={`relative w-full min-w-0 overflow-hidden transition-transform duration-200 ${maxCardWidthClass} ${
+        className={`relative w-full min-w-0 overflow-hidden ${maxCardWidthClass} ${
           isBoldMono ? 'rounded-none border-2 border-zinc-950' : 'rounded-xl sm:rounded-2xl border'
         } ${theme.previewBgClass} ${theme.previewBorderClass} ${
           isAnimatedGradient ? 'card-gradient-motion' : ''
@@ -227,7 +236,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
         {layout.backdropStrength > 0 && !isLight && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
+            className="card-glow-breathe pointer-events-none absolute inset-0"
             style={{
               background: `radial-gradient(circle at 22% 18%, rgba(255,255,255,${glowOpacity}), transparent 62%)`,
             }}
@@ -265,13 +274,17 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
             {SNOW_PARTICLES.map((p) => (
               <span
                 key={p.id}
-                className="absolute rounded-full"
+                className="card-particle-float absolute rounded-full"
                 style={{
                   left: p.left,
                   top: p.top,
                   width: `${p.size}px`,
                   height: `${p.size}px`,
                   opacity: p.opacity,
+                  ['--particle-duration' as string]: p.duration,
+                  ['--particle-delay' as string]: p.delay,
+                  ['--particle-dx' as string]: p.dx,
+                  ['--particle-dy' as string]: p.dy,
                   backgroundColor:
                     effectivePattern === 'snow'
                       ? isLight
@@ -335,7 +348,10 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
             }`}
           >
             {/* Header Strip */}
-            <div
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, delay: 0.03, ease: MOTION_EASE }}
               className={`flex items-center min-h-[20px] gap-3 ${
                 customBrandLabel || activeLogoUrl || modeTopKicker
                   ? 'justify-between'
@@ -385,10 +401,15 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                   {customBrandLabel}
                 </span>
               )}
-            </div>
+            </motion.div>
 
             {/* Body */}
-            <div className={`${verticalAlignClass} py-2.5 min-w-0`}>
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, delay: 0.06, ease: MOTION_EASE }}
+              className={`${verticalAlignClass} py-2.5 min-w-0`}
+            >
               <p
                 className={`${fontSizeClass} ${theme.quoteTextClass} ${textAlignClass} font-semibold leading-[1.3] tracking-tight break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
                 style={{
@@ -413,10 +434,13 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                   {modeMeta.ctaText.trim()}
                 </p>
               )}
-            </div>
+            </motion.div>
 
             {/* Footer */}
-            <div
+            <motion.div
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: 0.09, ease: MOTION_EASE }}
               className={`flex items-center justify-between gap-3 border-t pt-3 ${theme.dividerClass}`}
             >
               <span
@@ -435,7 +459,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               >
                 {card.customWatermark || 'LogToCard · Kontyra'}
               </span>
-            </div>
+            </motion.div>
           </div>
           {(card.imageMedia?.imageLayers || []).map((layer, index) => (
             <div
@@ -572,7 +596,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
             );
           })}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 };

@@ -1,14 +1,20 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { Sparkles, X } from 'lucide-react';
+import { MOTION_BASE } from './MotionPrimitives';
 
 interface ProAccessNoticeProps {
   onDismiss: () => void;
 }
 
 export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({ onDismiss }) => (
-  <aside
+  <motion.aside
     role="status"
     aria-live="polite"
+    initial={{ opacity: 0, y: 16, scale: 0.97 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    exit={{ opacity: 0, y: 12, scale: 0.97 }}
+    transition={MOTION_BASE}
     className="fixed bottom-20 right-4 z-[70] w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-[#3F3F46] dark:bg-[#18181B] sm:bottom-5"
   >
     <div className="flex items-start gap-3">
@@ -32,5 +38,5 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({ onDismiss }) =
         <X className="h-4 w-4" />
       </button>
     </div>
-  </aside>
+  </motion.aside>
 );

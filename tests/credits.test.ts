@@ -84,7 +84,7 @@ async function signupUser(
 ) {
   const res = await client.request<{
     token: string;
-    user: { id: string; username: string; creditsBalance: number };
+    user: { id: string; username: string; creditsBalance: number; plan: string; proTrialExpiresAtMs?: number };
     error?: string;
   }>('POST', '/api/auth/signup', {
     body: {
@@ -1447,3 +1447,114 @@ test('Redeem code limits, batch creation, attempt history, brute-force limiter, 
     await cleanup();
   }
 });
+
+test('Targeted and global Pro trial users can create, update, duplicate, and restore Pro cards', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'trial_owner',
+      fullName: 'Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const member = await signupUser(client, {
+      username: 'targeted_trial_user',
+      fullName: 'Targeted Trial User',
+      email: 'targeted@example.com',
+    });
+
+    // Starter user without trial is blocked from Pro theme card creation
+    const blocked = await client.request('POST', '/api/cards', {
+      token: member.token,
+      body: {
+        quote: 'Starter blocked card',
+        author: 'Targeted Trial User',
+        theme: 'pro-emerald-atelier',
+        font: 'fraunces',
+      },
+    });
+    assert.equal(blocked.status, 403);
+
+    // Grant targeted 5-day trial
+    const grantTargeted = await client.request('POST', '/api/owner/pro-trials', {
+      token: owner.token,
+      body: { target: 'users', days: 5, identifiers: ['targeted_trial_user'] },
+    });
+    assert.equal(grantTargeted.status, 200);
+
+    const created = await client.request<{
+      card: { id: string; proTrialExpiresAtMs?: number; expiresAtMs: number | null };
+    }>('POST', '/api/cards', {
+      token: member.token,
+      body: {
+        quote: 'Pro trial created card',
+        author: 'Targeted Trial User',
+        theme: 'pro-emerald-atelier',
+        font: 'fraunces',
+        layout: { textAlign: 'right', accentStyle: 'quotes' },
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.ok((created.data.card.proTrialExpiresAtMs ?? 0) > Date.now());
+    assert.equal(created.data.card.expiresAtMs, null);
+
+    const updated = await client.request<{
+      card: { versions: Array<{ versionId: string }> };
+    }>('PUT', `/api/cards/${created.data.card.id}`, {
+      token: member.token,
+      body: {
+        quote: 'Pro trial updated card',
+        theme: 'pro-obsidian-brass',
+        font: 'cormorant',
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.ok(updated.data.card.versions.length >= 1);
+
+    const duplicated = await client.request<{ card: { id: string; proTrialExpiresAtMs?: number } }>(
+      'POST',
+      `/api/cards/${created.data.card.id}/duplicate`,
+      { token: member.token, body: {} }
+    );
+    assert.equal(duplicated.status, 201);
+    assert.ok((duplicated.data.card.proTrialExpiresAtMs ?? 0) > Date.now());
+
+    const restored = await client.request('POST', `/api/cards/${created.data.card.id}/restore-version`, {
+      token: member.token,
+      body: { versionId: updated.data.card.versions[0].versionId },
+    });
+    assert.equal(restored.status, 200);
+
+    // Grant all-users global trial and verify a brand-new sign-up immediately inherits Pro card creation
+    const grantGlobal = await client.request('POST', '/api/owner/pro-trials', {
+      token: owner.token,
+      body: { target: 'all', days: 4 },
+    });
+    assert.equal(grantGlobal.status, 200);
+
+    const newcomer = await signupUser(client, {
+      username: 'global_trial_newcomer',
+      fullName: 'Global Trial Newcomer',
+      email: 'newcomer-trial@example.com',
+    });
+    assert.equal(newcomer.user.plan, 'pro');
+
+    const newcomerCard = await client.request<{ card: { id: string; proTrialExpiresAtMs?: number } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: newcomer.token,
+        body: {
+          quote: 'Global trial newcomer Pro card',
+          author: 'Global Trial Newcomer',
+          theme: 'pro-nordic-frost',
+          font: 'bricolage',
+        },
+      }
+    );
+    assert.equal(newcomerCard.status, 201);
+    assert.ok((newcomerCard.data.card.proTrialExpiresAtMs ?? 0) > Date.now());
+  } finally {
+    await cleanup();
+  }
+});
+

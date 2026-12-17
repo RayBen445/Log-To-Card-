@@ -24,7 +24,7 @@ export function computeInitialCardRetention(
     return { expiresAtMs: null, retentionDays: null };
   }
   const cfg = normalizePlatformConfig(store.platformConfig);
-  if (getEffectiveUserPlan(ownerUser, now) === 'pro') {
+  if (getEffectiveUserPlan(ownerUser, now, cfg.globalProTrialExpiresAtMs) === 'pro') {
     if (cfg.proRetentionDays && cfg.proRetentionDays > 0) {
       return {
         expiresAtMs: now + cfg.proRetentionDays * DAY_MS,

@@ -48,6 +48,7 @@ import {
   ensureAllUsersCreditsInitialized,
   ensureUserCreditsInitialized,
   getDefaultPlatformConfig,
+  getEffectiveProTrialExpiresAtMs,
   getEffectiveUserPlan,
   getUserCreditSummary,
   isOwnerUser,
@@ -81,9 +82,12 @@ import type {
   StoredFeedbackComment,
   StoredFolder,
   StoredLibraryBackground,
+  StoredLogoVariant,
   StoredMarketplaceTemplate,
   StoredOwnerMessage,
   StoredRetentionCleanupJob,
+  StoredScratchCard,
+  StoredScratchFoilStyle,
   StoredTeam,
   StoredTeamMember,
   StoredUser,
@@ -112,8 +116,11 @@ export type {
   StoredFeedbackComment,
   StoredFolder,
   StoredLibraryBackground,
+  StoredLogoVariant,
   StoredMarketplaceTemplate,
   StoredOwnerMessage,
+  StoredScratchCard,
+  StoredScratchFoilStyle,
   StoredTeam,
   StoredTeamMember,
   StoredUser,
@@ -618,10 +625,56 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
   };
 }
 
+function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCard {
+  const foilStyle: StoredScratchFoilStyle =
+    raw.foilStyle === 'brass' || raw.foilStyle === 'obsidian' || raw.foilStyle === 'sparkle'
+      ? raw.foilStyle
+      : 'silver';
+  const logoVariant: StoredLogoVariant =
+    raw.logoVariant === 'stack' || raw.logoVariant === 'fold' || raw.logoVariant === 'seal'
+      ? raw.logoVariant
+      : 'fan';
+  return {
+    id: typeof raw.id === 'string' ? raw.id : `scr_${crypto.randomBytes(6).toString('hex')}`,
+    ownerId: typeof raw.ownerId === 'string' && raw.ownerId ? raw.ownerId : undefined,
+    ownerUsername:
+      typeof raw.ownerUsername === 'string' && raw.ownerUsername ? raw.ownerUsername : undefined,
+    isGuest: typeof raw.isGuest === 'boolean' ? raw.isGuest : !raw.ownerId,
+    coverPrompt:
+      typeof raw.coverPrompt === 'string' && raw.coverPrompt.trim()
+        ? raw.coverPrompt.trim().slice(0, 90)
+        : 'Scratch to reveal',
+    foilStyle,
+    logoVariant,
+    revealMessage: typeof raw.revealMessage === 'string' ? raw.revealMessage.slice(0, 600) : '',
+    attribution: typeof raw.attribution === 'string' ? raw.attribution.slice(0, 64) : '',
+    theme: typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme) ? raw.theme : 'midnight-dark',
+    font: typeof raw.font === 'string' && VALID_FONTS.has(raw.font) ? raw.font : 'sans',
+    aspectRatio:
+      raw.aspectRatio === '16:9' || raw.aspectRatio === '4:5' || raw.aspectRatio === '9:16'
+        ? raw.aspectRatio
+        : '1:1',
+    scratchedCount:
+      typeof raw.scratchedCount === 'number' && Number.isFinite(raw.scratchedCount)
+        ? Math.max(0, Math.floor(raw.scratchedCount))
+        : 0,
+    createdAtMs: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : Date.now(),
+    expiresAtMs:
+      raw.expiresAtMs === null
+        ? null
+        : typeof raw.expiresAtMs === 'number' && Number.isFinite(raw.expiresAtMs)
+          ? raw.expiresAtMs
+          : Date.now() + 24 * 60 * 60 * 1000,
+  };
+}
+
 function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreData {
   return {
     users: Array.isArray(parsed?.users) ? parsed.users : [],
     cards: Array.isArray(parsed?.cards) ? parsed.cards.map(normalizeCard) : [],
+    scratchCards: Array.isArray(parsed?.scratchCards)
+      ? parsed.scratchCards.map(normalizeScratchCard)
+      : [],
     cardComments: Array.isArray(parsed?.cardComments) ? parsed.cardComments : [],
     folders: Array.isArray(parsed?.folders) ? parsed.folders : [],
     teams: Array.isArray(parsed?.teams) ? parsed.teams : [],
@@ -964,9 +1017,14 @@ function isOwnerAccount(user?: StoredUser | null): boolean {
 function toPublicUser(
   user: StoredUser,
   proStorageLimit = 500,
-  starterStorageLimit = STARTER_SAVED_CARD_LIMIT
+  starterStorageLimit = STARTER_SAVED_CARD_LIMIT,
+  globalProTrialExpiresAtMs?: number | null
 ) {
-  const plan = getEffectiveUserPlan(user);
+  const now = Date.now();
+  const plan = getEffectiveUserPlan(user, now, globalProTrialExpiresAtMs);
+  const proTrialExpiresAtMs =
+    getEffectiveProTrialExpiresAtMs(user, now, globalProTrialExpiresAtMs) ??
+    user.proTrialExpiresAtMs;
   return {
     id: user.id,
     username: user.username,
@@ -983,7 +1041,7 @@ function toPublicUser(
     customWatermark: user.customWatermark,
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
     storageLimit: plan === 'pro' ? proStorageLimit : starterStorageLimit,
-    proTrialExpiresAtMs: user.proTrialExpiresAtMs,
+    proTrialExpiresAtMs,
     creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
     totalCreditsReceived:
       typeof user.totalCreditsReceived === 'number' ? user.totalCreditsReceived : 30,
@@ -1019,7 +1077,16 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
       }
 
       const store = await storeManager.readStoreAsync();
+      const cfg = normalizePlatformConfig(store.platformConfig);
       let user = store.users.find((u) => u.id === payload.uid);
+      const needsGlobalTrialSync = Boolean(
+        user &&
+          user.id !== 'usr_logtocard_official' &&
+          user.plan === 'starter' &&
+          cfg.globalProTrialExpiresAtMs &&
+          cfg.globalProTrialExpiresAtMs > Date.now() &&
+          (user.proTrialExpiresAtMs ?? 0) < cfg.globalProTrialExpiresAtMs
+      );
       if (!user && payload.un) {
         user = await storeManager.withStoreLock((lockedStore) => {
           let existing = lockedStore.users.find((u) => u.id === payload.uid);
@@ -1033,7 +1100,7 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
       } else if (
         user &&
         user.id !== 'usr_logtocard_official' &&
-        typeof user.creditsInitializedAt !== 'number'
+        (typeof user.creditsInitializedAt !== 'number' || needsGlobalTrialSync)
       ) {
         user = await storeManager.withStoreLock((lockedStore) => {
           const existing = lockedStore.users.find((u) => u.id === payload.uid);
@@ -1079,7 +1146,11 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
           (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
         if (user) {
           ensureUserCreditsInitialized(store, user);
-          req.authUser = { ...user, plan: getEffectiveUserPlan(user) };
+          const cfg = normalizePlatformConfig(store.platformConfig);
+          req.authUser = {
+            ...user,
+            plan: getEffectiveUserPlan(user, Date.now(), cfg.globalProTrialExpiresAtMs),
+          };
           req.authIdentity = { uid: user.id, kind: 'server' };
           next();
           return;
@@ -1605,6 +1676,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         enqueueRetentionCleanup(store, deleted, now);
       }
 
+      // Purge scratch cards expired for over 7 days (keeps recent expired links informative)
+      if (Array.isArray(store.scratchCards)) {
+        const purgeCutoff = now - 7 * 24 * 60 * 60 * 1000;
+        store.scratchCards = store.scratchCards.filter(
+          (item) => item.expiresAtMs === null || item.expiresAtMs > purgeCutoff
+        );
+      }
+
       const pending = store.retentionCleanupJobs.filter((job) => job.status === 'pending');
       const completed = store.retentionCleanupJobs
         .filter((job) => job.status !== 'pending')
@@ -1856,7 +1935,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
 
-    const { user, proStorageLimit, starterStorageLimit } = await withStoreLock((store) => {
+    const { user, proStorageLimit, starterStorageLimit, globalProTrialExpiresAtMs } = await withStoreLock((store) => {
       let existing = store.users.find((u) => u.id === session.userId);
       if (!existing) {
         existing = {
@@ -1879,6 +1958,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         user: existing,
         proStorageLimit: cfg.proStorageLimit,
         starterStorageLimit: cfg.starterSavedCardLimit,
+        globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
       };
     });
 
@@ -1886,7 +1966,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     res.json({
       connected: true,
       token,
-      user: toPublicUser(user, proStorageLimit, starterStorageLimit),
+      user: toPublicUser(
+        user,
+        proStorageLimit,
+        starterStorageLimit,
+        globalProTrialExpiresAtMs
+      ),
     });
   });
 
@@ -2010,6 +2095,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         user: created,
         proStorageLimit: cfg.proStorageLimit,
         starterStorageLimit: cfg.starterSavedCardLimit,
+        globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
       } as const;
     });
 
@@ -2024,7 +2110,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       user: toPublicUser(
         signupResult.user,
         signupResult.proStorageLimit,
-        signupResult.starterStorageLimit
+        signupResult.starterStorageLimit,
+        signupResult.globalProTrialExpiresAtMs
       ),
     });
   });
@@ -2074,25 +2161,43 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const currentConfig = normalizePlatformConfig(store.platformConfig);
       let proStorageLimit = currentConfig.proStorageLimit;
       let starterStorageLimit = currentConfig.starterSavedCardLimit;
-      if (typeof user.creditsInitializedAt !== 'number') {
+      let globalProTrialExpiresAtMs = currentConfig.globalProTrialExpiresAtMs;
+      const needsGlobalTrialSync = Boolean(
+        user.plan === 'starter' &&
+          globalProTrialExpiresAtMs &&
+          globalProTrialExpiresAtMs > Date.now() &&
+          (user.proTrialExpiresAtMs ?? 0) < globalProTrialExpiresAtMs
+      );
+      if (typeof user.creditsInitializedAt !== 'number' || needsGlobalTrialSync) {
         const synced = await withStoreLock((lockedStore) => {
           const matched = lockedStore.users.find((u) => u.id === targetId);
           if (matched) {
             ensureUserCreditsInitialized(lockedStore, matched);
           }
+          const lockedCfg = normalizePlatformConfig(lockedStore.platformConfig);
           return {
             user: matched,
-            proStorageLimit: normalizePlatformConfig(lockedStore.platformConfig).proStorageLimit,
-            starterStorageLimit: normalizePlatformConfig(lockedStore.platformConfig).starterSavedCardLimit,
+            proStorageLimit: lockedCfg.proStorageLimit,
+            starterStorageLimit: lockedCfg.starterSavedCardLimit,
+            globalProTrialExpiresAtMs: lockedCfg.globalProTrialExpiresAtMs,
           };
         });
         if (synced.user) user = synced.user;
         proStorageLimit = synced.proStorageLimit;
         starterStorageLimit = synced.starterStorageLimit;
+        globalProTrialExpiresAtMs = synced.globalProTrialExpiresAtMs;
       }
 
       const token = signToken(user);
-      res.json({ token, user: toPublicUser(user, proStorageLimit, starterStorageLimit) });
+      res.json({
+        token,
+        user: toPublicUser(
+          user,
+          proStorageLimit,
+          starterStorageLimit,
+          globalProTrialExpiresAtMs
+        ),
+      });
     } catch (err) {
       console.error('Signin error:', err);
       res.status(500).json({
@@ -2134,6 +2239,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             user: existing,
             proStorageLimit: cfg.proStorageLimit,
             starterStorageLimit: cfg.starterSavedCardLimit,
+            globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
           } as const;
         }
 
@@ -2176,6 +2282,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: newUser,
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
 
@@ -2191,7 +2298,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         user: toPublicUser(
           oauthResult.user,
           oauthResult.proStorageLimit,
-          oauthResult.starterStorageLimit
+          oauthResult.starterStorageLimit,
+          oauthResult.globalProTrialExpiresAtMs
         ),
       });
     } catch (err) {
@@ -2212,7 +2320,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const cfg = normalizePlatformConfig(store.platformConfig);
       const freshUser = store.users.find((u) => u.id === req.authUser?.id) || req.authUser;
       res.json({
-        user: toPublicUser(freshUser, cfg.proStorageLimit, cfg.starterSavedCardLimit),
+        user: toPublicUser(
+          freshUser,
+          cfg.proStorageLimit,
+          cfg.starterSavedCardLimit,
+          cfg.globalProTrialExpiresAtMs
+        ),
       });
     }
   );
@@ -2254,6 +2367,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: store.users[idx],
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
       if ('error' in result) {
@@ -2261,7 +2375,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       res.json({
-        user: toPublicUser(result.user, result.proStorageLimit, result.starterStorageLimit),
+        user: toPublicUser(
+          result.user,
+          result.proStorageLimit,
+          result.starterStorageLimit,
+          result.globalProTrialExpiresAtMs
+        ),
       });
     }
   );
@@ -2432,6 +2551,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: store.users[idx],
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
       if ('error' in result) {
@@ -2439,7 +2559,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       res.json({
-        user: toPublicUser(result.user, result.proStorageLimit, result.starterStorageLimit),
+        user: toPublicUser(
+          result.user,
+          result.proStorageLimit,
+          result.starterStorageLimit,
+          result.globalProTrialExpiresAtMs
+        ),
       });
     }
   );
@@ -2498,6 +2623,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: store.users[idx],
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
       if ('error' in result) {
@@ -2506,7 +2632,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       res.json({
         ok: true,
-        user: toPublicUser(result.user, result.proStorageLimit, result.starterStorageLimit),
+        user: toPublicUser(
+          result.user,
+          result.proStorageLimit,
+          result.starterStorageLimit,
+          result.globalProTrialExpiresAtMs
+        ),
       });
     }
   );
@@ -2997,6 +3128,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return locked;
       });
     }
+    const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
+    const now = Date.now();
     const userById = new Map(store.users.map((u) => [u.id, u]));
     const cards = store.cards
       .filter((c) => c.visibility === 'public' && !c.archived)
@@ -3007,7 +3140,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return {
           ...c,
           ownerUsername: c.ownerUsername || owner?.username || undefined,
-          ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner) === 'pro'),
+          ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner, now, globalTrialExpiry) === 'pro'),
         };
       });
 
@@ -3017,18 +3150,29 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.get('/api/public-cards/:id', async (req: Request, res: Response) => {
     const id = String(req.params['id'] || '');
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
+    if (
+      id.startsWith('card_changelog_') &&
+      !store.cards.some((item) => item.id === id) &&
+      syncChangelogCardsIntoStore(store)
+    ) {
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
+    }
     const card = store.cards.find((item) => item.id === id && item.visibility === 'public' && !item.archived);
     if (!card) {
       res.status(404).json({ error: 'This card is private, archived, or unavailable.' });
       return;
     }
     const owner = store.users.find((user) => user.id === card.ownerId);
+    const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({ card: {
       id: card.id,
       ownerUsername: card.ownerUsername || owner?.username || '',
-      ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner) === 'pro'),
+      ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner, Date.now(), globalTrialExpiry) === 'pro'),
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -3050,7 +3194,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.get('/api/public-cards/:id/comments', async (req: Request, res: Response) => {
     const cardId = String(req.params['id'] || '');
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
+    if (
+      cardId.startsWith('card_changelog_') &&
+      !store.cards.some((item) => item.id === cardId) &&
+      syncChangelogCardsIntoStore(store)
+    ) {
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
+    }
     const card = store.cards.find(
       (item) => item.id === cardId && item.visibility === 'public' && !item.archived
     );
@@ -3810,18 +3964,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
 
-      const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
-      if (
-        userPlan !== 'pro' &&
-        cardUsesProFeatures({ theme, font, customFontFamily, layout, textLayers })
-      ) {
-        res.status(403).json({
-          error:
-            'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro workspace.',
-        });
-        return;
-      }
-
       const userId = req.authUser.id;
       const username = req.authUser.username;
       const idempotencyKey =
@@ -3830,7 +3972,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : undefined;
 
       const createResult = await withStoreLock((store) => {
+        const now = Date.now();
         const cfg = normalizePlatformConfig(store.platformConfig);
+        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const userPlan = getEffectiveUserPlan(
+          ownerUser,
+          now,
+          cfg.globalProTrialExpiresAtMs
+        );
         if (idempotencyKey) {
           const existingTxn = store.creditLedger.find(
             (t) =>
@@ -3850,6 +3999,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
               } as const;
             }
           }
+        }
+
+        if (
+          userPlan !== 'pro' &&
+          cardUsesProFeatures({ theme, font, customFontFamily, layout, textLayers })
+        ) {
+          return {
+            errorStatus: 403,
+            error:
+              'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro workspace.',
+          } as const;
         }
 
         if (teamId) {
@@ -3914,8 +4074,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           };
         }
 
-        const now = Date.now();
-        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
         const retention = computeInitialCardRetention(store, ownerUser, now);
         const newCard: StoredCard = {
           id: newCardId,
@@ -3953,11 +4111,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           updatedAtMs: now,
           expiresAtMs: retention.expiresAtMs,
           retentionDays: retention.retentionDays,
-          proTrialExpiresAtMs:
-            ownerUser?.plan === 'starter' &&
-            (ownerUser.proTrialExpiresAtMs ?? 0) > now
-              ? ownerUser.proTrialExpiresAtMs
-              : undefined,
+          proTrialExpiresAtMs: getEffectiveProTrialExpiresAtMs(
+            ownerUser,
+            now,
+            cfg.globalProTrialExpiresAtMs
+          ),
           expirationWarningsSent: [],
         };
 
@@ -4003,7 +4161,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const current = store.cards[idx];
-        const callerPlan = req.authUser?.plan === 'pro' ? 'pro' : 'starter';
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const callerPlan = getEffectiveUserPlan(
+          ownerUser,
+          Date.now(),
+          cfg.globalProTrialExpiresAtMs
+        );
         const quote =
           typeof body['quote'] === 'string' && body['quote'].trim()
             ? body['quote'].trim().slice(0, 2400)
@@ -4234,7 +4398,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       const userId = req.authUser.id;
       const username = req.authUser.username;
-      const userPlan = req.authUser.plan === 'pro' ? 'pro' : 'starter';
       const cardId = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
       const idempotencyKey =
@@ -4243,7 +4406,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : undefined;
 
       const dupResult = await withStoreLock((store) => {
+        const now = Date.now();
         const cfg = normalizePlatformConfig(store.platformConfig);
+        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const userPlan = getEffectiveUserPlan(
+          ownerUser,
+          now,
+          cfg.globalProTrialExpiresAtMs
+        );
         if (idempotencyKey) {
           const existingTxn = store.creditLedger.find(
             (t) =>
@@ -4310,8 +4480,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: charge.status, error: charge.error } as const;
         }
 
-        const now = Date.now();
-        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
         const retention = computeInitialCardRetention(store, ownerUser, now);
         const clone: StoredCard = {
           ...source,
@@ -4333,11 +4501,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           updatedAtMs: now,
           expiresAtMs: retention.expiresAtMs,
           retentionDays: retention.retentionDays,
-          proTrialExpiresAtMs:
-            ownerUser?.plan === 'starter' &&
-            (ownerUser.proTrialExpiresAtMs ?? 0) > now
-              ? ownerUser.proTrialExpiresAtMs
-              : undefined,
+          proTrialExpiresAtMs: getEffectiveProTrialExpiresAtMs(
+            ownerUser,
+            now,
+            cfg.globalProTrialExpiresAtMs
+          ),
           lastRenewedAtMs: undefined,
           expirationWarningsSent: [],
         };
@@ -4427,7 +4595,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!targetVersion) {
           return { errorStatus: 404, error: 'Version snapshot not found.' } as const;
         }
-        const callerPlan = req.authUser?.plan === 'pro' ? 'pro' : 'starter';
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const ownerUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const callerPlan = getEffectiveUserPlan(
+          ownerUser,
+          Date.now(),
+          cfg.globalProTrialExpiresAtMs
+        );
         if (
           callerPlan !== 'pro' &&
           cardUsesProFeatures({
@@ -5049,13 +5223,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
 
+    const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
+    const isCreatorPro = getEffectiveUserPlan(user, Date.now(), globalTrialExpiry) === 'pro';
     const publicCards = store.cards
       .filter((c) => c.ownerId === user.id && c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
       .map((c) => ({
         ...c,
         ownerUsername: user.username,
-        ownerIsPro: getEffectiveUserPlan(user) === 'pro',
+        ownerIsPro: isCreatorPro,
       }));
 
     const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
@@ -5066,7 +5242,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       creator: {
         username: user.username,
         fullName: user.fullName,
-        isPro: getEffectiveUserPlan(user) === 'pro',
+        isPro: isCreatorPro,
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         socialLinks: user.socialLinks || {},
@@ -5723,6 +5899,170 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     requireAuth,
     requireOwnerAuth,
     runRetentionMaintenance,
+  });
+
+  // --- Public & Authenticated Scratch Cards API ---
+  app.get(
+    '/api/scratch',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const store = await readStoreAsync();
+      const now = Date.now();
+      const list = (store.scratchCards || [])
+        .filter(
+          (item) =>
+            item.ownerId === req.authUser?.id &&
+            (item.expiresAtMs === null || item.expiresAtMs > now)
+        )
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .slice(0, 50);
+      res.json({ scratchCards: list });
+    }
+  );
+
+  app.post('/api/scratch', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const revealMessage =
+      typeof body['revealMessage'] === 'string' ? body['revealMessage'].trim().slice(0, 600) : '';
+    if (!revealMessage) {
+      res.status(400).json({ error: 'Please write a message to reveal under the scratch foil.' });
+      return;
+    }
+
+    const coverPromptRaw =
+      typeof body['coverPrompt'] === 'string' ? body['coverPrompt'].trim().slice(0, 90) : '';
+    const coverPrompt = coverPromptRaw || 'Scratch to reveal';
+    const attribution =
+      typeof body['attribution'] === 'string' ? body['attribution'].trim().slice(0, 64) : '';
+    const themeRaw = typeof body['theme'] === 'string' ? body['theme'] : 'midnight-dark';
+    const theme: StoredCardTheme = VALID_THEMES.has(themeRaw as StoredCardTheme)
+      ? (themeRaw as StoredCardTheme)
+      : 'midnight-dark';
+    const fontRaw = typeof body['font'] === 'string' ? body['font'] : 'sans';
+    const font: StoredCardFont = VALID_FONTS.has(fontRaw as StoredCardFont)
+      ? (fontRaw as StoredCardFont)
+      : 'sans';
+    const aspectRatio: StoredCardAspectRatio =
+      body['aspectRatio'] === '4:5' || body['aspectRatio'] === '16:9' || body['aspectRatio'] === '9:16'
+        ? body['aspectRatio']
+        : '1:1';
+    const foilStyle: StoredScratchFoilStyle =
+      body['foilStyle'] === 'brass' ||
+      body['foilStyle'] === 'obsidian' ||
+      body['foilStyle'] === 'sparkle'
+        ? body['foilStyle']
+        : 'silver';
+    const logoVariant: StoredLogoVariant =
+      body['logoVariant'] === 'stack' ||
+      body['logoVariant'] === 'fold' ||
+      body['logoVariant'] === 'seal'
+        ? body['logoVariant']
+        : 'fan';
+
+    let resolvedUser: StoredUser | undefined;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (payload) {
+        const snapshot = await readStoreAsync();
+        resolvedUser = snapshot.users.find((u) => u.id === payload.uid) || hydrateUserFromToken(payload);
+      }
+    }
+
+    const now = Date.now();
+    const guestHoursRaw =
+      typeof body['guestHours'] === 'number' && Number.isFinite(body['guestHours'])
+        ? Math.min(24, Math.max(1, Math.round(body['guestHours'])))
+        : 24;
+
+    let expiresAtMs: number | null = now + guestHoursRaw * 60 * 60 * 1000;
+    if (resolvedUser) {
+      const snapshot = await readStoreAsync();
+      const cfg = normalizePlatformConfig(snapshot.platformConfig);
+      const effectivePlan = getEffectiveUserPlan(resolvedUser, now, cfg.globalProTrialExpiresAtMs);
+      expiresAtMs =
+        effectivePlan === 'pro'
+          ? null
+          : now + Math.max(1, cfg.freeRetentionDays) * 24 * 60 * 60 * 1000;
+    }
+
+    const scratchCard: StoredScratchCard = {
+      id: `scr_${crypto.randomBytes(6).toString('hex')}`,
+      ownerId: resolvedUser?.id,
+      ownerUsername: resolvedUser?.username,
+      isGuest: !resolvedUser,
+      coverPrompt,
+      foilStyle,
+      logoVariant,
+      revealMessage,
+      attribution,
+      theme,
+      font,
+      aspectRatio,
+      scratchedCount: 0,
+      createdAtMs: now,
+      expiresAtMs,
+    };
+
+    await withStoreLock((store) => {
+      if (!Array.isArray(store.scratchCards)) store.scratchCards = [];
+      store.scratchCards.unshift(scratchCard);
+      if (store.scratchCards.length > 2000) {
+        const purgeCutoff = now - 7 * 24 * 60 * 60 * 1000;
+        store.scratchCards = store.scratchCards.filter(
+          (item) => item.expiresAtMs === null || item.expiresAtMs > purgeCutoff
+        );
+      }
+    });
+
+    res.status(201).json({ scratchCard });
+  });
+
+  app.get('/api/scratch/:id', async (req: Request, res: Response) => {
+    const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const store = await readStoreAsync();
+    const item = (store.scratchCards || []).find((entry) => entry.id === id);
+    if (!item) {
+      res.status(404).json({ error: 'Scratch card not found.' });
+      return;
+    }
+    const now = Date.now();
+    if (item.expiresAtMs !== null && now >= item.expiresAtMs) {
+      res.status(410).json({
+        error: item.isGuest
+          ? 'This temporary scratch card has expired after its guest window.'
+          : 'This scratch card has expired.',
+        expired: true,
+        isGuest: item.isGuest,
+        expiresAtMs: item.expiresAtMs,
+      });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ scratchCard: item });
+  });
+
+  app.post('/api/scratch/:id/reveal', async (req: Request, res: Response) => {
+    const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const now = Date.now();
+    const outcome = await withStoreLock((store) => {
+      const item = (store.scratchCards || []).find((entry) => entry.id === id);
+      if (!item) return { status: 404 as const };
+      if (item.expiresAtMs !== null && now >= item.expiresAtMs) {
+        return { status: 410 as const, expired: true };
+      }
+      item.scratchedCount = (item.scratchedCount || 0) + 1;
+      return { status: 200 as const, scratchedCount: item.scratchedCount };
+    });
+    if (outcome.status === 404) {
+      res.status(404).json({ error: 'Scratch card not found.' });
+      return;
+    }
+    if (outcome.status === 410) {
+      res.status(410).json({ error: 'This scratch card has expired.', expired: true });
+      return;
+    }
+    res.json({ scratchedCount: outcome.scratchedCount });
   });
 
   app.use('/api', (_req: Request, res: Response) => {

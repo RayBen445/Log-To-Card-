@@ -40,6 +40,30 @@
   animation: card-gradient-drift 14s ease-in-out infinite alternate;
 }
 
+.card-particle-float {
+  will-change: transform, opacity;
+  animation: card-particle-float var(--particle-duration, 9s) ease-in-out var(--particle-delay, 0s) infinite alternate;
+}
+
+.card-glow-breathe {
+  will-change: opacity;
+  animation: card-glow-breathe 8s ease-in-out infinite alternate;
+}
+
+.motion-interactive-card {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (hover: hover) {
+  .motion-interactive-card:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+.motion-interactive-card:active {
+  transform: scale(0.992);
+}
+
 @keyframes card-gradient-drift {
   from {
     background-position: 0% 45%;
@@ -49,9 +73,41 @@
   }
 }
 
+@keyframes card-particle-float {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(var(--particle-dx, 4px), var(--particle-dy, -10px), 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(calc(var(--particle-dx, 4px) * -0.6), calc(var(--particle-dy, -10px) * 1.4), 0) scale(0.95);
+  }
+}
+
+@keyframes card-glow-breathe {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .card-gradient-motion,
+  .card-particle-float,
+  .card-glow-breathe {
+    animation: none !important;
+  }
   .card-gradient-motion {
-    animation: none;
     background-position: 50% 50%;
+  }
+  .motion-interactive-card {
+    transition: none !important;
+  }
+  .motion-interactive-card:hover,
+  .motion-interactive-card:active {
+    transform: none !important;
   }
 }

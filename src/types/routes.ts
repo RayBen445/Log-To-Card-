@@ -3,6 +3,7 @@ export type AppPage =
   | 'studio'
   | 'explore'
   | 'marketplace'
+  | 'scratch'
   | 'feedback'
   | 'inbox'
   | 'admin'
@@ -47,6 +48,7 @@ export interface ParsedRoute {
   profileUsername?: string;
   changelogVersion?: string;
   shareCardId?: string;
+  scratchCardId?: string;
   clipQuery?: ClipQueryParams;
 }
 
@@ -97,6 +99,17 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/studio') return { page: 'studio', docSection: 'docs', clipQuery };
   if (clean === '/explore') return { page: 'explore', docSection: 'docs', clipQuery };
   if (clean === '/marketplace') return { page: 'marketplace', docSection: 'docs', clipQuery };
+  if (clean === '/scratch') return { page: 'scratch', docSection: 'docs', clipQuery };
+  if (clean.startsWith('/scratch/') && clean.length > '/scratch/'.length) {
+    const scratchCardId = clean
+      .slice('/scratch/'.length)
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 80);
+    if (scratchCardId) {
+      return { page: 'scratch', scratchCardId, docSection: 'docs', clipQuery };
+    }
+    return { page: 'scratch', docSection: 'docs', clipQuery };
+  }
   if (clean === '/feedback') return { page: 'feedback', docSection: 'docs', clipQuery };
   if (clean === '/admin') {
     const tab = new URLSearchParams(search).get('tab');
@@ -117,7 +130,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/brand-kit') return { page: 'brand-kit', docSection: 'docs', clipQuery };
   if (clean === '/changelog') return { page: 'changelog', docSection: 'docs', clipQuery };
   if (clean.startsWith('/changelog/')) {
-    const version = clean.slice('/changelog/'.length);
+    const version = decodeURIComponent(clean.slice('/changelog/'.length)).trim();
     if (/^[a-zA-Z0-9._-]{1,32}$/.test(version)) {
       return { page: 'changelog', docSection: 'docs', changelogVersion: version, clipQuery };
     }

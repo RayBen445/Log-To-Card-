@@ -1553,3 +1553,111 @@ export async function apiDeleteBackground(token: string, id: string): Promise<vo
   });
   await parseApiResponse<{ deleted: boolean }>(res);
 }
+
+export type ScratchFoilStyle = 'silver' | 'brass' | 'obsidian' | 'sparkle';
+export type ScratchLogoVariant = 'fan' | 'stack' | 'fold' | 'seal';
+
+export interface ScratchCardRecord {
+  id: string;
+  ownerId?: string;
+  ownerUsername?: string;
+  isGuest: boolean;
+  coverPrompt: string;
+  foilStyle: ScratchFoilStyle;
+  logoVariant: ScratchLogoVariant;
+  revealMessage: string;
+  attribution: string;
+  theme: CardThemeId;
+  font: CardFontId;
+  aspectRatio: CardAspectRatio;
+  scratchedCount: number;
+  createdAtMs: number;
+  expiresAtMs: number | null;
+}
+
+export class ScratchCardFetchError extends Error {
+  status: number;
+  expired: boolean;
+  isGuest?: boolean;
+  expiresAtMs?: number | null;
+
+  constructor(
+    message: string,
+    status: number,
+    options?: { expired?: boolean; isGuest?: boolean; expiresAtMs?: number | null }
+  ) {
+    super(message);
+    this.status = status;
+    this.expired = Boolean(options?.expired);
+    this.isGuest = options?.isGuest;
+    this.expiresAtMs = options?.expiresAtMs;
+  }
+}
+
+export async function apiCreateScratchCard(
+  payload: {
+    coverPrompt: string;
+    foilStyle: ScratchFoilStyle;
+    logoVariant: ScratchLogoVariant;
+    revealMessage: string;
+    attribution?: string;
+    theme: CardThemeId;
+    font: CardFontId;
+    aspectRatio: CardAspectRatio;
+    guestHours?: number;
+  },
+  token?: string | null
+): Promise<ScratchCardRecord> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const res = await fetch('/api/scratch', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await parseApiResponse<{ scratchCard: ScratchCardRecord }>(res);
+  return data.scratchCard;
+}
+
+export async function apiGetScratchCard(id: string): Promise<ScratchCardRecord> {
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}`);
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await res.json()) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+  if (!res.ok) {
+    throw new ScratchCardFetchError(
+      typeof payload['error'] === 'string'
+        ? payload['error']
+        : 'Scratch card could not be loaded.',
+      res.status,
+      {
+        expired: res.status === 410 || Boolean(payload['expired']),
+        isGuest: typeof payload['isGuest'] === 'boolean' ? payload['isGuest'] : undefined,
+        expiresAtMs:
+          typeof payload['expiresAtMs'] === 'number' ? payload['expiresAtMs'] : null,
+      }
+    );
+  }
+  return payload['scratchCard'] as ScratchCardRecord;
+}
+
+export async function apiTrackScratchReveal(id: string): Promise<number> {
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}/reveal`, {
+    method: 'POST',
+  });
+  if (!res.ok) return 0;
+  const data = (await res.json()) as { scratchedCount?: number };
+  return typeof data.scratchedCount === 'number' ? data.scratchedCount : 0;
+}
+
+export async function apiGetMyScratchCards(token: string): Promise<ScratchCardRecord[]> {
+  const res = await fetch('/api/scratch', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ scratchCards: ScratchCardRecord[] }>(res);
+  return data.scratchCards || [];
+}
+

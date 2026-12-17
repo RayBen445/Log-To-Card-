@@ -6,14 +6,17 @@ import {
   Bookmark,
   Calendar,
   Download,
+  ExternalLink,
   Globe2,
   Heart,
   Linkedin,
   Loader2,
+  Maximize2,
   Repeat2,
   Send,
   UserPlus,
 } from 'lucide-react';
+import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { ProBadge } from '../components/ProBadge';
 import {
@@ -39,6 +42,7 @@ interface CreatorProfilePageProps {
   isSignedIn: boolean;
   onBackExplore: () => void;
   onRemixCard: (card: ServerCard) => void;
+  onOpenCardPermalink?: (cardId: string) => void;
   onRequireSignIn: () => void;
   onPromptFeedback: () => void;
 }
@@ -50,6 +54,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   isSignedIn,
   onBackExplore,
   onRemixCard,
+  onOpenCardPermalink,
   onRequireSignIn,
   onPromptFeedback,
 }) => {
@@ -57,6 +62,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [fullScreenCard, setFullScreenCard] = useState<ServerCard | null>(null);
   const [sortBy, setSortBy] = useState<'recent' | 'likes' | 'views' | 'remixes'>('recent');
   const [closeFriendStatus, setCloseFriendStatus] = useState<CloseFriendStatus | null>(null);
   const [closeFriendBusy, setCloseFriendBusy] = useState(false);
@@ -208,7 +214,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         mode: card.mode,
         modeMeta: card.modeMeta,
         imageMedia: card.imageMedia,
+        textLayers: card.textLayers,
+        shapes: card.shapes,
         showWatermark: true,
+        customWatermark: card.customWatermark,
         layout: card.layout,
       });
       void apiTrackCardEvent(card.id, 'export');
@@ -510,7 +519,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       mode: card.mode,
                       modeMeta: card.modeMeta,
                       imageMedia: card.imageMedia,
+                      textLayers: card.textLayers,
+                      shapes: card.shapes,
                       showWatermark: true,
+                      customWatermark: card.customWatermark,
                       layout: card.layout,
                     }}
                   />
@@ -559,6 +571,29 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                           className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`}
                         />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setFullScreenCard(card)}
+                        aria-label="Open card in full screen"
+                        title="Full screen"
+                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+                      <a
+                        href={`/c/${encodeURIComponent(card.id)}`}
+                        onClick={(e) => {
+                          if (onOpenCardPermalink) {
+                            e.preventDefault();
+                            onOpenCardPermalink(card.id);
+                          }
+                        }}
+                        aria-label="Open dedicated card link"
+                        title="Open card link"
+                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -590,6 +625,24 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
           </div>
         )}
       </div>
+
+      <CardFullScreenModal
+        open={Boolean(fullScreenCard)}
+        onClose={() => setFullScreenCard(null)}
+        card={fullScreenCard}
+        title={`@${creator.username}`}
+        subtitle={
+          fullScreenCard
+            ? `${(CARD_THEMES[fullScreenCard.theme] || CARD_THEMES['midnight-dark']).shortName} · ${fullScreenCard.aspectRatio}`
+            : undefined
+        }
+        permalinkPath={fullScreenCard ? `/c/${encodeURIComponent(fullScreenCard.id)}` : undefined}
+        onOpenPermalink={
+          fullScreenCard && onOpenCardPermalink
+            ? () => onOpenCardPermalink(fullScreenCard.id)
+            : undefined
+        }
+      />
     </section>
   );
 };

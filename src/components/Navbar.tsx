@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   BookOpen,
@@ -18,11 +19,12 @@ import {
   MessageSquare,
   Moon,
   Palette,
-  Sparkles,
   ShieldCheck,
+  Sparkles,
   Store,
   Sun,
   Tag,
+  Ticket,
   User,
   UserPlus,
   Users,
@@ -31,6 +33,8 @@ import {
 import { AppPage } from '../types/routes';
 import { apiGetNotifications, apiMarkNotificationsRead } from '../services/creditsApi';
 import { UserNotification } from '../types/credits';
+import { BrandLogo as BrandLogoLockup } from './BrandLogo';
+import { MOTION_EASE, MOTION_FAST, MOTION_SPRING } from './MotionPrimitives';
 
 interface NavbarProps {
   isDark: boolean;
@@ -241,34 +245,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       onClick={() => onNavigateHomeSection('top')}
       className="flex items-baseline gap-2 min-w-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded cursor-pointer"
     >
-      <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden="true"
-          className="text-zinc-950 dark:text-white shrink-0"
-        >
-          <rect
-            x="3"
-            y="4"
-            width="18"
-            height="16"
-            rx="3.5"
-            stroke="currentColor"
-            strokeWidth="2"
-          />
-          <path
-            d="M7.5 9.5H16.5M7.5 13.5H12.5"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </svg>
-        LogToCard
-      </span>
-      <span className="text-[11px] font-normal text-zinc-500">by Kontyra</span>
+      <BrandLogoLockup />
     </button>
   );
 
@@ -278,18 +255,38 @@ export const Navbar: React.FC<NavbarProps> = ({
       onClick={onToggleTheme}
       aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       title={isDark ? 'Light mode' : 'Dark mode'}
-      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white cursor-pointer"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-950 active:scale-95 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white cursor-pointer"
     >
-      {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={isDark ? 'sun' : 'moon'}
+          initial={{ opacity: 0, rotate: -35, scale: 0.75 }}
+          animate={{ opacity: 1, rotate: 0, scale: 1 }}
+          exit={{ opacity: 0, rotate: 35, scale: 0.75 }}
+          transition={MOTION_FAST}
+          className="inline-flex items-center justify-center"
+        >
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </motion.span>
+      </AnimatePresence>
     </button>
   );
 
   const navBtnClass = (active: boolean) =>
-    `flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+    `relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
       active
-        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+        ? 'text-white dark:text-[#09090B]'
         : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
     }`;
+
+  const ActiveNavPill = ({ active }: { active: boolean }) =>
+    active ? (
+      <motion.span
+        layoutId="desktop-sidebar-active"
+        transition={MOTION_SPRING}
+        className="absolute inset-0 rounded-lg bg-zinc-950 dark:bg-white"
+      />
+    ) : null;
 
   return (
     <>
@@ -321,25 +318,37 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('studio')}
                     className={navBtnClass(currentPage === 'studio')}
                   >
-                    <LayoutTemplate className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Studio</span>
+                    <ActiveNavPill active={currentPage === 'studio'} />
+                    <LayoutTemplate className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Studio</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('scratch')}
+                    className={navBtnClass(currentPage === 'scratch')}
+                  >
+                    <ActiveNavPill active={currentPage === 'scratch'} />
+                    <Ticket className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Scratch Cards</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onNavigatePage('dashboard')}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                    className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
                       currentPage === 'dashboard'
-                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        ? 'text-white dark:text-[#09090B]'
                         : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
+                    <ActiveNavPill active={currentPage === 'dashboard'} />
+                    <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                       <LayoutDashboard className="h-4 w-4 shrink-0" />
                       <span className="truncate">Dashboard</span>
                     </span>
                     <span
-                      className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                      className={`relative z-10 font-mono text-[11px] tabular-nums shrink-0 ${
                         currentPage === 'dashboard' ? 'opacity-80' : 'text-zinc-400'
                       }`}
                     >
@@ -355,18 +364,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ? 'Open Credits'
                         : `Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`
                     }
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                    className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
                       currentPage === 'credits'
-                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        ? 'text-white dark:text-[#09090B]'
                         : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
+                    <ActiveNavPill active={currentPage === 'credits'} />
+                    <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                       <Coins className="h-4 w-4 shrink-0" />
                       <span className="truncate">Credits</span>
                     </span>
                     {currentPage !== 'dashboard' && (
-                      <span className="shrink-0 font-mono text-[11px] tabular-nums">
+                      <span className="relative z-10 shrink-0 font-mono text-[11px] tabular-nums">
                         {unlimitedCreditsEnabled
                           ? '∞'
                           : creditBalance ?? (loadingCredits ? '…' : '—')}
@@ -380,8 +390,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => onNavigatePage('brand-kit')}
                       className={navBtnClass(currentPage === 'brand-kit')}
                     >
-                      <Palette className="h-4 w-4 shrink-0" />
-                      <span className="truncate">Brand Kit</span>
+                      <ActiveNavPill active={currentPage === 'brand-kit'} />
+                      <Palette className="relative z-10 h-4 w-4 shrink-0" />
+                      <span className="relative z-10 truncate">Brand Kit</span>
                     </button>
                   )}
 
@@ -390,8 +401,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('explore')}
                     className={navBtnClass(currentPage === 'explore' || currentPage === 'profile')}
                   >
-                    <Globe className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Explore</span>
+                    <ActiveNavPill active={currentPage === 'explore' || currentPage === 'profile'} />
+                    <Globe className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Explore</span>
                   </button>
 
                   <button
@@ -399,8 +411,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('close-friends')}
                     className={navBtnClass(currentPage === 'close-friends')}
                   >
-                    <Users className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Close Friends</span>
+                    <ActiveNavPill active={currentPage === 'close-friends'} />
+                    <Users className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Close Friends</span>
                   </button>
 
                   <button
@@ -408,8 +421,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('marketplace')}
                     className={navBtnClass(currentPage === 'marketplace')}
                   >
-                    <Store className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Marketplace</span>
+                    <ActiveNavPill active={currentPage === 'marketplace'} />
+                    <Store className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Marketplace</span>
                   </button>
 
                   <button
@@ -417,27 +431,29 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('feedback')}
                     className={navBtnClass(currentPage === 'feedback')}
                   >
-                    <MessageSquare className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Feedback</span>
+                    <ActiveNavPill active={currentPage === 'feedback'} />
+                    <MessageSquare className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Feedback</span>
                   </button>
 
                   {isOwner && (
                     <button
                       type="button"
                       onClick={() => onNavigatePage('admin')}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                      className={`relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors cursor-pointer ${
                         currentPage === 'admin'
-                          ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                          ? 'text-white dark:text-[#09090B]'
                           : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-[#121215] dark:hover:text-white'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      <ActiveNavPill active={currentPage === 'admin'} />
+                      <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                         <Inbox className="h-4 w-4 shrink-0" />
                         <span className="truncate">Admin</span>
                       </span>
                       {unreadOwnerCount > 0 && (
                         <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0 ${
+                          className={`relative z-10 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums shrink-0 ${
                             currentPage === 'admin'
                               ? 'bg-white/20 text-white dark:bg-[#09090B]/15 dark:text-[#09090B]'
                               : 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
@@ -454,8 +470,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('account')}
                     className={navBtnClass(currentPage === 'account')}
                   >
-                    <User className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Account</span>
+                    <ActiveNavPill active={currentPage === 'account'} />
+                    <User className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Account</span>
                   </button>
                 </nav>
               </div>
@@ -470,16 +487,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigateHomeSection('top')}
                     className={navBtnClass(currentPage === 'home')}
                   >
-                    <Home className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Landing Page</span>
+                    <ActiveNavPill active={currentPage === 'home'} />
+                    <Home className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Landing Page</span>
                   </button>
                   <button
                     type="button"
                     onClick={onOpenDocs}
                     className={navBtnClass(currentPage === 'docs')}
                   >
-                    <BookOpen className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Documentation</span>
+                    <ActiveNavPill active={currentPage === 'docs'} />
+                    <BookOpen className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Documentation</span>
                   </button>
                 </nav>
               </div>
@@ -497,8 +516,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigateHomeSection('top')}
                     className={navBtnClass(currentPage === 'home')}
                   >
-                    <Home className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Overview</span>
+                    <ActiveNavPill active={currentPage === 'home'} />
+                    <Home className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Overview</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('scratch')}
+                    className={navBtnClass(currentPage === 'scratch')}
+                  >
+                    <ActiveNavPill active={currentPage === 'scratch'} />
+                    <Ticket className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Scratch Cards</span>
                   </button>
 
                   <button
@@ -506,8 +536,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('explore')}
                     className={navBtnClass(currentPage === 'explore' || currentPage === 'profile')}
                   >
-                    <Globe className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Explore</span>
+                    <ActiveNavPill active={currentPage === 'explore' || currentPage === 'profile'} />
+                    <Globe className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Explore</span>
                   </button>
 
                   <button
@@ -515,8 +546,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('marketplace')}
                     className={navBtnClass(currentPage === 'marketplace')}
                   >
-                    <Store className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Templates</span>
+                    <ActiveNavPill active={currentPage === 'marketplace'} />
+                    <Store className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Templates</span>
                   </button>
 
                   <button
@@ -524,8 +556,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => onNavigatePage('feedback')}
                     className={navBtnClass(currentPage === 'feedback')}
                   >
-                    <MessageSquare className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Feedback</span>
+                    <ActiveNavPill active={currentPage === 'feedback'} />
+                    <MessageSquare className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Feedback</span>
                   </button>
 
                   <button
@@ -533,8 +566,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={onOpenDocs}
                     className={navBtnClass(currentPage === 'docs')}
                   >
-                    <BookOpen className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Documentation</span>
+                    <ActiveNavPill active={currentPage === 'docs'} />
+                    <BookOpen className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Documentation</span>
                   </button>
                 </nav>
               </div>
@@ -661,15 +695,21 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </header>
 
-      {isSignedIn && notificationsOpen && (
-        <div
-          ref={notificationsPanelRef}
-          id="notification-center"
-          role="dialog"
-          aria-label="Notifications"
-          aria-modal="false"
-          className="fixed right-3 top-14 z-[60] flex max-h-[min(34rem,calc(100dvh-4.5rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-[#27272A] dark:bg-[#121215]"
-        >
+      <AnimatePresence>
+        {isSignedIn && notificationsOpen && (
+          <motion.div
+            key="notification-center"
+            ref={notificationsPanelRef}
+            id="notification-center"
+            role="dialog"
+            aria-label="Notifications"
+            aria-modal="false"
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            transition={MOTION_FAST}
+            className="fixed right-3 top-14 z-[60] flex max-h-[min(34rem,calc(100dvh-4.5rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-[#27272A] dark:bg-[#121215]"
+          >
           <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-[#27272A]">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold">Notifications</h2>
@@ -761,25 +801,35 @@ export const Navbar: React.FC<NavbarProps> = ({
               Updating…
             </div>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 z-50">
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/40"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside
-            id="mobile-navigation-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Mobile navigation"
-            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#09090B] overflow-y-auto"
-          >
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <div key="mobile-drawer-root" className="md:hidden fixed inset-0 z-50">
+            <motion.button
+              type="button"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={MOTION_FAST}
+              className="absolute inset-0 bg-black/40 backdrop-blur-[1px]"
+              aria-label="Close navigation menu"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <motion.aside
+              id="mobile-navigation-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile navigation"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.24, ease: MOTION_EASE }}
+              className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#09090B] overflow-y-auto"
+            >
             <div className="mb-6 flex items-center justify-between gap-3">
               {BrandLogo}
               <button
@@ -796,6 +846,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <nav aria-label="Mobile workspace navigation" className="flex-1 space-y-1">
                 {([
                   { page: 'studio', label: 'Studio', icon: LayoutTemplate },
+                  { page: 'scratch', label: 'Scratch Cards', icon: Ticket },
                   { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
                   { page: 'credits', label: 'Credits', icon: Coins },
                   ...(plan === 'pro'
@@ -868,6 +919,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   <Home className="h-4 w-4" />
                   Overview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMobile('scratch')}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
+                    currentPage === 'scratch'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
+                  }`}
+                >
+                  <Ticket className="h-4 w-4" />
+                  Scratch Cards
                 </button>
                 <button
                   type="button"
@@ -949,9 +1012,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
               </nav>
             )}
-          </aside>
-        </div>
-      )}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Fixed Bottom Navigation Bar — ONLY for Signed-In Workspace Experience */}
       {isSignedIn && (
@@ -976,7 +1040,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {currentPage === 'studio' && (
-                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+                <motion.span
+                  layoutId="mobile-bottom-active-bar"
+                  transition={MOTION_SPRING}
+                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
+                />
               )}
               <LayoutTemplate className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">Studio</span>
@@ -992,7 +1060,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {currentPage === 'dashboard' && (
-                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+                <motion.span
+                  layoutId="mobile-bottom-active-bar"
+                  transition={MOTION_SPRING}
+                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
+                />
               )}
               <LayoutDashboard className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">Dashboard</span>
@@ -1008,7 +1080,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {(currentPage === 'explore' || currentPage === 'profile') && (
-                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+                <motion.span
+                  layoutId="mobile-bottom-active-bar"
+                  transition={MOTION_SPRING}
+                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
+                />
               )}
               <Globe className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">Explore</span>
@@ -1029,7 +1105,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {currentPage === 'credits' && (
-                <span className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+                <motion.span
+                  layoutId="mobile-bottom-active-bar"
+                  transition={MOTION_SPRING}
+                  className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
+                />
               )}
               <Coins className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">
@@ -1053,7 +1133,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {currentPage === 'account' && (
-                <span className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-zinc-950 dark:bg-white" />
+                <motion.span
+                  layoutId="mobile-bottom-active-bar"
+                  transition={MOTION_SPRING}
+                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
+                />
               )}
               <User className="h-[18px] w-[18px] shrink-0" />
               <span className="truncate">Account</span>

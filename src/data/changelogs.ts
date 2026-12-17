@@ -15,6 +15,26 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.11',
+    dateLabel: 'December 17, 2026 (Latest)',
+    title: 'Image & Shape Layers, Multi-Format Exports, Close Friends & Creator Profiles',
+    summary:
+      'Design richer cards with multi-layer image editing, vector shapes, selected-text styling, and PNG/JPG/WebP exports—plus Close Friends circles, public card comments, and upgraded creator profiles.',
+    bullets: [
+      'Added the Image Layers inspector with crop, transforms, filters, and scrim overlays, alongside Shape Elements and free-form Text Layers with selected-text styling, gradients, and outlines.',
+      'Expanded Studio exports to support PNG, JPG, and WebP formats with adjustable quality and 1×–4× resolution scaling.',
+      'Introduced Close Friends and Early Access card visibility circles for trusted community members, plus threaded comments on public cards.',
+      'Upgraded creator profiles with custom avatars, verified social links, up to three pinned featured cards, and Pro creator badges.',
+      'Added categorized Shared Background Library browsing and expanded Owner Admin controls for Pro trials, announcements, and promo codes.',
+    ],
+    cardQuote:
+      'LogToCard v2.11 launches Image & Shape Layers, selected-text styling, PNG/JPG/WebP exports, Close Friends circles, public comments, and richer creator profiles.',
+    cardTheme: 'pro-obsidian-brass',
+    cardFont: 'fraunces',
+    cardBadge: 'RELEASE v2.11',
+    releasedAtMs: Date.UTC(2026, 11, 17),
+  },
+  {
     version: 'v2.10',
     dateLabel: 'December 16, 2026',
     title: 'A Clearer Credits, Brand & Sharing Experience',
@@ -36,7 +56,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   },
   {
     version: 'v2.9',
-    dateLabel: 'December 2026 (Latest)',
+    dateLabel: 'December 2026',
     title: 'Credit Economy, 30-Day Card Retention, Safe SVG Uploads & Workspace Hardening',
     bullets: [
       'Launched the auditable Credit Economy: new accounts receive 30 starter credits (2 credits per new or duplicated card, free edits and PNG exports), plus peer-to-peer credit transfers, voluntary credit removal, and promo code redemption.',

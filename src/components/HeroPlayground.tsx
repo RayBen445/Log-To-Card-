@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlignCenter,
   AlignLeft,
@@ -67,6 +68,7 @@ import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import { createIdempotencyKey } from '../services/creditsApi';
 import { CardPreview } from './CardPreview';
 import { CardImageLayersPanel } from './CardImageLayersPanel';
+import { MOTION_BASE, MOTION_FAST } from './MotionPrimitives';
 import { ShapeElementsPanel } from './ShapeElementsPanel';
 import { TextLayersPanel } from './TextLayersPanel';
 import { PlanTier } from './PricingSection';
@@ -969,50 +971,59 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 </div>
               </div>
 
-              {card.aspectRatio === 'custom' && (
-                <div className="flex flex-wrap items-center justify-end gap-2 border-b border-zinc-200 bg-zinc-100/70 px-4 py-2 text-xs dark:border-[#27272A] dark:bg-[#121215]/50">
-                  <span className="text-zinc-500">Custom size (600–2400px):</span>
-                  <label className="inline-flex items-center gap-1">
-                    <span className="text-zinc-500">W</span>
-                    <input
-                      type="number"
-                      min={600}
-                      max={2400}
-                      step={20}
-                      value={basePx.width}
-                      onChange={(e) =>
-                        onChange({
-                          customDimensions: {
-                            width: Number(e.target.value) || 1200,
-                            height: basePx.height,
-                          },
-                        })
-                      }
-                      className="w-20 rounded-md border border-zinc-200 bg-white px-2 py-1 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                    />
-                  </label>
-                  <span className="text-zinc-400">×</span>
-                  <label className="inline-flex items-center gap-1">
-                    <span className="text-zinc-500">H</span>
-                    <input
-                      type="number"
-                      min={600}
-                      max={2400}
-                      step={20}
-                      value={basePx.height}
-                      onChange={(e) =>
-                        onChange({
-                          customDimensions: {
-                            width: basePx.width,
-                            height: Number(e.target.value) || 1200,
-                          },
-                        })
-                      }
-                      className="w-20 rounded-md border border-zinc-200 bg-white px-2 py-1 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                    />
-                  </label>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {card.aspectRatio === 'custom' && (
+                  <motion.div
+                    key="custom-size-bar"
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={MOTION_FAST}
+                    className="flex flex-wrap items-center justify-end gap-2 border-b border-zinc-200 bg-zinc-100/70 px-4 py-2 text-xs dark:border-[#27272A] dark:bg-[#121215]/50"
+                  >
+                    <span className="text-zinc-500">Custom size (600–2400px):</span>
+                    <label className="inline-flex items-center gap-1">
+                      <span className="text-zinc-500">W</span>
+                      <input
+                        type="number"
+                        min={600}
+                        max={2400}
+                        step={20}
+                        value={basePx.width}
+                        onChange={(e) =>
+                          onChange({
+                            customDimensions: {
+                              width: Number(e.target.value) || 1200,
+                              height: basePx.height,
+                            },
+                          })
+                        }
+                        className="w-20 rounded-md border border-zinc-200 bg-white px-2 py-1 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                      />
+                    </label>
+                    <span className="text-zinc-400">×</span>
+                    <label className="inline-flex items-center gap-1">
+                      <span className="text-zinc-500">H</span>
+                      <input
+                        type="number"
+                        min={600}
+                        max={2400}
+                        step={20}
+                        value={basePx.height}
+                        onChange={(e) =>
+                          onChange({
+                            customDimensions: {
+                              width: basePx.width,
+                              height: Number(e.target.value) || 1200,
+                            },
+                          })
+                        }
+                        className="w-20 rounded-md border border-zinc-200 bg-white px-2 py-1 font-mono text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                      />
+                    </label>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Artboard Stage */}
               <div className="relative flex-1 flex items-center justify-center p-4 sm:p-10 lg:p-12 lg:min-h-[460px]">
@@ -1955,12 +1966,25 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
         </div>
 
         {/* Publish Template Modal */}
-        {showPublishModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <form
-              onSubmit={(e) => void handlePublishTemplate(e)}
-              className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-[#27272A] dark:bg-[#121215] space-y-4"
+        <AnimatePresence>
+          {showPublishModal && (
+            <motion.div
+              key="publish-template-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={MOTION_FAST}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
             >
+              <motion.form
+                key="publish-template-form"
+                initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                transition={MOTION_BASE}
+                onSubmit={(e) => void handlePublishTemplate(e)}
+                className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-[#27272A] dark:bg-[#121215] space-y-4"
+              >
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
                   Publish to Template Marketplace
@@ -2044,9 +2068,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   {publishingTpl ? 'Publishing...' : 'Publish Template'}
                 </button>
               </div>
-            </form>
-          </div>
-        )}
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );

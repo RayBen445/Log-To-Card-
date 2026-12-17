@@ -7,6 +7,7 @@ import {
   Stamp,
   Users,
 } from 'lucide-react';
+import { RevealSection, StaggerContainer, StaggerItem } from './MotionPrimitives';
 
 export const StylesAndFeaturesSection: React.FC = () => {
   return (
@@ -15,7 +16,7 @@ export const StylesAndFeaturesSection: React.FC = () => {
       className="border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-20 lg:py-24"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="max-w-2xl mb-7 sm:mb-12">
+        <RevealSection className="max-w-2xl mb-7 sm:mb-12">
           <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
             Key Benefits
           </p>
@@ -25,11 +26,11 @@ export const StylesAndFeaturesSection: React.FC = () => {
           >
             Engineered for writers, founders, and teams shipping in public.
           </h2>
-        </div>
+        </RevealSection>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-5">
+        <StaggerContainer className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-5">
           {/* Benefit 1 (Wide col-span-2): Web-to-Card Clipping */}
-          <div className="lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
+          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="max-w-lg">
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <Chrome className="h-4 w-4" />
@@ -55,10 +56,10 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 Keep the artifact lightweight so publishing stays habitual.
               </p>
             </div>
-          </div>
+          </StaggerItem>
 
           {/* Benefit 2 (col-span-1): Instant Typography Balancing */}
-          <div className="lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
+          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <Scaling className="h-4 w-4" />
@@ -85,10 +86,10 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 <span className="text-zinc-950 dark:text-zinc-200 shrink-0">34 px</span>
               </div>
             </div>
-          </div>
+          </StaggerItem>
 
           {/* Benefit 3 (col-span-1): Multi-Ratio & Bulk ZIP Exports */}
-          <div className="lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
+          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <ImageIcon className="h-4 w-4" />
@@ -111,10 +112,10 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 <span className="text-zinc-950 dark:text-zinc-200">1080 × 1920</span>
               </div>
             </div>
-          </div>
+          </StaggerItem>
 
           {/* Benefit 4 (Wide col-span-2): Brand Kits & Permanent Attribution */}
-          <div className="lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
+          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="max-w-lg">
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <Stamp className="h-4 w-4" />
@@ -137,10 +138,10 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 <span className="font-mono text-xs font-medium truncate">notes.acme.dev</span>
               </div>
             </div>
-          </div>
+          </StaggerItem>
 
           {/* Benefit 5: Collections & Version History */}
-          <div className="lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
+          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
             <div className="max-w-lg">
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <FolderKanban className="h-4 w-4" />
@@ -152,10 +153,10 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 Organize saved cards into collections, clone cards for rapid variants, restore any prior edit revision in one click, and publish templates for the community.
               </p>
             </div>
-          </div>
+          </StaggerItem>
 
           {/* Benefit 6: Team Workspaces & Community */}
-          <div className="lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
+          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
                 <Users className="h-4 w-4" />
@@ -167,8 +168,8 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 Share Brand Kits, folders, and cards with your team, showcase work on public /@username creator profiles, and let others remix your public designs.
               </p>
             </div>
-          </div>
-        </div>
+          </StaggerItem>
+        </StaggerContainer>
       </div>
     </section>
   );
