@@ -1563,6 +1563,8 @@ export type ScratchFoilStyle =
   | 'emerald';
 export type ScratchLogoVariant = 'fan' | 'stack' | 'fold' | 'seal';
 
+export type ScratchPanelShape = 'rounded' | 'circle' | 'ticket';
+
 export interface ScratchCardRecord {
   id: string;
   ownerId?: string;
@@ -1570,6 +1572,13 @@ export interface ScratchCardRecord {
   isGuest: boolean;
   coverPrompt: string;
   headerBadge?: string;
+  title?: string;
+  scratchInstructions?: string;
+  panelShape?: ScratchPanelShape;
+  panelCount?: number;
+  backgroundColor?: string;
+  illustrationDataUrl?: string;
+  foilTexture?: string;
   foilStyle: ScratchFoilStyle;
   logoVariant: ScratchLogoVariant;
   revealMessage: string;
@@ -1652,6 +1661,13 @@ export class ScratchCardFetchError extends Error {
 export interface ScratchCardPayload {
   coverPrompt: string;
   headerBadge?: string;
+  title?: string;
+  scratchInstructions?: string;
+  panelShape?: ScratchPanelShape;
+  panelCount?: number;
+  backgroundColor?: string;
+  illustrationDataUrl?: string;
+  foilTexture?: string;
   foilStyle: ScratchFoilStyle;
   logoVariant: ScratchLogoVariant;
   revealMessage: string;
