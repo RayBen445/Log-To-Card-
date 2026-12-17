@@ -638,6 +638,19 @@ function normalizeScratchFoilStyle(value: unknown): StoredScratchFoilStyle {
   return 'silver';
 }
 
+function normalizeScratchOptions(raw: Record<string, unknown>): Pick<StoredScratchCard, 'title' | 'scratchInstructions' | 'panelShape' | 'panelCount' | 'backgroundColor' | 'illustrationDataUrl' | 'foilTexture'> {
+  const image = typeof raw.illustrationDataUrl === 'string' ? raw.illustrationDataUrl : '';
+  return {
+    title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 80) : undefined,
+    scratchInstructions: typeof raw.scratchInstructions === 'string' ? raw.scratchInstructions.trim().slice(0, 120) : undefined,
+    panelShape: raw.panelShape === 'circle' || raw.panelShape === 'ticket' ? raw.panelShape : 'rounded',
+    panelCount: typeof raw.panelCount === 'number' ? Math.min(4, Math.max(1, Math.floor(raw.panelCount))) : 1,
+    backgroundColor: typeof raw.backgroundColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.backgroundColor) ? raw.backgroundColor : undefined,
+    illustrationDataUrl: image.length <= 48_000 && /^data:image\/(png|jpeg|webp);base64,/.test(image) ? image : undefined,
+    foilTexture: typeof raw.foilTexture === 'string' && ['brushed', 'sparkle', 'rainbow', 'custom'].includes(raw.foilTexture) ? raw.foilTexture : 'brushed',
+  };
+}
+
 function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCard {
   const foilStyle = normalizeScratchFoilStyle(raw.foilStyle);
   const logoVariant: StoredLogoVariant =
@@ -659,6 +672,17 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
       typeof raw.headerBadge === 'string' && raw.headerBadge.trim()
         ? raw.headerBadge.trim().slice(0, 40)
         : undefined,
+    title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 80) : undefined,
+    scratchInstructions:
+      typeof raw.scratchInstructions === 'string' ? raw.scratchInstructions.trim().slice(0, 120) : undefined,
+    panelShape: raw.panelShape === 'circle' || raw.panelShape === 'ticket' ? raw.panelShape : 'rounded',
+    panelCount: typeof raw.panelCount === 'number' ? Math.min(4, Math.max(1, Math.floor(raw.panelCount))) : 1,
+    backgroundColor: typeof raw.backgroundColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.backgroundColor) ? raw.backgroundColor : undefined,
+    illustrationDataUrl:
+      typeof raw.illustrationDataUrl === 'string' && raw.illustrationDataUrl.length <= 48_000 && /^data:image\/(png|jpeg|webp);base64,/.test(raw.illustrationDataUrl)
+        ? raw.illustrationDataUrl
+        : undefined,
+    foilTexture: typeof raw.foilTexture === 'string' && ['brushed', 'sparkle', 'rainbow', 'custom'].includes(raw.foilTexture) ? raw.foilTexture : 'brushed',
     foilStyle,
     logoVariant,
     revealMessage: typeof raw.revealMessage === 'string' ? raw.revealMessage.slice(0, 600) : '',
@@ -6090,6 +6114,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       editKey,
       coverPrompt,
       headerBadge,
+      ...normalizeScratchOptions(body),
       foilStyle,
       logoVariant,
       revealMessage,
@@ -6216,6 +6241,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ...existing,
         coverPrompt,
         headerBadge,
+        ...normalizeScratchOptions(body),
         foilStyle,
         logoVariant,
         revealMessage,

@@ -43,6 +43,7 @@ import {
   ScratchFoilStyle,
   ScratchHistoryEntry,
   ScratchLogoVariant,
+  ScratchPanelShape,
 } from '../services/cardRepository';
 import { exportCardToPng } from '../utils/exportCardPng';
 import {
@@ -423,6 +424,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [activePresetId, setActivePresetId] = useState<string>('champagne-vip');
   const [coverPrompt, setCoverPrompt] = useState(SCRATCH_PRESETS[0].coverPrompt);
   const [headerBadge, setHeaderBadge] = useState(SCRATCH_PRESETS[0].headerBadge);
+  const [cardTitle, setCardTitle] = useState('');
+  const [scratchInstructions, setScratchInstructions] = useState('');
+  const [panelShape, setPanelShape] = useState<ScratchPanelShape>('rounded');
+  const [panelCount, setPanelCount] = useState(1);
+  const [backgroundColor, setBackgroundColor] = useState('#17212b');
+  const [illustrationDataUrl, setIllustrationDataUrl] = useState('');
+  const [foilTexture, setFoilTexture] = useState('brushed');
   const [revealMessage, setRevealMessage] = useState(SCRATCH_PRESETS[0].revealMessage);
   const [attribution, setAttribution] = useState(SCRATCH_PRESETS[0].attribution);
   const [theme, setTheme] = useState<CardThemeId>(SCRATCH_PRESETS[0].theme);
@@ -572,6 +580,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setActivePresetId(preset.id);
     setCoverPrompt(preset.coverPrompt);
     setHeaderBadge(preset.headerBadge);
+    setCardTitle('');
+    setScratchInstructions('');
+    setPanelShape('rounded');
+    setPanelCount(1);
+    setBackgroundColor('#17212b');
+    setIllustrationDataUrl('');
+    setFoilTexture('brushed');
     setRevealMessage(preset.revealMessage);
     setAttribution(preset.attribution);
     setFoilStyle(preset.foilStyle);
@@ -632,6 +647,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     const basePayload = {
       coverPrompt: coverPrompt.trim() || 'Scratch to reveal',
       headerBadge: headerBadge.trim() || undefined,
+      title: cardTitle.trim(),
+      scratchInstructions: scratchInstructions.trim(),
+      panelShape,
+      panelCount,
+      backgroundColor,
+      illustrationDataUrl,
+      foilTexture,
       foilStyle,
       logoVariant,
       revealMessage: revealMessage.trim(),
@@ -1523,6 +1545,10 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                 <div className="space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
+                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">Card title</label>
+                      <input type="text" maxLength={80} value={cardTitle} onChange={(e) => setCardTitle(e.target.value)} placeholder="A little surprise for you" className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white" />
+                    </div>
+                    <div>
                       <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
                         Foil Cover Prompt
                       </label>
@@ -1572,6 +1598,32 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                       placeholder="Write the message or note they uncover after scratching..."
                       className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
                     />
+                  </div>
+
+                  <div className="space-y-4 rounded-xl border border-zinc-200 p-4 dark:border-[#27272A]">
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Card customization</p>
+                    <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200">Scratch instructions
+                      <input value={scratchInstructions} maxLength={120} onChange={(e) => setScratchInstructions(e.target.value)} placeholder="Scratch to reveal your birthday surprise" className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white" />
+                    </label>
+                    <div className="grid grid-cols-2 gap-3.5">
+                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Panel shape
+                        <select value={panelShape} onChange={(e) => setPanelShape(e.target.value as ScratchPanelShape)} className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"><option value="rounded">Rounded</option><option value="circle">Circle</option><option value="ticket">Ticket</option></select>
+                      </label>
+                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Scratch panels
+                        <select value={panelCount} onChange={(e) => setPanelCount(Number(e.target.value))} className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"><option value={1}>1 panel</option><option value={2}>2 panels</option><option value={3}>3 panels</option></select>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3.5">
+                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Background color
+                        <input type="color" value={backgroundColor} onChange={(e) => setBackgroundColor(e.target.value)} className="mt-1.5 block h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]" />
+                      </label>
+                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Foil texture
+                        <select value={foilTexture} onChange={(e) => setFoilTexture(e.target.value)} className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"><option value="brushed">Brushed</option><option value="smooth">Smooth</option><option value="sparkle">Sparkle</option><option value="rainbow">Rainbow</option><option value="custom">Custom</option></select>
+                      </label>
+                    </div>
+                    <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200">Upload an illustration <span className="font-normal text-zinc-500">(PNG, JPEG or WebP; up to 24 KB)</span>
+                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 24 * 1024) { setCreateError('Please choose an image under 24 KB.'); e.currentTarget.value = ''; return; } const reader = new FileReader(); reader.onload = () => setIllustrationDataUrl(typeof reader.result === 'string' ? reader.result : ''); reader.readAsDataURL(file); }} className="mt-1.5 block w-full text-xs text-zinc-600 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-100 file:px-3 file:py-2 file:font-medium dark:text-zinc-300 dark:file:bg-zinc-800" />
+                    </label>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

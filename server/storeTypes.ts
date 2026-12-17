@@ -424,6 +424,13 @@ export interface StoredScratchCard {
   editKey?: string;
   coverPrompt: string;
   headerBadge?: string;
+  title?: string;
+  scratchInstructions?: string;
+  panelShape?: 'rounded' | 'circle' | 'ticket';
+  panelCount?: number;
+  backgroundColor?: string;
+  illustrationDataUrl?: string;
+  foilTexture?: string;
   foilStyle: StoredScratchFoilStyle;
   logoVariant: StoredLogoVariant;
   revealMessage: string;
