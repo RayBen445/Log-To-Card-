@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, Loader2, Users } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
 import {
+  apiAcceptCloseFriendRecommendation,
   apiDecideCloseFriendRequest,
   apiGetCloseFriendFeed,
   apiGetCloseFriendOverview,
@@ -106,6 +107,13 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
     try {
       await action();
       await refreshOverview();
+      if (token) {
+        try {
+          setCards(await apiGetCloseFriendFeed(token));
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Could not refresh your Close Friends feed.');
+        }
+      }
     } catch (err) {
       setOverviewError(err instanceof Error ? err.message : 'Close Friends action failed.');
     } finally {
@@ -304,9 +312,34 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                 </h3>
                 <div className="mt-2 space-y-1">
                   {overview.recommendations.map((recommendation) => (
-                    <p key={recommendation.id} className="text-xs text-zinc-600 dark:text-zinc-400">
-                      @{recommendation.otherUser?.username || 'unknown'} recommended by @{recommendation.recommendedBy}
-                    </p>
+                    <div
+                      key={recommendation.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]"
+                    >
+                      <p className="min-w-0 text-xs text-zinc-600 dark:text-zinc-400">
+                        @{recommendation.otherUser?.username || 'unknown'} recommended by @{recommendation.recommendedBy}
+                      </p>
+                      {recommendation.canAccept && (
+                        recommendation.accepted ? (
+                          <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:bg-[#27272A] dark:text-zinc-300">
+                            Added to Close Friends
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={managementBusy}
+                            onClick={() =>
+                              void handleManagementAction(() =>
+                                apiAcceptCloseFriendRecommendation(token, recommendation.id)
+                              )
+                            }
+                            className="min-h-8 shrink-0 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-[#09090B]"
+                          >
+                            Accept recommendation
+                          </button>
+                        )
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
