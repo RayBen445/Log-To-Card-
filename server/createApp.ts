@@ -3413,12 +3413,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
                 }
               : null,
             recommendedBy: recommender?.username || '',
-            canAccept: recommendation.creatorId === userId,
-            accepted: isAcceptedCloseFriend(
-              store,
-              recommendation.candidateId,
-              recommendation.creatorId
-            ),
           };
         });
       const feed = store.cards
@@ -3695,68 +3689,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       res.status(201).json(result);
-    }
-  );
-
-  app.post(
-    '/api/close-friend-recommendations/:id/accept',
-    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
-    async (req: AuthedRequest, res: Response) => {
-      if (!req.authUser) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const recommendationId = String(req.params['id'] || '');
-      const result = await withStoreLock((store) => {
-        const recommendation = store.closeFriendRecommendations.find(
-          (item) => item.id === recommendationId
-        );
-        if (!recommendation || recommendation.creatorId !== req.authUser?.id) {
-          return { errorStatus: 404, error: 'Close Friend recommendation not found.' } as const;
-        }
-        if (isAcceptedCloseFriend(store, recommendation.candidateId, recommendation.creatorId)) {
-          return { accepted: true } as const;
-        }
-        const creator = store.users.find((user) => user.id === recommendation.creatorId);
-        const candidate = store.users.find((user) => user.id === recommendation.candidateId);
-        if (!creator || !candidate) {
-          return { errorStatus: 404, error: 'Creator or recommended user not found.' } as const;
-        }
-        const existingRequest = store.closeFriendRequests
-          .filter(
-            (request) =>
-              request.requesterId === recommendation.candidateId &&
-              request.recipientId === recommendation.creatorId
-          )
-          .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];
-        const decidedAtMs = Date.now();
-        if (existingRequest) {
-          existingRequest.status = 'accepted';
-          existingRequest.decidedAtMs = decidedAtMs;
-        } else {
-          store.closeFriendRequests.unshift({
-            id: `cfrq_${crypto.randomBytes(8).toString('hex')}`,
-            requesterId: recommendation.candidateId,
-            recipientId: recommendation.creatorId,
-            status: 'accepted',
-            createdAtMs: decidedAtMs,
-            decidedAtMs,
-          });
-        }
-        addCloseFriendNotification(
-          store,
-          recommendation.candidateId,
-          'Close Friend recommendation accepted',
-          `@${creator.username} added you to their Close Friends.`,
-          recommendation.id
-        );
-        return { accepted: true } as const;
-      });
-      if ('error' in result) {
-        res.status(result.errorStatus ?? 400).json({ error: result.error });
-        return;
-      }
-      res.json(result);
     }
   );
 
