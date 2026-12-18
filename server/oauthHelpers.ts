@@ -137,7 +137,7 @@ function unsealJson<T>(token: string, secret: string): T | null {
   }
 }
 
-export function createOAuthState(secret: string): {
+export function createOAuthState(secret: string, legalAccepted = false): {
   state: string;
   cookieValue: string;
   codeVerifier: string;
@@ -151,6 +151,7 @@ export function createOAuthState(secret: string): {
     {
       state,
       codeVerifier,
+      legalAccepted,
       exp: Date.now() + STATE_TTL_MS,
     },
     secret
@@ -163,9 +164,14 @@ export function consumeOAuthState(
   incomingState: string | undefined,
   cookieValue: string | undefined,
   secret: string
-): { valid: boolean; codeVerifier?: string } {
+): { valid: boolean; codeVerifier?: string; legalAccepted?: boolean } {
   if (!incomingState || !cookieValue) return { valid: false };
-  const parsed = unsealJson<{ state?: string; codeVerifier?: string; exp?: number }>(
+  const parsed = unsealJson<{
+    state?: string;
+    codeVerifier?: string;
+    legalAccepted?: boolean;
+    exp?: number;
+  }>(
     cookieValue,
     secret
   );
@@ -185,7 +191,11 @@ export function consumeOAuthState(
     return { valid: false };
   }
 
-  return { valid: true, codeVerifier: parsed.codeVerifier };
+  return {
+    valid: true,
+    codeVerifier: parsed.codeVerifier,
+    legalAccepted: parsed.legalAccepted === true,
+  };
 }
 
 export function createOAuthSessionCookie(

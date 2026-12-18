@@ -19,7 +19,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
     dateLabel: 'December 17, 2026 (Latest)',
     title: 'Scratch Card Customization, Image Layers & Community Features',
     summary:
-      'Create branded scratch cards with custom titles, backgrounds, illustrations, panels, and coating textures—alongside multi-layer card design, multi-format exports, and richer creator and community tools.',
+      'Design scratch cards with custom titles, reveal copy, artwork, panel layouts, and foil finishes. The release also adds layered card editing, flexible exports, and expanded creator and community features.',
     bullets: [
       'Added the Image Layers inspector with crop, transforms, filters, and scrim overlays, alongside Shape Elements and free-form Text Layers with selected-text styling, gradients, and outlines.',
       'Expanded Studio exports to support PNG, JPG, and WebP formats with adjustable quality and 1×–4× resolution scaling.',

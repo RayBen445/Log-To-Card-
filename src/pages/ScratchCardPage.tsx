@@ -29,6 +29,7 @@ import {
   CardPatternOverlay,
   CardState,
   CardThemeId,
+  CardVisibility,
   resolveCardLayout,
 } from '../types/card';
 import {
@@ -36,6 +37,7 @@ import {
   apiDeleteScratchCard,
   apiGetScratchCard,
   apiGetScratchHistory,
+  apiSetScratchCardVisibility,
   apiTrackScratchReveal,
   apiUpdateScratchCard,
   ScratchCardFetchError,
@@ -421,6 +423,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   // Creator Studio & History State (no sign-in required)
   const [studioTab, setStudioTab] = useState<'designer' | 'history'>('designer');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editingCardCanManageVisibility, setEditingCardCanManageVisibility] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string>('champagne-vip');
   const [coverPrompt, setCoverPrompt] = useState(SCRATCH_PRESETS[0].coverPrompt);
   const [headerBadge, setHeaderBadge] = useState(SCRATCH_PRESETS[0].headerBadge);
@@ -448,6 +451,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     SCRATCH_PRESETS[0].backdropStrength
   );
   const [guestHours, setGuestHours] = useState<number>(24);
+  const [visibility, setVisibility] = useState<CardVisibility>('public');
   const [testRevealed, setTestRevealed] = useState(false);
 
   const [creating, setCreating] = useState(false);
@@ -463,6 +467,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [expandedQrId, setExpandedQrId] = useState<string | null>(null);
   const [historyQrUrls, setHistoryQrUrls] = useState<Record<string, string>>({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [visibilitySavingId, setVisibilitySavingId] = useState<string | null>(null);
   const [downloadingHistoryPosterId, setDownloadingHistoryPosterId] = useState<string | null>(null);
 
   // Shared UI / QR / Export state
@@ -514,7 +519,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setViewerRevealed(false);
     setRevealTracked(false);
 
-    void apiGetScratchCard(scratchCardId)
+    void apiGetScratchCard(scratchCardId, serverToken)
       .then((record) => {
         if (!active) return;
         setLoadedCard(record);
@@ -542,8 +547,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     return () => {
       active = false;
     };
-  }, [scratchCardId]);
-
+  }, [scratchCardId, serverToken]);
   const activeShareRecord = scratchCardId ? loadedCard : createdRecord;
   const activeShareUrl = useMemo(() => {
     if (!activeShareRecord || typeof window === 'undefined') return '';
@@ -572,10 +576,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setViewerRevealed(true);
     if (scratchCardId && !revealTracked) {
       setRevealTracked(true);
-      void apiTrackScratchReveal(scratchCardId);
+      void apiTrackScratchReveal(scratchCardId, serverToken);
     }
-  }, [revealTracked, scratchCardId]);
-
+  }, [revealTracked, scratchCardId, serverToken]);
   const applyPreset = (preset: ScratchPreset) => {
     setActivePresetId(preset.id);
     setCoverPrompt(preset.coverPrompt);
@@ -600,9 +603,14 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setTestRevealed(false);
   };
 
-  const startEditingRecord = (record: ScratchCardRecord) => {
+  const startEditingRecord = (
+    record: ScratchCardRecord,
+    canManageVisibility: boolean
+  ) => {
     const resolved = resolveCardLayout(record.layout);
     setEditingCardId(record.id);
+    setEditingCardCanManageVisibility(canManageVisibility);
+    setVisibility(record.visibility || 'public');
     setActivePresetId('');
     setCoverPrompt(record.coverPrompt);
     setHeaderBadge(record.headerBadge || '');
@@ -631,6 +639,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
 
   const cancelEditing = () => {
     setEditingCardId(null);
+    setEditingCardCanManageVisibility(false);
     setCreateError(null);
     setSaveNotice(null);
   };
@@ -670,6 +679,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
         fontScale: 1,
         backdropStrength,
       },
+      ...(serverToken && (!editingCardId || editingCardCanManageVisibility)
+        ? { visibility }
+        : {}),
     };
 
     try {
@@ -680,12 +692,14 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
         setCreatedRecord(updated);
         setSaveNotice('Changes saved · Your link and QR code remain unchanged.');
         setEditingCardId(null);
+        setEditingCardCanManageVisibility(false);
         await refreshHistory();
       } else {
         const record = await apiCreateScratchCard(
           {
             ...basePayload,
             guestHours,
+            visibility,
           },
           serverToken
         );
@@ -772,6 +786,30 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     }
   };
 
+  const handleScratchVisibilityChange = async (
+    id: string,
+    nextVisibility: CardVisibility
+  ) => {
+    if (!serverToken) return;
+    setVisibilitySavingId(id);
+    setHistoryError(null);
+    try {
+      const updated = await apiSetScratchCardVisibility(serverToken, id, nextVisibility);
+      setHistoryEntries((entries) =>
+        entries.map((entry) =>
+          entry.scratchCard.id === id ? { ...entry, scratchCard: updated } : entry
+        )
+      );
+      if (createdRecord?.id === id) setCreatedRecord(updated);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : 'Could not update scratch card visibility.'
+      );
+    } finally {
+      setVisibilitySavingId(null);
+    }
+  };
+
   const visibleThemes = useMemo(() => {
     if (surfaceFilter === 'all') {
       return Object.values(CARD_THEMES);
@@ -839,7 +877,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
             <p className="mt-2.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
               {isExpired
                 ? 'Scratch cards created without an account automatically expire after 24 hours. You can make a fresh card in seconds—or sign in for extended retention.'
-                : viewerError?.message || 'This scratch card link may be invalid or removed.'}
+                : !isSignedIn
+                  ? 'This link is not available without a signed-in account. If it was shared with Close Friends, sign in with the approved account.'
+                  : viewerError?.message || 'This scratch card link may be invalid or removed.'}
             </p>
             <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
               <button
@@ -852,10 +892,10 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
               {!isSignedIn && (
                 <button
                   type="button"
-                  onClick={onNavigateSignUp}
+                  onClick={isExpired ? onNavigateSignUp : onNavigateSignIn}
                   className="w-full sm:w-auto min-h-[42px] rounded-lg border border-zinc-200 bg-zinc-50 px-5 text-xs sm:text-sm font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white cursor-pointer whitespace-nowrap"
                 >
-                  Sign up to save longer
+                  {isExpired ? 'Sign up to save longer' : 'Sign in to check access'}
                 </button>
               )}
             </div>
@@ -1003,7 +1043,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                     Share via QR Code
                   </div>
                   <p className="mt-1 text-xs text-zinc-500">
-                    Anyone scanning this code opens this scratch card immediately without signing in.
+                    {loadedCard.visibility === 'public'
+                      ? 'Anyone scanning this code can open this scratch card without signing in.'
+                      : 'This link only opens for the card owner or people approved to view its visibility.'}
                   </p>
                   <div className="mt-2.5 flex flex-wrap justify-center sm:justify-start gap-2">
                     <button
@@ -1287,7 +1329,31 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                         </div>
                       </div>
 
-                      {/* Primary Card History Actions */}
+                          {entry.canManageVisibility && !isExpired && (
+                            <label className="flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                              Visibility
+                              <select
+                                aria-label={`Visibility for ${card.coverPrompt}`}
+                                value={card.visibility || 'public'}
+                                disabled={visibilitySavingId === card.id}
+                                onChange={(event) =>
+                                  void handleScratchVisibilityChange(
+                                    card.id,
+                                    event.target.value as CardVisibility
+                                  )
+                                }
+                                className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                              >
+                                <option value="private">Private</option>
+                                <option value="public">Public</option>
+                                <option value="close_friends">Close Friends</option>
+                                <option value="early_access">Early Access</option>
+                              </select>
+                            </label>
+                          )}
+
+                          {/* Primary Card History Actions */}
+
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
@@ -1302,7 +1368,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           <button
                             type="button"
                             disabled={isExpired}
-                            onClick={() => startEditingRecord(card)}
+                            onClick={() =>
+                              startEditingRecord(card, entry.canManageVisibility)
+                            }
                             title={
                               isExpired
                                 ? 'Expired scratch cards cannot be edited'
@@ -1674,6 +1742,30 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                         </select>
                       </div>
                     )}
+                    {isSignedIn && (!editingCardId || editingCardCanManageVisibility) && (
+                      <div>
+                        <label
+                          htmlFor="scratch-card-visibility"
+                          className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5"
+                        >
+                          Who can view this card?
+                        </label>
+                        <select
+                          id="scratch-card-visibility"
+                          value={visibility}
+                          onChange={(event) => setVisibility(event.target.value as CardVisibility)}
+                          className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                        >
+                          <option value="private">Private</option>
+                          <option value="public">Anyone with the link</option>
+                          <option value="close_friends">Close Friends</option>
+                          <option value="early_access">Early Access for Close Friends</option>
+                        </select>
+                        <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+                          Close Friends links require an approved relationship; removing a friend revokes access.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -2033,7 +2125,12 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => startEditingRecord(createdRecord)}
+                    onClick={() =>
+          startEditingRecord(
+            createdRecord,
+            Boolean(serverToken && createdRecord.ownerId)
+          )
+        }
                     className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer whitespace-nowrap"
                   >
                     <Pencil className="h-3 w-3" />

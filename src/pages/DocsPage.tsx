@@ -374,78 +374,157 @@ export const DocsPage: React.FC<DocsPageProps> = ({
           )}
 
           {activeSection === 'terms' && (
-            <div className="space-y-5 max-w-2xl">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Terms of Service
-              </h1>
-              <p className="text-xs text-zinc-500">Effective Date: December 2026 · Kontyra</p>
-              <p>
-                By accessing or using LogToCard, operated by Kontyra, you agree to be bound by these Terms of Service. You retain 100% ownership and intellectual property rights to every quote, note, and PNG image card you generate.
-              </p>
-              <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                1. Acceptable Use
-              </h2>
-              <p>
-                You may use LogToCard for personal, editorial, or commercial publishing. You agree not to automate abusive scraping, redistribute unlawful content, or misrepresent Kontyra branding as an official endorsement.
-              </p>
-              <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                2. Subscriptions &amp; Billing
-              </h2>
-              <p>
-                Free Starter access requires no payment method. LogToCard Pro ($8/month) bills monthly and can be canceled at any time with access continuing through the current billing cycle.
-              </p>
-            </div>
+            <article className="space-y-5 max-w-2xl text-sm leading-7 text-zinc-600 dark:text-zinc-400">
+              <header className="space-y-2">
+                <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                  Terms of Service
+                </h1>
+                <p className="text-xs text-zinc-500">Effective December 18, 2026 · Kontyra</p>
+                <p>
+                  These terms apply to LogToCard, a service operated by Kontyra. By using the service, you agree to these terms. If you use LogToCard for an organization, you confirm that you are authorized to accept them on its behalf.
+                </p>
+              </header>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">1. Your account and content</h2>
+                <p>
+                  Keep your account details accurate and protect your sign-in credentials. You retain your rights in the text, images, and other material you provide, subject to rights held by their original owners. You give Kontyra permission to host, process, display, and back up that material only as needed to operate and improve LogToCard. Content you publish publicly may be viewed, shared, or commented on according to the features and visibility settings you choose.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">2. Acceptable use</h2>
+                <p>
+                  Use LogToCard lawfully and respect other people’s privacy, intellectual property, and access rights. Do not use it to publish unlawful or harmful material, impersonate another person, bypass access controls, abuse or disrupt the service, or misrepresent Kontyra’s endorsement. You are responsible for having permission to use the content you upload or share.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">3. Plans, credits, and billing</h2>
+                <p>
+                  Available features, plan prices, credit costs, and renewal terms are shown in the product when offered. Review those details before purchasing or using paid features. Credits and plan access are subject to the limits and rules shown in your account; do not assume unused credits have cash value or are transferable unless the product explicitly permits it. Any cancellation, refund, or renewal terms presented during checkout apply to that purchase.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">4. Sharing and removal</h2>
+                <p>
+                  You control whether cards are private or shared through the available settings, subject to the access rules for each feature. You may remove cards through your account.                   Removing a card cannot remove copies that other people already downloaded or shared.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">5. Service changes and availability</h2>
+                <p>
+                  We may update, suspend, or discontinue features as the product evolves. We work to keep LogToCard available and secure, but do not promise uninterrupted or error-free service. We may restrict or suspend access when reasonably needed to protect users, the service, or comply with law.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">6. Contact</h2>
+                <p>
+                  Questions about these terms? Contact Kontyra through the in-app Contact Support option. These terms do not limit rights that cannot be limited under applicable law.
+                </p>
+              </section>
+            </article>
           )}
 
           {activeSection === 'privacy' && (
-            <div className="space-y-5 max-w-2xl">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Privacy Policy
-              </h1>
-              <p className="text-xs text-zinc-500">Last Updated: December 2026</p>
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
-                <p className="font-medium text-zinc-950 dark:text-[#FAFAFA]">
-                  Local Client-Side Canvas Rendering
+            <article className="space-y-5 max-w-2xl text-sm leading-7 text-zinc-600 dark:text-zinc-400">
+              <header className="space-y-2">
+                <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                  Privacy Policy
+                </h1>
+                <p className="text-xs text-zinc-500">Last updated December 18, 2026 · Kontyra</p>
+                <p>
+                  This policy describes how Kontyra handles information when you use LogToCard. The service lets you create cards locally, save them to an account, and share selected cards with others.
                 </p>
-                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                  LogToCard renders every preview and local PNG download directly in your browser using HTML5 Canvas. Unauthenticated drafts are never uploaded.
+              </header>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">1. Information you provide</h2>
+                <p>
+                  Depending on the features you use, this can include account and sign-in details, profile information, card text and design settings, images or logos you upload, comments, and messages sent to support. Sign-in may be available through Google, Kontyra single sign-on, or account credentials.
                 </p>
-              </div>
-              <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                1. Saved Cards &amp; Cloudflare R2 Snapshots
-              </h2>
-              <p>
-                When you sign in (with Google, Kontyra SSO, or your account credentials) and explicitly save a card to your Dashboard, your card metadata and any exported PNG snapshot are stored under your private user account in Firestore / workspace storage and Cloudflare R2 object storage.
-              </p>
-              <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                2. Data Deletion
-              </h2>
-              <p>
-                Deleting a card from your Dashboard removes both the card record and its associated PNG object key.
-              </p>
-            </div>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">2. Drafts, saved cards, and sharing</h2>
+                <p>
+                  Card previews and local exports are rendered in your browser. A draft is not sent to our card storage unless you use a feature that uploads or saves it. When you save a card or upload an asset, its content and related files are stored to provide that feature. Cards, profiles, and comments you choose to make public may be visible to other people.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">3. How we use and store information</h2>
+                <p>
+                  We use information to provide and secure accounts, save and display cards, enable sharing and community features, respond to support requests, and administer plans and credits. Account and card records are handled by the service’s database and workspace systems; uploaded images and snapshots may be stored in Cloudflare R2. We use this information for these service purposes, not to claim ownership of your original content.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">4. Retention and deletion</h2>
+                <p>
+                  Saved-card retention depends on the plan and retention rules shown in the product. Eligible Starter cards have a 30-day retention period and may be deleted after that period unless renewed; the product provides expiration notices. Deleting a card removes its record and associated stored image when the deletion succeeds. Backups or records required for security, dispute handling, or legal compliance may remain for a limited period.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">5. Cookies and local preferences</h2>
+                <p>
+                  We keep your theme preference in your account when you are signed in so it can follow you across devices; a browser copy helps the page load promptly. The cookie notice dismissal stays in this browser and is not consent to optional tracking. Sign-in flows may use short-lived or session cookies. See the Cookie and Browser Storage Policy for the specific values and purposes.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">6. Your choices and contact</h2>
+                <p>
+                  You can manage profile and card visibility using the settings available in LogToCard, delete saved cards from your account, and contact us with privacy questions through the in-app Contact Support option. Applicable privacy laws may give you additional rights, depending on where you live.
+                </p>
+              </section>
+            </article>
           )}
 
           {activeSection === 'cookies' && (
             <div className="space-y-5 max-w-2xl">
               <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Cookie Policy
+                Cookie and Browser Storage Policy
               </h1>
-              <p className="text-xs text-zinc-500">Minimal Session &amp; Preference Storage Disclosure</p>
+              <p className="text-xs text-zinc-500">What LogToCard stores in your browser and why</p>
               <p>
-                LogToCard uses strictly minimal cookies and browser storage only for essential interface preferences and Kontyra SSO session integrity:
+                A cookie is a small value sent by your browser with a website request. LogToCard also uses browser storage, which stays in your browser and is not sent with every request. They are different tools, so this policy lists them separately.
               </p>
-              <ul className="list-disc pl-5 space-y-2 text-zinc-600 dark:text-zinc-400">
-                <li>
-                  <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_theme</code> — Remembers Dark or Light theme mode.
-                </li>
-                <li>
-                  <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_cookie_notice</code> — Remembers dismissal of the cookie banner.
-                </li>
-                <li>
-                  <code className="font-mono text-xs text-zinc-950 dark:text-white">oauth_session</code> — HttpOnly cookie used solely when signed in via Kontyra SSO.
-                </li>
-              </ul>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">Cookies used for sign-in</h2>
+                <ul className="list-disc pl-5 space-y-2 text-zinc-600 dark:text-zinc-400">
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">oauth_state_nonce</code> is a temporary, protected cookie used during Kontyra sign-in to match the sign-in response to the request. It expires after 10 minutes and is cleared after the callback.
+                  </li>
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">oauth_session</code> keeps a Kontyra sign-in session active. It is marked Secure and HttpOnly, and expires after 7 days. Secure and HttpOnly mean it is sent over HTTPS and cannot be read by page scripts.
+                  </li>
+                </ul>
+                <p>
+                  These cookies support authentication and account security. They are not used to serve advertising. Blocking cookies may prevent Kontyra sign-in from completing.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">Browser storage and preferences</h2>
+                <ul className="list-disc pl-5 space-y-2 text-zinc-600 dark:text-zinc-400">
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_theme</code> keeps the selected appearance available when the app opens. When you are signed in, your theme preference is also saved to your account so it can follow you to another device; this browser copy helps the page load with your last selection.
+                  </li>
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_cookie_notice</code> remembers that you dismissed the cookie notice on this browser. Dismissing the notice is not consent to advertising or optional tracking.
+                  </li>
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_server_token</code> stores the account sign-in token for sessions that use LogToCard credentials. Treat this browser like a signed-in device and sign out on shared devices.
+                  </li>
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_custom_fonts</code> and <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard-text-typography-presets-v1</code> keep custom font and text-style presets in this browser.
+                  </li>
+                  <li>
+                    <code className="font-mono text-xs text-zinc-950 dark:text-white">logtocard_guest_scratch_history</code> keeps edit tokens for guest scratch cards so you can return to them from the same browser. Do not share this browser profile with people you do not trust.
+                  </li>
+                </ul>
+                <p>
+                  The theme and notice values are browser storage, not cookies. You can clear them in your browser settings; this resets the local appearance and may show the notice again. Clearing the sign-in token signs you out of that browser.
+                </p>
+              </section>
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">Changes and questions</h2>
+                <p>
+                  We will update this page if the browser storage or cookies LogToCard uses change. For questions, contact Kontyra through the in-app Contact Support option.
+                </p>
+              </section>
             </div>
           )}
 

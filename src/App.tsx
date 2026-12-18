@@ -119,6 +119,8 @@ const INITIAL_CARD_STATE: CardState = {
 
 function MainApp() {
   const quoteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const localThemePreferenceRef = useRef(true);
+  const themeSyncSequenceRef = useRef(0);
 
   const [route, setRoute] = useState<ParsedRoute>(() => {
     if (typeof window === 'undefined') return { page: 'home', docSection: 'docs' };
@@ -130,6 +132,7 @@ function MainApp() {
     const saved = window.localStorage.getItem('logtocard_theme');
     return saved ? saved === 'dark' : true;
   });
+  localThemePreferenceRef.current = isDark;
 
   const [showCookieBanner, setShowCookieBanner] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -215,6 +218,28 @@ function MainApp() {
     document.documentElement.classList.toggle('dark', isDark);
     window.localStorage.setItem('logtocard_theme', isDark ? 'dark' : 'light');
   }, [isDark]);
+
+  useEffect(() => {
+    if (!serverUser) return;
+    if (serverUser.themePreference) {
+      setIsDark(serverUser.themePreference === 'dark');
+      return;
+    }
+    if (!serverToken) return;
+
+    const sequence = ++themeSyncSequenceRef.current;
+    const themePreference = localThemePreferenceRef.current ? 'dark' : 'light';
+    void apiUpdateAccount(serverToken, { themePreference })
+      .then((updatedUser) => {
+        if (sequence !== themeSyncSequenceRef.current) return;
+        setServerUser((current) =>
+          current?.id === updatedUser.id ? updatedUser : current
+        );
+      })
+      .catch(() => {
+        // Keep the local theme if account preference sync is temporarily unavailable.
+      });
+  }, [serverToken, serverUser?.id, serverUser?.themePreference]);
 
   useEffect(() => {
     void registerAllStoredCustomFonts();
@@ -810,7 +835,25 @@ function MainApp() {
     window.localStorage.setItem('logtocard_cookie_notice', 'dismissed');
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleToggleTheme = () => {
+    const nextThemePreference = isDark ? 'light' : 'dark';
+    setIsDark(nextThemePreference === 'dark');
+    if (!serverToken || !serverUser) return;
+
+    const sequence = ++themeSyncSequenceRef.current;
+    void apiUpdateAccount(serverToken, { themePreference: nextThemePreference })
+      .then((updatedUser) => {
+        if (sequence !== themeSyncSequenceRef.current) return;
+        setServerUser((current) =>
+          current?.id === updatedUser.id ? updatedUser : current
+        );
+      })
+      .catch(() => {
+        // Keep the selected local theme if account preference sync is temporarily unavailable.
+      });
+  };
+
+  const handleGoogleSignIn = async (acceptedLegalDocuments = false) => {
     window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
@@ -825,6 +868,7 @@ function MainApp() {
         const sync = await apiSyncOAuthProfile({
           idToken,
           fullName: cred.user.displayName || 'Google User',
+          acceptedLegalDocuments,
         });
         if (sync.token && sync.user) {
           setServerToken(sync.token);
@@ -1235,7 +1279,7 @@ function MainApp() {
         creditBalance={creditSummary?.balance ?? serverUser?.creditsBalance ?? null}
         unlimitedCreditsEnabled={creditSummary?.unlimitedCreditsEnabled ?? false}
         loadingCredits={loadingCredits}
-        onToggleTheme={() => setIsDark((prev) => !prev)}
+        onToggleTheme={handleToggleTheme}
         onNavigateHomeSection={(sec) => navigate('home', { scrollToId: sec })}
         onNavigatePage={(p) => navigate(p)}
         onOpenDocs={() => navigate('docs', { docSection: 'docs' })}
@@ -1513,9 +1557,11 @@ function MainApp() {
           {route.page === 'close-friends' && (
             <CloseFriendsPage
               token={serverToken}
-              onNavigateSignIn={() => navigate('signin')}
-              onOpenCreatorProfile={(username) => navigate('profile', { username })}
-            />
+      onNavigateSignIn={() => navigate('signin')}
+      onOpenCreatorProfile={(username) => navigate('profile', { username })}
+      onOpenScratchCard={(id) => navigate('scratch', { scratchCardId: id })}
+    />
+
           )}
 
           {route.page === 'brand-kit' && (

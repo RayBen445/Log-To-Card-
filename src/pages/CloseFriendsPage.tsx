@@ -9,6 +9,7 @@ import {
   apiRemoveCloseFriend,
   apiUpdateCloseFriendSettings,
   CloseFriendOverview,
+  ScratchCardFeedRecord,
   ServerCard,
 } from '../services/cardRepository';
 import { CARD_THEMES } from '../types/card';
@@ -17,14 +18,17 @@ interface CloseFriendsPageProps {
   token: string | null;
   onNavigateSignIn: () => void;
   onOpenCreatorProfile: (username: string) => void;
+  onOpenScratchCard: (id: string) => void;
 }
 
 export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
   token,
   onNavigateSignIn,
   onOpenCreatorProfile,
+  onOpenScratchCard,
 }) => {
   const [cards, setCards] = useState<ServerCard[]>([]);
+  const [scratchCards, setScratchCards] = useState<ScratchCardFeedRecord[]>([]);
   const [loading, setLoading] = useState(Boolean(token));
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<CloseFriendOverview | null>(null);
@@ -50,13 +54,17 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
     if (!token) {
       setLoading(false);
       setCards([]);
+      setScratchCards([]);
       return;
     }
     setLoading(true);
     setError(null);
     void apiGetCloseFriendFeed(token)
       .then((result) => {
-        if (active) setCards(result);
+        if (active) {
+          setCards(result.cards);
+          setScratchCards(result.scratchCards);
+        }
       })
       .catch((err) => {
         if (active) {
@@ -109,7 +117,9 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
       await refreshOverview();
       if (token) {
         try {
-          setCards(await apiGetCloseFriendFeed(token));
+          const feed = await apiGetCloseFriendFeed(token);
+          setCards(feed.cards);
+          setScratchCards(feed.scratchCards);
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Could not refresh your Close Friends feed.');
         }
@@ -361,7 +371,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
         <p role="alert" className="rounded-xl border border-amber-500/30 p-4 text-sm text-amber-800 dark:text-amber-200">
           {error}
         </p>
-      ) : cards.length === 0 ? (
+      ) : cards.length === 0 && scratchCards.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-200 p-10 text-center dark:border-[#27272A]">
           <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
             Nothing shared here yet.
@@ -419,6 +429,66 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
             );
           })}
         </div>
+      )}
+
+      {!loading && !error && scratchCards.length > 0 && (
+        <section className="mt-8 space-y-4" aria-labelledby="close-friends-scratch-heading">
+          <div>
+            <h2
+              id="close-friends-scratch-heading"
+              className="text-lg font-semibold text-zinc-950 dark:text-white"
+            >
+              Close Friends scratch cards
+            </h2>
+            <p className="mt-1 text-xs text-zinc-500">
+              Exclusive scratch reveals shared by your approved Close Friends.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {scratchCards.map((card) => {
+              const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
+              return (
+                <article
+                  key={card.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenCreatorProfile(card.ownerUsername)}
+                      className="truncate text-xs font-semibold text-zinc-800 hover:underline dark:text-zinc-200"
+                    >
+                      @{card.ownerUsername}
+                    </button>
+                    <span className="rounded-full bg-zinc-100 px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-[#27272A] dark:text-zinc-300">
+                      {card.visibility === 'early_access' ? 'Early access' : 'Close Friends'}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+                    {card.headerBadge && (
+                      <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+                        {card.headerBadge}
+                      </p>
+                    )}
+                    <h3 className="mt-2 text-base font-semibold text-zinc-950 dark:text-white">
+                      {card.coverPrompt}
+                    </h3>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {theme.shortName} · Exclusive reveal
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenScratchCard(card.id)}
+                    className="min-h-10 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B]"
+                  >
+                    Open scratch card
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
     </section>
   );

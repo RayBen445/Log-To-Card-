@@ -113,6 +113,7 @@ async function signupUser(
       email: input.email,
       password: 'Password123',
       confirmPassword: 'Password123',
+      acceptedLegalDocuments: true,
     },
   });
   assert.equal(
