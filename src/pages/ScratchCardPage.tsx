@@ -470,6 +470,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [guestHours, setGuestHours] = useState<number>(24);
   const [visibility, setVisibility] = useState<CardVisibility>('public');
   const [testRevealed, setTestRevealed] = useState(false);
+  const [mobileDesignerMode, setMobileDesignerMode] = useState<'edit' | 'preview'>('edit');
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -1588,131 +1589,205 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
         </div>
       ) : (
         /* --- STUDIO DESIGNER TAB --- */
-        <div className="space-y-8">
-          {/* Editing Existing Card Banner */}
-          {editingCardId && (
-            <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-300 bg-zinc-50 px-4 py-3 text-xs dark:border-zinc-700 dark:bg-[#121215]">
-              <div className="flex items-center gap-2 text-zinc-900 dark:text-zinc-100">
-                <Pencil className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  <strong className="font-semibold">Editing existing scratch card</strong>
-                  <span className="text-zinc-500 dark:text-zinc-400">
-                    {' · '}
-                    Your share link and QR code stay identical after saving.
-                  </span>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={cancelEditing}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cancel Edit
-              </button>
-            </div>
-          )}
-
-          {/* Centered Curated Starter Presets */}
-          <div className="flex flex-col items-center gap-2.5 text-center">
-            <span className="text-[11px] font-mono uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
-              Signature Presets
-            </span>
-            <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#121215]">
-              {SCRATCH_PRESETS.map((preset) => {
-                const active = activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => applyPreset(preset)}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#09090B] dark:text-white'
-                        : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+        <div className="space-y-6">
+          {/* Mobile View Toggle: Edit card | Preview (matches main Card Studio) */}
+          <div
+            className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 md:hidden dark:border-white/10"
+            role="group"
+            aria-label="Scratch Studio mobile view"
+          >
+            <button
+              type="button"
+              aria-pressed={mobileDesignerMode === 'edit'}
+              onClick={() => setMobileDesignerMode('edit')}
+              className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors cursor-pointer ${
+                mobileDesignerMode === 'edit'
+                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                  : 'text-zinc-500'
+              }`}
+            >
+              Edit card
+            </button>
+            <button
+              type="button"
+              aria-pressed={mobileDesignerMode === 'preview'}
+              onClick={() => setMobileDesignerMode('preview')}
+              className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors cursor-pointer ${
+                mobileDesignerMode === 'preview'
+                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                  : 'text-zinc-500'
+              }`}
+            >
+              Preview
+            </button>
           </div>
 
-          {/* Centered Premium Interactive Foil Test Showcase */}
-          <div className="mx-auto max-w-3xl">
-            <div className="relative overflow-hidden rounded-3xl border border-zinc-200/90 bg-gradient-to-b from-zinc-50 via-white to-zinc-100/80 px-4 py-6 sm:px-10 sm:py-9 dark:border-[#27272A] dark:from-[#131318] dark:via-[#0D0D10] dark:to-[#09090B]">
-              {/* Subtle metallic spotlight behind test card */}
+          {/* Studio Workspace Surface: Split 12-Column Layout */}
+          <div className="overflow-hidden rounded-2xl border liquid-glass">
+            <div className="grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/80 dark:divide-white/10 items-stretch">
+              {/* Primary Artboard / Interactive Foil Stage (7 Columns) */}
               <div
-                aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-3xl transition-colors duration-300"
-                style={{ backgroundColor: activeFoilOption.posterAccent }}
-              />
-
-              <div className="relative z-10 space-y-6">
-                <div className="text-center space-y-1">
-                  <div className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-950 dark:text-zinc-100">
-                    Interactive Foil Test
+                className={`lg:col-span-7 min-w-0 flex flex-col justify-between bg-zinc-50/45 dark:bg-black/25 ${
+                  mobileDesignerMode === 'edit' ? 'hidden lg:flex' : 'flex'
+                }`}
+              >
+                {/* Stage Top Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-white/10 liquid-glass-subtle px-3.5 sm:px-6 py-2.5 sm:py-3">
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0 truncate">
+                    <span className="font-semibold text-zinc-950 dark:text-zinc-100">
+                      Interactive Foil Preview
+                    </span>
+                    <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                    <span className="font-mono tabular-nums">{aspectRatio}</span>
+                    <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                    <span>{activeFoilOption.label}</span>
                   </div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Rub across the metallic surface below to test your centered card reveal
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTestRevealed((prev) => !prev)}
+                      className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      {testRevealed ? 'Reset Foil' : 'Scratch Reveal'}
+                    </button>
+                  </div>
                 </div>
 
-                <ScratchCardCanvas
-                  card={studioPreviewCardState}
-                  coverPrompt={coverPrompt}
-                  foilStyle={foilStyle}
-                  logoVariant={logoVariant}
-                  revealed={testRevealed}
-                  onReveal={() => setTestRevealed(true)}
-                  allowReset
-                  onReset={() => setTestRevealed(false)}
-                />
+                {/* Signature Presets Bar */}
+                <div className="border-b border-zinc-200/70 dark:border-white/10 px-3.5 sm:px-6 py-2 bg-white/40 dark:bg-black/10">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 shrink-0">
+                      Presets:
+                    </span>
+                    {SCRATCH_PRESETS.map((preset) => {
+                      const active = activePresetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyPreset(preset)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-zinc-950'
+                              : 'bg-zinc-100/80 text-zinc-600 hover:text-zinc-950 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:text-white'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-t border-zinc-200/80 pt-4 text-[11px] font-mono text-zinc-500 dark:border-[#27272A] dark:text-zinc-400">
-                  <span>{activeFoilOption.label}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeThemeMeta.shortName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeFontMeta.label}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{aspectRatio}</span>
+                {/* Canvas Center Stage */}
+                <div className="relative flex flex-1 items-center justify-center p-4 sm:p-8 min-h-[360px] sm:min-h-[460px] overflow-hidden">
+                  {/* Subtle metallic spotlight behind test card */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-3xl transition-colors duration-300"
+                    style={{ backgroundColor: activeFoilOption.posterAccent }}
+                  />
+
+                  <div className="relative z-10 w-full max-w-sm sm:max-w-md flex flex-col items-center">
+                    <ScratchCardCanvas
+                      card={studioPreviewCardState}
+                      coverPrompt={coverPrompt}
+                      foilStyle={foilStyle}
+                      logoVariant={logoVariant}
+                      revealed={testRevealed}
+                      onReveal={() => setTestRevealed(true)}
+                      allowReset
+                      onReset={() => setTestRevealed(false)}
+                    />
+                    <p className="mt-3 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Rub across the metallic surface above to simulate recipient scratch reveal
+                    </p>
+                  </div>
+                </div>
+
+                {/* Stage Bottom Metadata Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 dark:border-white/10 liquid-glass-subtle px-3.5 sm:px-6 py-2.5 text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                  <div className="flex items-center gap-2">
+                    <span>{activeFoilOption.label}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeThemeMeta.shortName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeFontMeta.label}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span>Logo: {LOGO_VARIANTS.find((l) => l.id === logoVariant)?.name || 'Default'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{aspectRatio}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Balanced 2-Column Designer Console */}
-          <form onSubmit={(e) => void handleSubmitScratch(e)} className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              {/* Column 1: Copywriting, Seal Mark & Format */}
-              <div className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
-                <div className="space-y-3.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">Card title</label>
-                      <input type="text" maxLength={80} value={cardTitle} onChange={(e) => setCardTitle(e.target.value)} placeholder="A little surprise for you" className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white" />
+              {/* Secondary Inspector Console (5 Columns) */}
+              <div
+                className={`lg:col-span-5 min-w-0 flex flex-col bg-white/70 dark:bg-[#121215]/80 ${
+                  mobileDesignerMode === 'preview' ? 'hidden lg:flex' : 'flex'
+                }`}
+              >
+                <form onSubmit={(e) => void handleSubmitScratch(e)} className="flex flex-col divide-y divide-zinc-200/80 dark:divide-white/10">
+                  {/* Editing Existing Card Banner */}
+                  {editingCardId && (
+                    <div className="flex items-center justify-between gap-3 bg-amber-50/80 px-4 py-3 text-xs dark:bg-amber-950/20">
+                      <div className="flex items-center gap-2 text-zinc-900 dark:text-zinc-100">
+                        <Pencil className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          <strong className="font-semibold">Editing existing scratch card</strong>
+                          <span className="text-zinc-500 dark:text-zinc-400">
+                            {' · '}
+                            Your share link and QR code stay identical.
+                          </span>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={cancelEditing}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Cancel
+                      </button>
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                        Foil Cover Prompt
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={90}
-                        value={coverPrompt}
-                        onChange={(e) => {
-                          setActivePresetId('');
-                          setCoverPrompt(e.target.value);
-                        }}
-                        placeholder="Scratch to unlock your surprise"
-                        className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
-                      />
+                  )}
+
+                  {/* Section 1: Content & Copywriting */}
+                  <div className="p-4 sm:p-5 space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">Card title</label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={cardTitle}
+                          onChange={(e) => setCardTitle(e.target.value)}
+                          placeholder="A little surprise for you"
+                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                          Foil Cover Prompt
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={90}
+                          value={coverPrompt}
+                          onChange={(e) => {
+                            setActivePresetId('');
+                            setCoverPrompt(e.target.value);
+                          }}
+                          placeholder="Scratch to unlock your surprise"
+                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                        />
+                      </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
+                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
                         Reveal Header Stamp
                       </label>
                       <input
@@ -1724,107 +1799,171 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           setHeaderBadge(e.target.value);
                         }}
                         placeholder="PRIVATE INVITATION (optional)"
-                        className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                        className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
                       />
                     </div>
-                  </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                      Hidden Message (Revealed Under Foil)
-                    </label>
-                    <textarea
-                      rows={4}
-                      maxLength={600}
-                      value={revealMessage}
-                      onChange={(e) => {
-                        setActivePresetId('');
-                        setRevealMessage(e.target.value);
-                      }}
-                      placeholder="Write the message or note they uncover after scratching..."
-                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
-                    />
-                  </div>
-
-                  <div className="space-y-4 rounded-xl border border-zinc-200 p-4 dark:border-[#27272A]">
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Card customization</p>
-                    <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200">Scratch instructions
-                      <input value={scratchInstructions} maxLength={120} onChange={(e) => setScratchInstructions(e.target.value)} placeholder="Scratch to reveal your birthday surprise" className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white" />
-                    </label>
-                    <div className="grid grid-cols-2 gap-3.5">
-                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Panel shape
-                        <select value={panelShape} onChange={(e) => setPanelShape(e.target.value as ScratchPanelShape)} className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"><option value="rounded">Rounded</option><option value="circle">Circle</option><option value="ticket">Ticket</option></select>
-                      </label>
-                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Scratch panels
-                        <select value={panelCount} onChange={(e) => setPanelCount(Number(e.target.value))} className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"><option value={1}>1 panel</option><option value={2}>2 panels</option><option value={3}>3 panels</option></select>
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3.5">
-                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Background color
-                        <input type="color" value={backgroundColor} onChange={(e) => setBackgroundColor(e.target.value)} className="mt-1.5 block h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]" />
-                      </label>
-                      <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">Foil texture
-                        <select value={foilTexture} onChange={(e) => setFoilTexture(e.target.value)} className="mt-1.5 w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"><option value="brushed">Brushed</option><option value="smooth">Smooth</option><option value="sparkle">Sparkle</option><option value="rainbow">Rainbow</option><option value="custom">Custom</option></select>
-                      </label>
-                    </div>
-                    <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200">Upload an illustration <span className="font-normal text-zinc-500">(PNG, JPEG or WebP; up to 24 KB)</span>
-                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 24 * 1024) { setCreateError('Please choose an image under 24 KB.'); e.currentTarget.value = ''; return; } const reader = new FileReader(); reader.onload = () => setIllustrationDataUrl(typeof reader.result === 'string' ? reader.result : ''); reader.readAsDataURL(file); }} className="mt-1.5 block w-full text-xs text-zinc-600 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-100 file:px-3 file:py-2 file:font-medium dark:text-zinc-300 dark:file:bg-zinc-800" />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                        Signature / Handle
+                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                        Hidden Message (Revealed Under Foil)
                       </label>
-                      <input
-                        type="text"
-                        maxLength={64}
-                        value={attribution}
-                        onChange={(e) => setAttribution(e.target.value)}
-                        placeholder="@kontyra or Your Name"
-                        className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                      <textarea
+                        rows={3}
+                        maxLength={600}
+                        value={revealMessage}
+                        onChange={(e) => {
+                          setActivePresetId('');
+                          setRevealMessage(e.target.value);
+                        }}
+                        placeholder="Write the message or note they uncover after scratching..."
+                        className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
                       />
                     </div>
+                  </div>
 
-                    {!isSignedIn && !editingCardId ? (
-                      <div>
-                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                          Guest Expiry Window
-                        </label>
+                  {/* Section 2: Card Customization */}
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Card customization</p>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Scratch instructions
+                      <input
+                        value={scratchInstructions}
+                        maxLength={120}
+                        onChange={(e) => setScratchInstructions(e.target.value)}
+                        placeholder="Scratch to reveal your surprise"
+                        className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Panel shape
                         <select
-                          value={guestHours}
-                          onChange={(e) => setGuestHours(Number(e.target.value))}
-                          className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                          value={panelShape}
+                          onChange={(e) => setPanelShape(e.target.value as ScratchPanelShape)}
+                          className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                         >
-                          <option value={1}>Expires in 1 hour</option>
-                          <option value={6}>Expires in 6 hours</option>
-                          <option value={12}>Expires in 12 hours</option>
-                          <option value={24}>Expires in 24 hours (Max)</option>
+                          <option value="rounded">Rounded</option>
+                          <option value="circle">Circle</option>
+                          <option value="ticket">Ticket</option>
                         </select>
-                      </div>
-                    ) : (
-                      <div>
-                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                          Aspect Ratio
-                        </label>
+                      </label>
+                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Scratch panels
                         <select
-                          value={aspectRatio}
-                          onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
-                          className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                          value={panelCount}
+                          onChange={(e) => setPanelCount(Number(e.target.value))}
+                          className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                         >
-                          <option value="1:1">1:1 Square</option>
-                          <option value="4:5">4:5 Portrait</option>
-                          <option value="16:9">16:9 Landscape</option>
-                          <option value="9:16">9:16 Story</option>
+                          <option value={1}>1 panel</option>
+                          <option value={2}>2 panels</option>
+                          <option value={3}>3 panels</option>
                         </select>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Background color
+                        <input
+                          type="color"
+                          value={backgroundColor}
+                          onChange={(e) => setBackgroundColor(e.target.value)}
+                          className="mt-1 block h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]"
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Foil texture
+                        <select
+                          value={foilTexture}
+                          onChange={(e) => setFoilTexture(e.target.value)}
+                          className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                        >
+                          <option value="brushed">Brushed</option>
+                          <option value="smooth">Smooth</option>
+                          <option value="sparkle">Sparkle</option>
+                          <option value="rainbow">Rainbow</option>
+                          <option value="custom">Custom</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Upload an illustration <span className="font-normal text-zinc-500">(PNG, JPEG or WebP; under 24 KB)</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          if (file.size > 24 * 1024) {
+                            setCreateError('Please choose an image under 24 KB.');
+                            e.currentTarget.value = '';
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => setIllustrationDataUrl(typeof reader.result === 'string' ? reader.result : '');
+                          reader.readAsDataURL(file);
+                        }}
+                        className="mt-1 block w-full text-xs text-zinc-600 file:mr-2.5 file:rounded-md file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1.5 file:font-medium dark:text-zinc-300 dark:file:bg-zinc-800"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Section 3: Signature & Visibility */}
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                          Signature / Handle
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={64}
+                          value={attribution}
+                          onChange={(e) => setAttribution(e.target.value)}
+                          placeholder="@kontyra or Your Name"
+                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                        />
                       </div>
-                    )}
+
+                      {!isSignedIn && !editingCardId ? (
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                            Guest Expiry Window
+                          </label>
+                          <select
+                            value={guestHours}
+                            onChange={(e) => setGuestHours(Number(e.target.value))}
+                            className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                          >
+                            <option value={1}>Expires in 1 hour</option>
+                            <option value={6}>Expires in 6 hours</option>
+                            <option value={12}>Expires in 12 hours</option>
+                            <option value={24}>Expires in 24 hours (Max)</option>
+                          </select>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                            Aspect Ratio
+                          </label>
+                          <select
+                            value={aspectRatio}
+                            onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
+                            className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                          >
+                            <option value="1:1">1:1 Square</option>
+                            <option value="4:5">4:5 Portrait</option>
+                            <option value="16:9">16:9 Landscape</option>
+                            <option value="9:16">9:16 Story</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
                     {isSignedIn && (!editingCardId || editingCardCanManageVisibility) && (
                       <div>
                         <label
                           htmlFor="scratch-card-visibility"
-                          className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5"
+                          className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1"
                         >
                           Who can view this card?
                         </label>
@@ -1832,25 +1971,20 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           id="scratch-card-visibility"
                           value={visibility}
                           onChange={(event) => setVisibility(event.target.value as CardVisibility)}
-                          className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                         >
                           <option value="private">Private</option>
                           <option value="public">Anyone with the link</option>
                           <option value="close_friends">Close Friends</option>
                           <option value="early_access">Early Access for Close Friends</option>
                         </select>
-                        <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-                          Close Friends links require an approved relationship; removing a friend revokes access.
-                        </p>
                       </div>
                     )}
                   </div>
-                </div>
 
-                {/* 4 SVG Logo Seal Marks + Font + Ratio */}
-                <div className="border-t border-zinc-100 pt-5 dark:border-[#27272A] space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
+                  {/* Section 4: Embossed Seal Marks & Typography */}
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                         Embossed Seal Mark
                       </span>
@@ -1865,7 +1999,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                             type="button"
                             onClick={() => setLogoVariant(item.id)}
                             aria-pressed={active}
-                            className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center transition-colors cursor-pointer ${
+                            className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 text-center transition-colors cursor-pointer ${
                               active
                                 ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
                                 : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800'
@@ -1873,318 +2007,321 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           >
                             <BrandMark
                               variant={item.id}
-                              size={20}
+                              size={18}
                               className={active ? '!text-white dark:!text-[#09090B]' : ''}
                             />
-                            <span className="text-[11px] font-semibold">{item.name}</span>
+                            <span className="text-[10px] font-semibold">{item.name}</span>
                           </button>
                         );
                       })}
                     </div>
-                  </div>
 
-                  <div className={`grid grid-cols-1 ${!isSignedIn && !editingCardId ? 'sm:grid-cols-2' : ''} gap-3`}>
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                        Typography Voice
-                      </label>
-                      <select
-                        value={font}
-                        onChange={(e) => setFont(e.target.value as CardFontId)}
-                        className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                      >
-                        {Object.values(CARD_FONTS).map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {!isSignedIn && !editingCardId && (
+                    <div className={`grid grid-cols-1 ${!isSignedIn && !editingCardId ? 'sm:grid-cols-2' : ''} gap-3 pt-1`}>
                       <div>
-                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
-                          Aspect Ratio
+                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                          Typography Voice
                         </label>
                         <select
-                          value={aspectRatio}
-                          onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
-                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                          value={font}
+                          onChange={(e) => setFont(e.target.value as CardFontId)}
+                          className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                         >
-                          <option value="1:1">1:1 Square</option>
-                          <option value="4:5">4:5 Portrait</option>
-                          <option value="16:9">16:9 Landscape</option>
-                          <option value="9:16">9:16 Story</option>
+                          {Object.values(CARD_FONTS).map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
 
-              {/* Column 2: 6 Metallic Foils & 16 Surface Variations */}
-              <div className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
-                {/* 6 Metallic Foil Finishes */}
-                <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                      Scratch Foil Finish
-                    </span>
-                    <span className="text-[11px] text-zinc-500">Top metallic cover</span>
+                      {!isSignedIn && !editingCardId && (
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                            Aspect Ratio
+                          </label>
+                          <select
+                            value={aspectRatio}
+                            onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
+                            className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                          >
+                            <option value="1:1">1:1 Square</option>
+                            <option value="4:5">4:5 Portrait</option>
+                            <option value="16:9">16:9 Landscape</option>
+                            <option value="9:16">9:16 Story</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {FOIL_OPTIONS.map((opt) => {
-                      const active = foilStyle === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setActivePresetId('');
-                            setFoilStyle(opt.id);
-                          }}
-                          aria-pressed={active}
-                          className={`flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
-                              : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
-                          }`}
-                        >
-                          <span
-                            className={`h-4 w-full rounded-md bg-gradient-to-r ${opt.swatchClass} border border-black/10`}
-                          />
-                          <div>
-                            <div className="text-[11px] font-semibold text-zinc-950 dark:text-white leading-tight">
-                              {opt.label}
-                            </div>
-                            <div className="text-[10px] text-zinc-500">{opt.finishNote}</div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
 
-                {/* Visual Card Background Variations (Revealed Card) */}
-                <div className="border-t border-zinc-100 pt-5 dark:border-[#27272A] space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                      Revealed Background Surface
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 p-0.5 dark:bg-[#09090B]">
-                      {SURFACE_FILTERS.map((cat) => {
-                        const active = surfaceFilter === cat.id;
+                  {/* Section 5: Scratch Foil Finishes */}
+                  <div className="p-4 sm:p-5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                        Scratch Foil Finish
+                      </span>
+                      <span className="text-[11px] text-zinc-500">6 metallic styles</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {FOIL_OPTIONS.map((opt) => {
+                        const active = foilStyle === opt.id;
                         return (
                           <button
-                            key={cat.id}
+                            key={opt.id}
                             type="button"
-                            onClick={() => setSurfaceFilter(cat.id)}
-                            className={`rounded-md px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            onClick={() => {
+                              setActivePresetId('');
+                              setFoilStyle(opt.id);
+                            }}
+                            aria-pressed={active}
+                            className={`flex flex-col items-start gap-1 rounded-xl border p-2 text-left transition-colors cursor-pointer ${
                               active
-                                ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
-                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                                ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
+                                : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
                             }`}
                           >
-                            {cat.label}
+                            <span
+                              className={`h-3.5 w-full rounded-md bg-gradient-to-r ${opt.swatchClass} border border-black/10`}
+                            />
+                            <div>
+                              <div className="text-[11px] font-semibold text-zinc-950 dark:text-white leading-tight">
+                                {opt.label}
+                              </div>
+                              <div className="text-[9px] text-zinc-500">{opt.finishNote}</div>
+                            </div>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-[210px] overflow-y-auto pr-0.5">
-                    {visibleThemes.map((t) => {
-                      const active = theme === t.id;
-                      return (
+                  {/* Section 6: Revealed Background Surface */}
+                  <div className="p-4 sm:p-5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                        Revealed Background Surface
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 p-0.5 dark:bg-[#09090B]">
+                        {SURFACE_FILTERS.map((cat) => {
+                          const active = surfaceFilter === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setSurfaceFilter(cat.id)}
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 max-h-[170px] overflow-y-auto pr-0.5">
+                      {visibleThemes.map((t) => {
+                        const active = theme === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              setActivePresetId('');
+                              setTheme(t.id);
+                            }}
+                            aria-pressed={active}
+                            title={t.description}
+                            className={`flex flex-col items-start gap-1 rounded-xl border p-1.5 text-left transition-colors cursor-pointer ${
+                              active
+                                ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
+                                : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
+                            }`}
+                          >
+                            <span className={`h-6 w-full rounded-md ${t.swatchClass}`} />
+                            <span className="w-full truncate text-[10px] font-medium text-zinc-900 dark:text-zinc-100">
+                              {t.shortName}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Section 7: Texture, Framing, Alignment & Glow */}
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                          Backdrop Texture
+                        </span>
+                        <div className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                          {(
+                            [
+                              { id: 'none', label: 'Clean' },
+                              { id: 'sparkles', label: 'Glow' },
+                              { id: 'grid', label: 'Grid' },
+                              { id: 'snow', label: 'Drift' },
+                            ] as const
+                          ).map((pat) => (
+                            <button
+                              key={pat.id}
+                              type="button"
+                              onClick={() => setPatternOverlay(pat.id)}
+                              className={`rounded-md py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                                patternOverlay === pat.id
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                              }`}
+                            >
+                              {pat.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                          Card Framing
+                        </span>
+                        <div className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                          {(
+                            [
+                              { id: 'frame', label: 'Frame' },
+                              { id: 'bar', label: 'Bar' },
+                              { id: 'quotes', label: 'Quote' },
+                              { id: 'none', label: 'None' },
+                            ] as const
+                          ).map((acc) => (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              onClick={() => setAccentStyle(acc.id)}
+                              className={`rounded-md py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                                accentStyle === acc.id
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                              }`}
+                            >
+                              {acc.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                          Typography Alignment
+                        </span>
+                        <div className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                          {(['center', 'left'] as const).map((align) => (
+                            <button
+                              key={align}
+                              type="button"
+                              onClick={() => setTextAlign(align)}
+                              className={`rounded-md py-1 text-[10px] font-medium capitalize transition-colors cursor-pointer ${
+                                textAlign === align
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                              }`}
+                            >
+                              {align}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                          Ambient Spotlight
+                        </span>
+                        <div className="grid grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                          {(
+                            [
+                              { val: 0, label: 'Flat' },
+                              { val: 50, label: 'Soft' },
+                              { val: 90, label: 'Rich' },
+                            ] as const
+                          ).map((glow) => (
+                            <button
+                              key={glow.val}
+                              type="button"
+                              onClick={() => setBackdropStrength(glow.val)}
+                              className={`rounded-md py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                                backdropStrength === glow.val
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                              }`}
+                            >
+                              {glow.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 8: Submit & Action Bar */}
+                  <div className="p-4 sm:p-5 space-y-3 bg-zinc-50/50 dark:bg-[#09090B]/40">
+                    {createError && (
+                      <p role="alert" className="text-center text-xs font-medium text-red-600 dark:text-red-400">
+                        {createError}
+                      </p>
+                    )}
+
+                    {saveNotice && (
+                      <p className="text-center text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                        {saveNotice}
+                      </p>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={creating}
+                        className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#09090B] px-5 text-xs sm:text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                      >
+                        {creating ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            {editingCardId ? 'Saving Changes…' : 'Generating Link & QR Code…'}
+                          </>
+                        ) : editingCardId ? (
+                          <>
+                            <Check className="h-4 w-4" />
+                            Save Changes (Keep Same Link &amp; QR)
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-4 w-4" />
+                            {isSignedIn
+                              ? unlimitedCreditsEnabled || createCardCost === 0
+                                ? `Save Scratch Card (0 cr · ${plan === 'business' ? 'Business' : 'Pro'})`
+                                : `Save Scratch Card (${createCardCost} cr)`
+                              : 'Create Scratch Card (Free 24h)'}
+                          </>
+                        )}
+                      </button>
+
+                      {editingCardId && (
                         <button
-                          key={t.id}
                           type="button"
-                          onClick={() => {
-                            setActivePresetId('');
-                            setTheme(t.id);
-                          }}
-                          aria-pressed={active}
-                          title={t.description}
-                          className={`flex flex-col items-start gap-1.5 rounded-xl border p-2 text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
-                              : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
-                          }`}
+                          onClick={cancelEditing}
+                          className="inline-flex w-full sm:w-auto min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 cursor-pointer whitespace-nowrap"
                         >
-                          <span className={`h-7 w-full rounded-md ${t.swatchClass}`} />
-                          <span className="w-full truncate text-[11px] font-medium text-zinc-900 dark:text-zinc-100">
-                            {t.shortName}
-                          </span>
+                          Cancel
                         </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Atmosphere, Pattern, Framing & Alignment */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                        Backdrop Texture
-                      </span>
-                      <div className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
-                        {(
-                          [
-                            { id: 'none', label: 'Clean' },
-                            { id: 'sparkles', label: 'Glow' },
-                            { id: 'grid', label: 'Grid' },
-                            { id: 'snow', label: 'Drift' },
-                          ] as const
-                        ).map((pat) => (
-                          <button
-                            key={pat.id}
-                            type="button"
-                            onClick={() => setPatternOverlay(pat.id)}
-                            className={`rounded-md py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                              patternOverlay === pat.id
-                                ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
-                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                            }`}
-                          >
-                            {pat.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                        Card Framing
-                      </span>
-                      <div className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
-                        {(
-                          [
-                            { id: 'frame', label: 'Frame' },
-                            { id: 'bar', label: 'Bar' },
-                            { id: 'quotes', label: 'Quote' },
-                            { id: 'none', label: 'None' },
-                          ] as const
-                        ).map((acc) => (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            onClick={() => setAccentStyle(acc.id)}
-                            className={`rounded-md py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                              accentStyle === acc.id
-                                ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
-                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                            }`}
-                          >
-                            {acc.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                        Typography Alignment
-                      </span>
-                      <div className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
-                        {(['center', 'left'] as const).map((align) => (
-                          <button
-                            key={align}
-                            type="button"
-                            onClick={() => setTextAlign(align)}
-                            className={`rounded-md py-1 text-[11px] font-medium capitalize transition-colors cursor-pointer ${
-                              textAlign === align
-                                ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
-                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                            }`}
-                          >
-                            {align}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                        Ambient Spotlight
-                      </span>
-                      <div className="grid grid-cols-3 gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
-                        {(
-                          [
-                            { val: 0, label: 'Flat' },
-                            { val: 50, label: 'Soft' },
-                            { val: 90, label: 'Rich' },
-                          ] as const
-                        ).map((glow) => (
-                          <button
-                            key={glow.val}
-                            type="button"
-                            onClick={() => setBackdropStrength(glow.val)}
-                            className={`rounded-md py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                              backdropStrength === glow.val
-                                ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
-                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                            }`}
-                          >
-                            {glow.label}
-                          </button>
-                        ))}
-                      </div>
+                      )}
                     </div>
                   </div>
-                </div>
+                </form>
               </div>
             </div>
+          </div>
 
-            {createError && (
-              <p role="alert" className="text-center text-xs font-medium text-red-600 dark:text-red-400">
-                {createError}
-              </p>
-            )}
-
-            {saveNotice && (
-              <p className="text-center text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                {saveNotice}
-              </p>
-            )}
-
-            <div className="mx-auto flex max-w-xl flex-col sm:flex-row items-center justify-center gap-3">
-              <button
-                type="submit"
-                disabled={creating}
-                className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#09090B] px-6 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
-              >
-                {creating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {editingCardId ? 'Saving Changes…' : 'Generating Link & QR Code…'}
-                  </>
-                ) : editingCardId ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Save Changes (Keep Same Link &amp; QR)
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4" />
-                    {isSignedIn
-                      ? unlimitedCreditsEnabled || createCardCost === 0
-                        ? `Save Shareable Scratch Card (0 cr · ${plan === 'business' ? 'Business' : 'Pro'})`
-                        : `Save Shareable Scratch Card (${createCardCost} cr)`
-                      : 'Create Shareable Scratch Card (Free 24h)'}
-                  </>
-                )}
-              </button>
-
-              {editingCardId && (
-                <button
-                  type="button"
-                  onClick={cancelEditing}
-                  className="inline-flex w-full sm:w-auto min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 cursor-pointer whitespace-nowrap"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </form>
 
           {/* 2 Access Channels: Direct Link + Scannable QR Code */}
           {createdRecord && (

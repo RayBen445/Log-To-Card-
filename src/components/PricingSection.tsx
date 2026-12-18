@@ -1,13 +1,13 @@
 import React from 'react';
 import { Check } from 'lucide-react';
 import {
-  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
   FREE_MONTHLY_PROMO_CREDITS,
   FREE_PROMO_CREDIT_CAP,
   FREE_STARTER_CREDITS,
-  PRO_MONTHLY_PRICE_USD,
+  PRO_MONTHLY_PRICE_NGN,
   PRO_SAVED_CARD_LIMIT,
   STARTER_SAVED_CARD_LIMIT,
   WorkspacePlanTier,
@@ -124,7 +124,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
                 <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                  ${PRO_MONTHLY_PRICE_USD}
+                  ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}
                 </span>
                 <span className="text-sm text-zinc-400">/ month</span>
               </div>
@@ -151,7 +151,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
               onClick={() => onSelectPlan('pro')}
               className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#09090B] transition-colors duration-150 hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
             >
-              Get Pro — ${PRO_MONTHLY_PRICE_USD}/mo
+              Get Pro — ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo
             </button>
           </StaggerItem>
 
@@ -167,7 +167,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
                 <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                  ${BUSINESS_MONTHLY_PRICE_USD}
+                  ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}
                 </span>
                 <span className="text-sm text-zinc-500">/ month</span>
               </div>
@@ -194,7 +194,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
               onClick={() => onSelectPlan('business')}
               className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
             >
-              Get Business — ${BUSINESS_MONTHLY_PRICE_USD}/mo
+              Get Business — ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo
             </button>
           </StaggerItem>
         </StaggerContainer>

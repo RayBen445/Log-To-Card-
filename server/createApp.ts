@@ -38,6 +38,8 @@ import type { ChangelogRelease } from '../src/data/changelogs.ts';
 import { LEGAL_DOCUMENT_VERSION } from '../src/data/legalVersions.ts';
 import {
   BUSINESS_SAVED_CARD_LIMIT,
+  PRO_MONTHLY_PRICE_NGN,
+  BUSINESS_MONTHLY_PRICE_NGN,
   PRO_MONTHLY_PRICE_USD,
   BUSINESS_MONTHLY_PRICE_USD,
   STARTER_SAVED_CARD_LIMIT,
@@ -6773,9 +6775,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       businessPlanConfigured,
       publicKey: secretConfigured && publicKey ? publicKey : undefined,
       plans: {
-        free: { priceUsd: 0, storageLimit: STARTER_SAVED_CARD_LIMIT },
-        pro: { priceUsd: PRO_MONTHLY_PRICE_USD, storageLimit: 500 },
-        business: { priceUsd: BUSINESS_MONTHLY_PRICE_USD, storageLimit: BUSINESS_SAVED_CARD_LIMIT },
+        free: { priceNgn: 0, priceUsd: 0, currency: 'NGN', storageLimit: STARTER_SAVED_CARD_LIMIT },
+        pro: { priceNgn: PRO_MONTHLY_PRICE_NGN, priceUsd: PRO_MONTHLY_PRICE_USD, currency: 'NGN', storageLimit: 500 },
+        business: { priceNgn: BUSINESS_MONTHLY_PRICE_NGN, priceUsd: BUSINESS_MONTHLY_PRICE_USD, currency: 'NGN', storageLimit: BUSINESS_SAVED_CARD_LIMIT },
       },
     });
   });
@@ -6810,14 +6812,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : (process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim();
       const amountSubunits =
         targetPlan === 'business'
-          ? Math.round(BUSINESS_MONTHLY_PRICE_USD * 100)
-          : Math.round(PRO_MONTHLY_PRICE_USD * 100);
+          ? Math.round(BUSINESS_MONTHLY_PRICE_NGN * 100)
+          : Math.round(PRO_MONTHLY_PRICE_NGN * 100);
 
       const reference = `ltc_${targetPlan}_${req.authUser.id}_${crypto.randomBytes(6).toString('hex')}`;
       const callbackUrl = getRedirectUri('/account?billing=verify', req);
       const payload: Record<string, unknown> = {
         email: req.authUser.email || `${req.authUser.username}@users.logtocard.app`,
         amount: amountSubunits,
+        currency: 'NGN',
         reference,
         callback_url: callbackUrl,
         metadata: {

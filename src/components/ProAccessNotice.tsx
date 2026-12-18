@@ -7,10 +7,10 @@ import {
   BillingStatusResponse,
 } from '../services/creditsApi';
 import {
-  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
-  PRO_MONTHLY_PRICE_USD,
+  PRO_MONTHLY_PRICE_NGN,
   PRO_SAVED_CARD_LIMIT,
 } from '../types/credits';
 import { MOTION_BASE } from './MotionPrimitives';
@@ -72,8 +72,8 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
   const isBusiness = activeTab === 'business';
   const planTitle = isBusiness ? 'LogToCard Business' : 'LogToCard Pro';
   const priceLabel = isBusiness
-    ? `$${BUSINESS_MONTHLY_PRICE_USD}/mo`
-    : `$${PRO_MONTHLY_PRICE_USD}/mo`;
+    ? `₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo`
+    : `₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo`;
   const limitLabel = isBusiness
     ? `${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members · shared workspaces`
     : `${PRO_SAVED_CARD_LIMIT} saved cards · personal Brand Kit & up to 4× PNG exports`;
@@ -153,7 +153,7 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
-              Pro (${PRO_MONTHLY_PRICE_USD}/mo)
+              Pro (₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo)
             </button>
             <button
               type="button"
@@ -164,7 +164,7 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
-              Business (${BUSINESS_MONTHLY_PRICE_USD}/mo)
+              Business (₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo)
             </button>
           </div>
 

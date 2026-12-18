@@ -43,10 +43,12 @@ import {
 } from '../utils/authValidation';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import {
+  BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_USD,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
   CreditSummary,
+  PRO_MONTHLY_PRICE_NGN,
   PRO_MONTHLY_PRICE_USD,
   PRO_SAVED_CARD_LIMIT,
   STARTER_SAVED_CARD_LIMIT,
@@ -868,7 +870,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             />
           </div>
 
-          {creditSummary?.downgradeGraceExpiresAtMs && (
+          {creditSummary?.downgradeGraceExpiresAtMs && savedCardCount > effectiveLimit && (
             <div
               role="status"
               className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
@@ -907,19 +909,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 {
                   id: 'starter' as PlanTier,
                   title: 'Free',
-                  price: '$0 / mo',
+                  price: '₦0 / mo',
                   desc: `30 starter + 10/mo promo credits (cap 30), 2 cr/save & 30d renewal, 1× PNG, up to ${STARTER_SAVED_CARD_LIMIT} saved cards.`,
                 },
                 {
                   id: 'pro' as PlanTier,
                   title: 'Pro',
-                  price: `$${PRO_MONTHLY_PRICE_USD} / mo`,
+                  price: `₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()} / mo`,
                   desc: `0-credit standard saves & renewals, retained while subscribed, personal Brand Kit, up to 4× PNGs, ${PRO_SAVED_CARD_LIMIT} saved cards.`,
                 },
                 {
                   id: 'business' as PlanTier,
                   title: 'Business',
-                  price: `$${BUSINESS_MONTHLY_PRICE_USD} / mo`,
+                  price: `₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()} / mo`,
                   desc: `Everything in Pro + ${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards, up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members, shared folders & Brand Kit.`,
                 },
               ]

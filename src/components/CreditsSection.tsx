@@ -62,6 +62,8 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
 }) => {
   const [panel, setPanel] = useState<ActiveCreditPanel>('ledger');
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'credit' | 'debit'>('all');
+  const [ledgerLimit, setLedgerLimit] = useState(5);
+  const [redemptionsLimit, setRedemptionsLimit] = useState(5);
   const [refreshing, setRefreshing] = useState(false);
   const [availableCodes, setAvailableCodes] = useState<AvailableRedeemCode[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
@@ -466,7 +468,10 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setLedgerFilter(opt.id)}
+                    onClick={() => {
+                      setLedgerFilter(opt.id);
+                      setLedgerLimit(5);
+                    }}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
                       ledgerFilter === opt.id
                         ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
@@ -484,52 +489,66 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
                 {loading ? 'Loading credit ledger...' : 'No ledger entries match this filter.'}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-[#27272A]">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
-                    <tr>
-                      <th className="px-3 py-2.5 font-medium">Type &amp; Description</th>
-                      <th className="px-3 py-2.5 font-medium text-right">Amount</th>
-                      <th className="px-3 py-2.5 font-medium text-right">Balance</th>
-                      <th className="px-3 py-2.5 font-medium">Ref / ID</th>
-                      <th className="px-3 py-2.5 font-medium text-right">Timestamp</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-200 dark:divide-[#27272A]">
-                    {filteredTransactions.slice(0, 40).map((tx) => (
-                      <tr key={tx.id} className="hover:bg-zinc-50/60 dark:hover:bg-white/[0.02]">
-                        <td className="px-3 py-2.5">
-                          <div className="font-medium text-zinc-900 dark:text-zinc-100">
-                            {TYPE_LABELS[tx.type] || tx.type}
-                          </div>
-                          <div className="text-[11px] text-zinc-500">{tx.description}</div>
-                        </td>
-                        <td
-                          className={`px-3 py-2.5 text-right font-mono font-semibold tabular-nums ${
-                            tx.amount >= 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-zinc-900 dark:text-zinc-200'
-                          }`}
-                        >
-                          {tx.amount > 0 ? `+${tx.amount}` : tx.amount}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums text-zinc-500">
-                          {tx.previousBalance} →{' '}
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                            {tx.newBalance}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-[10px] text-zinc-500">
-                          <div>{tx.referenceId}</div>
-                          <div className="opacity-70">{tx.id} · {tx.status}</div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                          {new Date(tx.createdAtMs).toLocaleString()}
-                        </td>
+              <div>
+                <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-[#27272A]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
+                      <tr>
+                        <th className="px-3 py-2.5 font-medium">Type &amp; Description</th>
+                        <th className="px-3 py-2.5 font-medium text-right">Amount</th>
+                        <th className="px-3 py-2.5 font-medium text-right">Balance</th>
+                        <th className="px-3 py-2.5 font-medium">Ref / ID</th>
+                        <th className="px-3 py-2.5 font-medium text-right">Timestamp</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-200 dark:divide-[#27272A]">
+                      {filteredTransactions.slice(0, ledgerLimit).map((tx) => (
+                        <tr key={tx.id} className="hover:bg-zinc-50/60 dark:hover:bg-white/[0.02]">
+                          <td className="px-3 py-2.5">
+                            <div className="font-medium text-zinc-900 dark:text-zinc-100">
+                              {TYPE_LABELS[tx.type] || tx.type}
+                            </div>
+                            <div className="text-[11px] text-zinc-500">{tx.description}</div>
+                          </td>
+                          <td
+                            className={`px-3 py-2.5 text-right font-mono font-semibold tabular-nums ${
+                              tx.amount >= 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-zinc-900 dark:text-zinc-200'
+                            }`}
+                          >
+                            {tx.amount > 0 ? `+${tx.amount}` : tx.amount}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums text-zinc-500">
+                            {tx.previousBalance} →{' '}
+                            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                              {tx.newBalance}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-[10px] text-zinc-500">
+                            <div>{tx.referenceId}</div>
+                            <div className="opacity-70">{tx.id} · {tx.status}</div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                            {new Date(tx.createdAtMs).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {filteredTransactions.length > ledgerLimit && (
+                  <div className="mt-3 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setLedgerLimit((prev) => prev + Math.min(10, filteredTransactions.length - prev))}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer shadow-sm transition-colors"
+                    >
+                      +{Math.min(10, filteredTransactions.length - ledgerLimit)} more
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -544,45 +563,59 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
                 No code redemption attempts recorded yet.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-[#27272A]">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Code</th>
-                      <th className="px-3 py-2 font-medium">Outcome</th>
-                      <th className="px-3 py-2 font-medium text-right">Credits</th>
-                      <th className="px-3 py-2 font-medium">Details</th>
-                      <th className="px-3 py-2 font-medium text-right">Time</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-200 dark:divide-[#27272A]">
-                    {summary.redemptionAttempts.slice(0, 25).map((attempt) => (
-                      <tr key={attempt.id}>
-                        <td className="px-3 py-2 font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                          {attempt.codeEntered}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-[11px]">
-                          <span
-                            className={
-                              attempt.success
-                                ? 'font-semibold text-emerald-600 dark:text-emerald-400'
-                                : 'font-semibold text-amber-600 dark:text-amber-400'
-                            }
-                          >
-                            {attempt.success ? 'Success' : 'Failed'}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums">
-                          {attempt.success ? `+${attempt.creditsAwarded}` : '0'}
-                        </td>
-                        <td className="px-3 py-2 text-[11px] text-zinc-500">{attempt.reason}</td>
-                        <td className="px-3 py-2 text-right font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                          {new Date(attempt.createdAtMs).toLocaleString()}
-                        </td>
+              <div>
+                <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-[#27272A]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Code</th>
+                        <th className="px-3 py-2 font-medium">Outcome</th>
+                        <th className="px-3 py-2 font-medium text-right">Credits</th>
+                        <th className="px-3 py-2 font-medium">Details</th>
+                        <th className="px-3 py-2 font-medium text-right">Time</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-200 dark:divide-[#27272A]">
+                      {summary.redemptionAttempts.slice(0, redemptionsLimit).map((attempt) => (
+                        <tr key={attempt.id}>
+                          <td className="px-3 py-2 font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                            {attempt.codeEntered}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-[11px]">
+                            <span
+                              className={
+                                attempt.success
+                                  ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                                  : 'font-semibold text-amber-600 dark:text-amber-400'
+                              }
+                            >
+                              {attempt.success ? 'Success' : 'Failed'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">
+                            {attempt.success ? `+${attempt.creditsAwarded}` : '0'}
+                          </td>
+                          <td className="px-3 py-2 text-[11px] text-zinc-500">{attempt.reason}</td>
+                          <td className="px-3 py-2 text-right font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                            {new Date(attempt.createdAtMs).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {summary.redemptionAttempts.length > redemptionsLimit && (
+                  <div className="mt-3 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setRedemptionsLimit((prev) => prev + Math.min(10, summary.redemptionAttempts.length - prev))}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer shadow-sm transition-colors"
+                    >
+                      +{Math.min(10, summary.redemptionAttempts.length - redemptionsLimit)} more
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

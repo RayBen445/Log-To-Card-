@@ -2,10 +2,10 @@ import React from 'react';
 import { PricingSection, PlanTier } from '../components/PricingSection';
 import { Check, Sparkles, Shield, ArrowLeft } from 'lucide-react';
 import {
-  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
-  PRO_MONTHLY_PRICE_USD,
+  PRO_MONTHLY_PRICE_NGN,
   PRO_SAVED_CARD_LIMIT,
   STARTER_SAVED_CARD_LIMIT,
 } from '../types/credits';
@@ -62,9 +62,9 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               <thead className="border-b border-zinc-200 dark:border-[#27272A] bg-zinc-100/70 dark:bg-[#18181C]/70 text-zinc-950 dark:text-white font-semibold">
                 <tr>
                   <th className="p-4 sm:p-5">Capability</th>
-                  <th className="p-4 sm:p-5 text-center">Free ($0)</th>
-                  <th className="p-4 sm:p-5 text-center">Pro (${PRO_MONTHLY_PRICE_USD}/mo)</th>
-                  <th className="p-4 sm:p-5 text-center">Business (${BUSINESS_MONTHLY_PRICE_USD}/mo)</th>
+                  <th className="p-4 sm:p-5 text-center">Free (₦0)</th>
+                  <th className="p-4 sm:p-5 text-center">Pro (₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo)</th>
+                  <th className="p-4 sm:p-5 text-center">Business (₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 dark:divide-[#27272A] text-zinc-700 dark:text-zinc-300">
@@ -138,14 +138,14 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               onClick={() => onSelectPlan('pro')}
               className="px-5 py-2.5 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
             >
-              Upgrade to Pro — ${PRO_MONTHLY_PRICE_USD}/mo
+              Upgrade to Pro — ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo
             </button>
             <button
               type="button"
               onClick={() => onSelectPlan('business')}
               className="px-5 py-2.5 rounded-xl border border-zinc-300 dark:border-white/20 text-sm font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
-              Upgrade to Business — ${BUSINESS_MONTHLY_PRICE_USD}/mo
+              Upgrade to Business — ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo
             </button>
           </div>
         </div>

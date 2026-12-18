@@ -8,6 +8,8 @@ export const FREE_STARTER_CREDITS = 30;
 export const FREE_MONTHLY_PROMO_CREDITS = 10;
 export const FREE_PROMO_CREDIT_CAP = 30;
 export const DOWNGRADE_GRACE_DAYS = 30;
+export const PRO_MONTHLY_PRICE_NGN = 15000;
+export const BUSINESS_MONTHLY_PRICE_NGN = 35000;
 export const PRO_MONTHLY_PRICE_USD = 9.99;
 export const BUSINESS_MONTHLY_PRICE_USD = 24.99;
 

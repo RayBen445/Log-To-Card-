@@ -190,6 +190,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [proPrompt, setProPrompt] = useState<string | null>(null);
   const [collectionTab, setCollectionTab] = useState<'all' | CardCollectionId>('all');
   const [qotdOffset, setQotdOffset] = useState(0);
+  const [typographyOpen, setTypographyOpen] = useState(false);
+  const [positioningOpen, setPositioningOpen] = useState(false);
+  const [visibilityOpen, setVisibilityOpen] = useState(false);
+  const [surfaceThemesOpen, setSurfaceThemesOpen] = useState(false);
 
   // Publish to Marketplace inline dialog state
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -1556,88 +1560,124 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
 
               {/* 2. Surface Themes */}
               <div className="p-4 sm:p-5">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Surface Themes
-                  </span>
-                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                    16 presets
-                  </span>
-                </div>
-
-                <div className="mb-3 flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B] overflow-x-auto">
-                  {(
-                    [
-                      { id: 'all', label: 'All (16)' },
-                      { id: 'core', label: 'Core (8)' },
-                      { id: 'festive', label: 'Festive (4)' },
-                      { id: 'premium', label: 'Pro (4)' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setCollectionTab(tab.id)}
-                      className={`flex-1 min-h-[30px] rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        collectionTab === tab.id
-                          ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
-                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                <button
+                  type="button"
+                  onClick={() => setSurfaceThemesOpen((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                  aria-expanded={surfaceThemesOpen}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      Surface Themes
+                    </span>
+                    {!surfaceThemesOpen && (
+                      <span className="text-[11px] text-zinc-500 truncate">
+                        · {CARD_THEME_LIST.find((t) => t.id === card.theme)?.shortName || 'Theme'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                      16 presets
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+                        surfaceThemesOpen ? 'rotate-180' : ''
                       }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                    />
+                  </div>
+                </button>
 
-                <div className="grid grid-cols-2 gap-2 max-h-[190px] overflow-y-auto pr-0.5">
-                  {filteredThemes.map((theme) => {
-                    const active = card.theme === theme.id;
-                    const locked = Boolean(theme.isPro && !isPro);
-                    return (
-                      <button
-                        key={theme.id}
-                        type="button"
-                        onClick={() =>
-                          handleSelectTheme(
-                            theme.id as CardThemeId,
-                            theme.isPro,
-                            theme.name
-                          )
-                        }
-                        className={`group flex items-center gap-2 min-w-0 min-h-[40px] rounded-xl border p-2 text-left transition-all duration-150 cursor-pointer ${
-                          active
-                            ? 'border-zinc-950 bg-zinc-50 ring-1 ring-zinc-950 dark:border-white dark:bg-[#18181D] dark:ring-white'
-                            : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:border-zinc-600'
-                        }`}
-                      >
-                        <span
-                          className={`relative h-6 w-6 shrink-0 rounded-md flex items-center justify-center ${theme.swatchClass}`}
+                {surfaceThemesOpen && (
+                  <div className="mt-3 space-y-3">
+                    <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B] overflow-x-auto">
+                      {(
+                        [
+                          { id: 'all', label: 'All (16)' },
+                          { id: 'core', label: 'Core (8)' },
+                          { id: 'festive', label: 'Festive (4)' },
+                          { id: 'premium', label: 'Pro (4)' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCollectionTab(tab.id)}
+                          className={`flex-1 min-h-[30px] rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                            collectionTab === tab.id
+                              ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                          }`}
                         >
-                          <span
-                            className="h-0.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: theme.accentBarColor }}
-                          />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-zinc-950 dark:text-[#FAFAFA]">
-                            {theme.shortName}
-                          </span>
-                        </span>
-                        {locked && (
-                          <Lock className="h-3 w-3 shrink-0 text-zinc-400" aria-hidden="true" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 max-h-[190px] overflow-y-auto pr-0.5">
+                      {filteredThemes.map((theme) => {
+                        const active = card.theme === theme.id;
+                        const locked = Boolean(theme.isPro && !isPro);
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            onClick={() =>
+                              handleSelectTheme(
+                                theme.id as CardThemeId,
+                                theme.isPro,
+                                theme.name
+                              )
+                            }
+                            className={`group flex items-center gap-2 min-w-0 min-h-[40px] rounded-xl border p-2 text-left transition-all duration-150 cursor-pointer ${
+                              active
+                                ? 'border-zinc-950 bg-zinc-50 ring-1 ring-zinc-950 dark:border-white dark:bg-[#18181D] dark:ring-white'
+                                : 'border-zinc-200 bg-white hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:border-zinc-600'
+                            }`}
+                          >
+                            <span
+                              className={`relative h-6 w-6 shrink-0 rounded-md flex items-center justify-center ${theme.swatchClass}`}
+                            >
+                              <span
+                                className="h-0.5 w-2.5 rounded-full"
+                                style={{ backgroundColor: theme.accentBarColor }}
+                              />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-zinc-950 dark:text-[#FAFAFA]">
+                                {theme.shortName}
+                              </span>
+                            </span>
+                            {locked && (
+                              <Lock className="h-3 w-3 shrink-0 text-zinc-400" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 3. Typography & Custom Uploaded Fonts */}
               <div className="p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Typography
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTypographyOpen((prev) => !prev)}
+                    className="flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md flex-1 min-w-0"
+                    aria-expanded={typographyOpen}
+                  >
+                    <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      Typography
+                    </span>
+                    {!typographyOpen && (
+                      <span className="text-[11px] text-zinc-500 truncate">
+                        · {card.customFontFamily || CARD_FONTS.find((f) => f.id === card.font)?.label || 'Default'}
+                      </span>
+                    )}
+                    <ChevronDown className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ml-auto shrink-0 ${typographyOpen ? 'rotate-180' : ''}`} />
+                  </button>
                   <input
                     ref={fontInputRef}
                     type="file"
@@ -1654,7 +1694,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       }
                       fontInputRef.current?.click();
                     }}
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {!isPro && <Lock className="h-2.5 w-2.5" />}
                     <Upload className="h-3 w-3" />
@@ -1662,7 +1702,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5">
+                {typographyOpen && (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-3 gap-1.5">
                   {CARD_FONTS.map((font) => {
                     const active = !card.customFontFamily && card.font === font.id;
                     const locked = Boolean(font.isPro && !isPro);
@@ -1740,26 +1782,43 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   </div>
                 )}
               </div>
+            )}
+          </div>
 
               {/* 4. Positioning & Layering */}
               <div className="p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  <button
+                    type="button"
+                    onClick={() => setPositioningOpen((prev) => !prev)}
+                    className="flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md flex-1 min-w-0"
+                    aria-expanded={positioningOpen}
+                  >
                     <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
-                    Positioning & Layering
-                  </span>
+                    <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      Positioning & Layering
+                    </span>
+                    {!positioningOpen && (
+                      <span className="text-[11px] text-zinc-500 truncate">
+                        · {layout.textAlign} · {Math.round(layout.fontScale * 100)}%
+                      </span>
+                    )}
+                    <ChevronDown className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ml-auto shrink-0 ${positioningOpen ? 'rotate-180' : ''}`} />
+                  </button>
                   {brandKit && (brandKit.brandName || brandKit.watermarkText) && (
                     <button
                       type="button"
                       onClick={handleApplyBrandKit}
-                      className="text-[11px] font-medium text-zinc-700 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                      className="text-[11px] font-medium text-zinc-700 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                     >
                       Apply Brand Kit
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                {positioningOpen && (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-2 gap-2">
                   <div className="flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
                     {(
                       [
@@ -1902,68 +1961,94 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     </span>
                   </div>
                 </div>
+                  </div>
+                )}
               </div>
 
               {/* 5. Visibility & Permanent Attribution */}
-              <div className="p-4 sm:p-5 space-y-4">
-                <fieldset>
-                  <legend className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                    Visibility
-                  </legend>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {([
-                      { value: 'private', label: 'Private', Icon: EyeOff },
-                      { value: 'public', label: 'Public', Icon: Eye },
-                    ] as const).map(({ value, label, Icon }) => {
-                      const active = (card.visibility || 'private') === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => onChange({ visibility: value })}
-                          className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
-                            active
-                              ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                              : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                    {(card.visibility || 'private') === 'public'
-                      ? 'Public cards appear in Explore & on your Creator Profile.'
-                      : 'Private cards stay exclusively in your dashboard.'}
-                  </p>
-                </fieldset>
-
-                <div className="pt-3 border-t border-zinc-200 dark:border-[#27272A] flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-zinc-900 dark:text-[#FAFAFA]">
-                      Permanent attribution mark
-                    </div>
-                    <div className="truncate font-mono text-[11px] text-zinc-500">
-                      LogToCard · Kontyra
-                    </div>
-                  </div>
-                  {activeWatermarkText || activeBrandName ? (
-                    <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate max-w-[140px]">
-                      + {activeBrandName || activeWatermarkText}
+              <div className="p-4 sm:p-5 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setVisibilityOpen((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                  aria-expanded={visibilityOpen}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Eye className="h-3.5 w-3.5 text-zinc-500" />
+                    <span className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      Visibility &amp; Attribution
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onNavigateAccount}
-                      className="text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      {isPro ? 'Edit Brand Kit' : 'Add Brand Kit (Pro)'}
-                    </button>
-                  )}
-                </div>
+                    {!visibilityOpen && (
+                      <span className="text-[11px] text-zinc-500 capitalize">
+                        · {card.visibility || 'private'}
+                      </span>
+                    )}
+                  </div>
+                  <ChevronDown className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 shrink-0 ${visibilityOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {visibilityOpen && (
+                  <div className="space-y-4 pt-1">
+                    <fieldset>
+                      <legend className="sr-only">
+                        Visibility
+                      </legend>
+                      <div className="mt-1 grid grid-cols-2 gap-2">
+                        {([
+                          { value: 'private', label: 'Private', Icon: EyeOff },
+                          { value: 'public', label: 'Public', Icon: Eye },
+                        ] as const).map(({ value, label, Icon }) => {
+                          const active = (card.visibility || 'private') === value;
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => onChange({ visibility: value })}
+                              className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                  : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                        {(card.visibility || 'private') === 'public'
+                          ? 'Public cards appear in Explore & on your Creator Profile.'
+                          : 'Private cards stay exclusively in your dashboard.'}
+                      </p>
+                    </fieldset>
+
+                    <div className="pt-3 border-t border-zinc-200 dark:border-[#27272A] flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-zinc-900 dark:text-[#FAFAFA]">
+                          Permanent attribution mark
+                        </div>
+                        <div className="truncate font-mono text-[11px] text-zinc-500">
+                          LogToCard · Kontyra
+                        </div>
+                      </div>
+                      {activeWatermarkText || activeBrandName ? (
+                        <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate max-w-[140px]">
+                          + {activeBrandName || activeWatermarkText}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onNavigateAccount}
+                          className="text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          {isPro ? 'Edit Brand Kit' : 'Add Brand Kit (Pro)'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
