@@ -93,11 +93,75 @@ async function signupUser(
       email: input.email,
       password: 'Password123',
       confirmPassword: 'Password123',
+      acceptedLegalDocuments: true,
     },
   });
   assert.equal(res.status, 201, `Expected 201 signup, got ${res.status}: ${res.data.error}`);
   return res.data;
 }
+
+test('signup requires legal acceptance and account theme preferences persist across sessions', async () => {
+  const { client, storePath, cleanup } = await createTestServer();
+  try {
+    const missingConsent = await client.request<{ error?: string }>(
+      'POST',
+      '/api/auth/signup',
+      {
+        body: {
+          username: 'consent_creator',
+          fullName: 'Consent Creator',
+          email: 'consent@example.com',
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        },
+      }
+    );
+    assert.equal(missingConsent.status, 400);
+    assert.match(missingConsent.data.error || '', /Terms of Service and Privacy Policy/);
+
+    const account = await signupUser(client, {
+      username: 'consent_creator',
+      fullName: 'Consent Creator',
+      email: 'consent@example.com',
+    });
+    const savedStore = JSON.parse(await fs.readFile(storePath, 'utf8')) as {
+      users: Array<{
+        id: string;
+        legalDocumentsAcceptedAt?: number;
+        legalTermsVersion?: string;
+        privacyPolicyVersion?: string;
+      }>;
+    };
+    const savedUser = savedStore.users.find((user) => user.id === account.user.id);
+    assert.ok(savedUser?.legalDocumentsAcceptedAt);
+    assert.equal(savedUser?.legalTermsVersion, '2026-12-18');
+    assert.equal(savedUser?.privacyPolicyVersion, '2026-12-18');
+
+    const invalidTheme = await client.request<{ error?: string }>('PATCH', '/api/account', {
+      token: account.token,
+      body: { themePreference: 'system' },
+    });
+    assert.equal(invalidTheme.status, 400);
+
+    const savedTheme = await client.request<{ user: { themePreference?: string } }>(
+      'PATCH',
+      '/api/account',
+      { token: account.token, body: { themePreference: 'light' } }
+    );
+    assert.equal(savedTheme.status, 200);
+    assert.equal(savedTheme.data.user.themePreference, 'light');
+
+    const restoredSession = await client.request<{ user: { themePreference?: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: account.token }
+    );
+    assert.equal(restoredSession.status, 200);
+    assert.equal(restoredSession.data.user.themePreference, 'light');
+  } finally {
+    await cleanup();
+  }
+});
 
 test('regular users cannot activate Pro through account or workspace updates', async () => {
   const { client, cleanup } = await createTestServer();
@@ -441,9 +505,25 @@ test('Close Friend requests require creator recommendation and real remixes, the
     assert.equal(publicCard.status, 201);
     const sharedCard = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
       token: creator.token,
-      body: { quote: 'For Close Friends only', visibility: 'close_friends' },
+      body: {
+        quote: 'For Close Friends only',
+        visibility: 'close_friends',
+        mode: 'greeting',
+        modeMeta: { occasion: 'Birthday' },
+      },
     });
     assert.equal(sharedCard.status, 201);
+    const creatorCards = await client.request<{ cards: Array<{ id: string }> }>(
+      'GET',
+      '/api/cards',
+      { token: creator.token }
+    );
+    assert.ok(creatorCards.data.cards.some((card) => card.id === sharedCard.data.card.id));
+    const publicExplore = await client.request<{ cards: Array<{ id: string }> }>(
+      'GET',
+      '/api/explore'
+    );
+    assert.equal(publicExplore.data.cards.some((card) => card.id === sharedCard.data.card.id), false);
 
     await client.request('PATCH', '/api/close-friends/settings', {
       token: creator.token,
@@ -535,11 +615,12 @@ test('Close Friend requests require creator recommendation and real remixes, the
     );
     assert.equal(approval.status, 200);
     const afterApproval = await client.request<{
-      cards: Array<{ id: string; visibility: string; imageMedia?: unknown }>;
+      cards: Array<{ id: string; visibility: string; mode?: string; imageMedia?: unknown }>;
     }>('GET', '/api/close-friends/feed', { token: supporter.token });
     assert.equal(afterApproval.data.cards.length, 1);
     assert.equal(afterApproval.data.cards[0].id, sharedCard.data.card.id);
     assert.equal(afterApproval.data.cards[0].visibility, 'close_friends');
+    assert.equal(afterApproval.data.cards[0].mode, 'greeting');
     assert.equal(afterApproval.data.cards[0].imageMedia, undefined);
 
     const thirdCreator = await signupUser(client, {

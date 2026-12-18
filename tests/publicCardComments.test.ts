@@ -74,6 +74,7 @@ async function signup(client: TestClient, username: string) {
       email: `${username}@example.com`,
       password: 'Password123',
       confirmPassword: 'Password123',
+      acceptedLegalDocuments: true,
     },
   });
   assert.equal(response.status, 201, response.data.error);

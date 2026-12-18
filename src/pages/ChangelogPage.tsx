@@ -135,7 +135,7 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
               Changelog
             </h1>
             <p className="mt-3 text-base leading-7 text-zinc-600 dark:text-zinc-400">
-              A record of what’s new in LogToCard. Every release has its own dedicated page, full-screen announcement view, and shareable card link.
+              Release notes for LogToCard, newest first. Open any entry for the shipped details, a full-screen announcement, and a link you can share.
             </p>
           </header>
 

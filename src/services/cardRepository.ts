@@ -179,6 +179,7 @@ export interface ServerUser {
   featuredCardIds?: string[];
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
+  themePreference?: 'light' | 'dark';
   plan: 'starter' | 'pro';
   basePlan?: 'starter' | 'pro';
   proTrialExpiresAtMs?: number;
@@ -569,8 +570,13 @@ async function parseApiResponse<T>(res: Response): Promise<T> {
   return json;
 }
 
-export async function apiGetKontyraAuthUrl(): Promise<string> {
-  const res = await fetch('/api/auth/kontyra/url', { credentials: 'include' });
+export async function apiGetKontyraAuthUrl(acceptedLegalDocuments = false): Promise<string> {
+  const params = new URLSearchParams({
+    legalAccepted: acceptedLegalDocuments ? 'true' : 'false',
+  });
+  const res = await fetch(`/api/auth/kontyra/url?${params.toString()}`, {
+    credentials: 'include',
+  });
   const data = await parseApiResponse<{ url: string }>(res);
   return data.url;
 }
@@ -605,6 +611,7 @@ export async function apiSignUp(payload: {
   email: string;
   password: string;
   confirmPassword: string;
+  acceptedLegalDocuments: boolean;
 }): Promise<{ token: string; user: ServerUser }> {
   const res = await fetch('/api/auth/signup', {
     method: 'POST',
@@ -631,7 +638,9 @@ export async function apiSyncOAuthProfile(payload: {
   idToken: string;
   fullName: string;
   username?: string;
-}): Promise<{ needsUsername: boolean; token?: string; user?: ServerUser }> {
+  acceptedLegalDocuments?: boolean;
+  }): Promise<{ needsUsername: boolean; token?: string; user?: ServerUser }> {
+
   const res = await fetch('/api/auth/oauth-profile', {
     method: 'POST',
     headers: {
@@ -639,8 +648,10 @@ export async function apiSyncOAuthProfile(payload: {
       Authorization: `Bearer ${payload.idToken}`,
     },
     body: JSON.stringify({
-      fullName: payload.fullName,
-      username: payload.username,
+  fullName: payload.fullName,
+  username: payload.username,
+  acceptedLegalDocuments: payload.acceptedLegalDocuments === true,
+
     }),
   });
   return parseApiResponse<{ needsUsername: boolean; token?: string; user?: ServerUser }>(res);
@@ -677,8 +688,10 @@ export async function apiUpdateAccount(
     profilePhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
-    plan?: 'starter' | 'pro';
-    customWatermark?: string;
+  plan?: 'starter' | 'pro';
+  themePreference?: 'light' | 'dark';
+  customWatermark?: string;
+
     brandKit?: BrandKitConfig;
   }
 ): Promise<ServerUser> {
@@ -1169,12 +1182,13 @@ export async function apiRemoveCloseFriend(
   await parseApiResponse<{ removed: boolean }>(res);
 }
 
-export async function apiGetCloseFriendFeed(token: string): Promise<ServerCard[]> {
+export async function apiGetCloseFriendFeed(
+  token: string
+): Promise<{ cards: ServerCard[]; scratchCards: ScratchCardFeedRecord[] }> {
   const res = await fetch('/api/close-friends/feed', {
     headers: { Authorization: `Bearer ${token}` },
   });
-  const data = await parseApiResponse<{ cards: ServerCard[] }>(res);
-  return data.cards;
+  return parseApiResponse<{ cards: ServerCard[]; scratchCards: ScratchCardFeedRecord[] }>(res);
 }
 
 export async function apiGetPublicCard(cardId: string): Promise<ServerCard & { hasImageSnapshot: boolean }> {
@@ -1570,6 +1584,7 @@ export interface ScratchCardRecord {
   ownerId?: string;
   ownerUsername?: string;
   isGuest: boolean;
+  visibility: CardVisibility;
   coverPrompt: string;
   headerBadge?: string;
   title?: string;
@@ -1597,7 +1612,19 @@ export interface ScratchCardRecord {
 export interface ScratchHistoryEntry {
   scratchCard: ScratchCardRecord;
   canEdit: boolean;
+  canManageVisibility: boolean;
   isExpired: boolean;
+}
+
+export interface ScratchCardFeedRecord {
+  id: string;
+  ownerUsername: string;
+  coverPrompt: string;
+  headerBadge?: string;
+  theme: CardThemeId;
+  visibility: CardVisibility;
+  foilStyle: ScratchFoilStyle;
+  createdAtMs: number;
 }
 
 const GUEST_SCRATCH_HISTORY_KEY = 'logtocard_guest_scratch_history';
@@ -1659,6 +1686,7 @@ export class ScratchCardFetchError extends Error {
 }
 
 export interface ScratchCardPayload {
+  visibility?: CardVisibility;
   coverPrompt: string;
   headerBadge?: string;
   title?: string;
@@ -1741,6 +1769,23 @@ export async function apiDeleteScratchCard(
   removeStoredGuestScratchToken(id);
 }
 
+export async function apiSetScratchCardVisibility(
+  token: string,
+  id: string,
+  visibility: CardVisibility
+): Promise<ScratchCardRecord> {
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}/visibility`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ visibility }),
+  });
+  const data = await parseApiResponse<{ scratchCard: ScratchCardRecord }>(res);
+  return data.scratchCard;
+}
+
 export async function apiGetScratchHistory(
   token?: string | null
 ): Promise<ScratchHistoryEntry[]> {
@@ -1756,8 +1801,13 @@ export async function apiGetScratchHistory(
   return data.entries || [];
 }
 
-export async function apiGetScratchCard(id: string): Promise<ScratchCardRecord> {
-  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}`);
+export async function apiGetScratchCard(
+  id: string,
+  token?: string | null
+): Promise<ScratchCardRecord> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}`, { headers });
   let payload: Record<string, unknown> = {};
   try {
     payload = (await res.json()) as Record<string, unknown>;
@@ -1781,9 +1831,15 @@ export async function apiGetScratchCard(id: string): Promise<ScratchCardRecord> 
   return payload['scratchCard'] as ScratchCardRecord;
 }
 
-export async function apiTrackScratchReveal(id: string): Promise<number> {
+export async function apiTrackScratchReveal(
+  id: string,
+  token?: string | null
+): Promise<number> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`/api/scratch/${encodeURIComponent(id)}/reveal`, {
     method: 'POST',
+    headers,
   });
   if (!res.ok) return 0;
   const data = (await res.json()) as { scratchedCount?: number };

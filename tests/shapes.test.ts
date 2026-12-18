@@ -100,6 +100,7 @@ test('shape elements survive server create, public read, update, and version res
       email: `shape-${process.pid}@example.com`,
       password: 'Password123',
       confirmPassword: 'Password123',
+      acceptedLegalDocuments: true,
     });
     assert.equal(signup.status, 201);
     const token = signup.data.token;

@@ -19,7 +19,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
     dateLabel: 'December 17, 2026 (Latest)',
     title: 'Image & Shape Layers, Multi-Format Exports, Close Friends & Creator Profiles',
     summary:
-      'Design richer cards with multi-layer image editing, vector shapes, selected-text styling, and PNG/JPG/WebP exports—plus Close Friends circles, public card comments, and upgraded creator profiles.',
+      'Design scratch cards with custom titles, reveal copy, artwork, panel layouts, and foil finishes; add multi-layer image editing, vector shapes, selected-text styling, and PNG/JPG/WebP exports—plus Close Friends circles, public card comments, and upgraded creator profiles.',
     bullets: [
       'Added the Image Layers inspector with crop, transforms, filters, and scrim overlays, alongside Shape Elements and free-form Text Layers with selected-text styling, gradients, and outlines.',
       'Expanded Studio exports to support PNG, JPG, and WebP formats with adjustable quality and 1×–4× resolution scaling.',

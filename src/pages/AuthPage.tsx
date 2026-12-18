@@ -27,7 +27,7 @@ interface AuthPageProps {
   onSwitchMode: (mode: 'signin' | 'signup') => void;
   onNavigateHome: () => void;
   onAuthComplete: () => void;
-  onGoogleSignIn: () => Promise<void>;
+  onGoogleSignIn: (acceptedLegalDocuments?: boolean) => Promise<void>;
   onEmailFirebaseFallbackSignIn: (email: string, password: string) => Promise<void>;
   onServerAuthSuccess: (token: string, user: ServerUser) => void;
   onSignUpWithServer: (payload: {
@@ -36,6 +36,7 @@ interface AuthPageProps {
     email: string;
     password: string;
     confirmPassword: string;
+    acceptedLegalDocuments: boolean;
   }) => Promise<{ token: string; user: ServerUser }>;
   onSignInWithServer: (payload: {
     mode: 'username' | 'email';
@@ -67,6 +68,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedLegalDocuments, setAcceptedLegalDocuments] = useState(false);
+  const [consentAttempted, setConsentAttempted] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -90,6 +93,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   useEffect(() => {
     setError(null);
+    setAcceptedLegalDocuments(false);
+    setConsentAttempted(false);
   }, [mode]);
 
   // Debounced live username verification during Sign Up
@@ -178,11 +183,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   });
 
   const handleKontyraClick = async () => {
+    if (!requireLegalAcceptance()) return;
     setError(null);
     setKontyraConnecting(true);
 
     try {
-      const authUrl = await apiGetKontyraAuthUrl();
+      const authUrl = await apiGetKontyraAuthUrl(
+        mode === 'signup' && acceptedLegalDocuments
+      );
       // Open Kontyra authorization URL directly in popup (never a container route)
       const popup = window.open(authUrl, 'kontyra_oauth_popup', 'width=600,height=720');
       if (!popup) {
@@ -218,11 +226,19 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     }
   };
 
+  const requireLegalAcceptance = () => {
+    if (mode !== 'signup' || acceptedLegalDocuments) return true;
+    setConsentAttempted(true);
+    setError('Please agree to the Terms of Service and Privacy Policy to create an account.');
+    return false;
+  };
+
   const handleGoogleClick = async () => {
+    if (!requireLegalAcceptance()) return;
     setSubmitting(true);
     setError(null);
     try {
-      await onGoogleSignIn();
+      await onGoogleSignIn(mode === 'signup');
       onAuthComplete();
     } catch (err) {
       setError(
@@ -292,6 +308,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
   const handleSignUpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireLegalAcceptance()) return;
     const usernameCheck = checkUsernameFormat(username);
     if (!usernameCheck.valid) {
       setError(usernameCheck.message || 'Enter a valid username.');
@@ -339,6 +356,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         email: email.trim(),
         password,
         confirmPassword,
+        acceptedLegalDocuments: true,
       });
       onServerAuthSuccess(result.token, result.user);
       setPassword('');
@@ -592,7 +610,59 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 </div>
               </div>
 
-              <PasswordChecklist password={password} confirmPassword={confirmPassword} />
+              <div
+                className={`rounded-xl border p-4 transition-colors ${
+                  acceptedLegalDocuments
+                    ? 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20'
+                    : consentAttempted
+                      ? 'border-rose-300 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/20'
+                      : 'border-zinc-200 bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B]'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    id="page-signup-legal-consent"
+                    type="checkbox"
+                    required
+                    checked={acceptedLegalDocuments}
+                    onChange={(event) => {
+                      setAcceptedLegalDocuments(event.target.checked);
+                      setConsentAttempted(false);
+                      if (event.target.checked) setError(null);
+                    }}
+                    aria-invalid={consentAttempted && !acceptedLegalDocuments}
+                    aria-describedby="page-signup-legal-help"
+                    aria-errormessage={
+                      consentAttempted && !acceptedLegalDocuments
+                        ? 'page-signup-legal-error'
+                        : undefined
+                    }
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-600 dark:accent-white"
+                  />
+                  <label
+                    htmlFor="page-signup-legal-consent"
+                    className="cursor-pointer text-sm font-medium leading-relaxed text-zinc-800 dark:text-zinc-200"
+                  >
+                    I agree to the Terms of Service and Privacy Policy.
+                  </label>
+                </div>
+                <p id="page-signup-legal-help" className="mt-2 pl-8 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  Please review both documents before creating your account.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 pl-8 text-xs font-semibold">
+                  <a href="/terms" target="_blank" rel="noreferrer" className="text-zinc-700 underline underline-offset-4 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white">
+                    Read Terms of Service
+                  </a>
+                  <a href="/privacy" target="_blank" rel="noreferrer" className="text-zinc-700 underline underline-offset-4 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white">
+                    Read Privacy Policy
+                  </a>
+                </div>
+              </div>
+              {consentAttempted && !acceptedLegalDocuments && (
+                <p id="page-signup-legal-error" role="alert" className="text-xs font-medium text-rose-700 dark:text-rose-300">
+                  Agree to both documents to continue.
+                </p>
+              )}
 
               {error && (
                 <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">

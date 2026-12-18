@@ -35,6 +35,7 @@ import {
 } from './r2Storage.ts';
 import { CHANGELOG_RELEASES } from '../src/data/changelogs.ts';
 import type { ChangelogRelease } from '../src/data/changelogs.ts';
+import { LEGAL_DOCUMENT_VERSION } from '../src/data/legalVersions.ts';
 import { STARTER_SAVED_CARD_LIMIT } from '../src/types/credits.ts';
 import {
   normalizeCardImageLayers,
@@ -663,6 +664,12 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
     ownerUsername:
       typeof raw.ownerUsername === 'string' && raw.ownerUsername ? raw.ownerUsername : undefined,
     isGuest: typeof raw.isGuest === 'boolean' ? raw.isGuest : !raw.ownerId,
+    visibility:
+      raw.visibility === 'private' ||
+      raw.visibility === 'close_friends' ||
+      raw.visibility === 'early_access'
+        ? raw.visibility
+        : 'public',
     editKey: typeof raw.editKey === 'string' && raw.editKey ? raw.editKey : undefined,
     coverPrompt:
       typeof raw.coverPrompt === 'string' && raw.coverPrompt.trim()
@@ -1101,7 +1108,11 @@ function toPublicUser(
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
     storageLimit: plan === 'pro' ? proStorageLimit : starterStorageLimit,
     proTrialExpiresAtMs,
-    creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
+    themePreference:
+    user.themePreference === 'light' || user.themePreference === 'dark'
+      ? user.themePreference
+      : undefined,
+  creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
     totalCreditsReceived:
       typeof user.totalCreditsReceived === 'number' ? user.totalCreditsReceived : 30,
     totalCreditsSpent:
@@ -1517,6 +1528,20 @@ function canViewCard(
   );
 }
 
+function canViewScratchCard(
+  store: StoreData,
+  card: StoredScratchCard,
+  userId?: string
+): boolean {
+  if (card.visibility === 'public') return true;
+  if (!userId) return false;
+  if (card.ownerId === userId) return true;
+  return (
+    (card.visibility === 'close_friends' || card.visibility === 'early_access') &&
+    Boolean(card.ownerId && isAcceptedCloseFriend(store, userId, card.ownerId))
+  );
+}
+
 function countRemixesFromCreator(
   store: StoreData,
   requesterId: string,
@@ -1812,7 +1837,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   // --- Kontyra Identity Callback & Auth ---
   app.get('/api/auth/kontyra/url', (req: Request, res: Response) => {
     const clientId = process.env['KONTYRA_CLIENT_ID'] || 'logtocard';
-    const { state, cookieValue, codeChallenge } = createOAuthState(SESSION_SECRET);
+    const acceptedLegalDocuments = req.query['legalAccepted'] === 'true';
+    const { state, cookieValue, codeChallenge } = createOAuthState(
+      SESSION_SECRET,
+      acceptedLegalDocuments
+    );
 
     res.cookie(STATE_COOKIE_NAME, cookieValue, {
       ...STATE_COOKIE_BASE,
@@ -1929,6 +1958,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           (u) => u.kontyraSub === sub || (email && u.email === email)
         );
 
+        if (!matched && !stateCheck.legalAccepted) return null;
+
         if (!matched) {
           let uniqueUsername = baseUsername;
           let suffix = 1;
@@ -1947,6 +1978,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             salt: '',
             passwordHash: '',
             createdAt: Date.now(),
+            legalDocumentsAcceptedAt: Date.now(),
+            legalTermsVersion: LEGAL_DOCUMENT_VERSION,
+            privacyPolicyVersion: LEGAL_DOCUMENT_VERSION,
           };
           store.users.push(matched);
         } else {
@@ -1959,6 +1993,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ensureUserCreditsInitialized(store, matched);
         return matched;
       });
+
+      if (!user) {
+        res
+          .status(400)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'Please accept the Terms of Service and Privacy Policy before creating an account.'));
+        return;
+      }
 
       const sessionCookie = createOAuthSessionCookie(
         {
@@ -2102,7 +2144,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const password = typeof body['password'] === 'string' ? body['password'] : '';
     const confirmPassword =
       typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
+    const acceptedLegalDocuments = body['acceptedLegalDocuments'] === true;
 
+    if (!acceptedLegalDocuments) {
+      res.status(400).json({
+        error: 'Agree to the Terms of Service and Privacy Policy to create an account.',
+      });
+      return;
+    }
     if (!usernameCheck.valid) {
       res.status(400).json({ error: usernameCheck.error });
       return;
@@ -2145,9 +2194,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         salt,
         passwordHash: hash,
         createdAt: Date.now(),
+        legalDocumentsAcceptedAt: Date.now(),
+        legalTermsVersion: LEGAL_DOCUMENT_VERSION,
+        privacyPolicyVersion: LEGAL_DOCUMENT_VERSION,
       };
 
       store.users.push(created);
+
       ensureUserCreditsInitialized(store, created);
       const cfg = normalizePlatformConfig(store.platformConfig);
       return {
@@ -2288,6 +2341,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         typeof body['fullName'] === 'string' ? body['fullName'].trim().slice(0, 100) : '';
       const fullName = verified.name || fallbackName || 'Google User';
       const rawUsername = typeof body['username'] === 'string' ? body['username'] : '';
+      const acceptedLegalDocuments = body['acceptedLegalDocuments'] === true;
 
       const oauthResult = await withStoreLock((store) => {
         const cfg = normalizePlatformConfig(store.platformConfig);
@@ -2299,6 +2353,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             proStorageLimit: cfg.proStorageLimit,
             starterStorageLimit: cfg.starterSavedCardLimit,
             globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+          } as const;
+        }
+        if (!acceptedLegalDocuments) {
+          return {
+            errorStatus: 400,
+            error: 'Agree to the Terms of Service and Privacy Policy to create an account.',
           } as const;
         }
 
@@ -2334,6 +2394,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           salt: '',
           passwordHash: '',
           createdAt: Date.now(),
+          legalDocumentsAcceptedAt: Date.now(),
+          legalTermsVersion: LEGAL_DOCUMENT_VERSION,
+          privacyPolicyVersion: LEGAL_DOCUMENT_VERSION,
         };
         store.users.push(newUser);
         ensureUserCreditsInitialized(store, newUser);
@@ -2490,7 +2553,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           (body['plan'] === 'pro' || body['plan'] === 'starter')
             ? body['plan']
             : current.plan;
+        let nextThemePreference = current.themePreference;
+        if (Object.hasOwn(body, 'themePreference')) {
+          if (body['themePreference'] !== 'light' && body['themePreference'] !== 'dark') {
+            return { errorStatus: 400, error: 'Theme preference must be light or dark.' } as const;
+          }
+          nextThemePreference = body['themePreference'];
+        }
         const nextBio =
+
           typeof body['bio'] === 'string'
             ? body['bio'].trim().slice(0, 160)
             : current.bio || '';
@@ -2593,7 +2664,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ...current,
           username: nextUsername,
           fullName: nextFullName,
+          themePreference: nextThemePreference,
           bio: nextBio,
+
           profilePhotoUrl: nextProfilePhotoUrl,
           socialLinks,
           featuredCardIds,
@@ -3897,7 +3970,30 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           textLayers: card.textLayers || [],
           shapes: card.shapes || [],
         }));
-      res.json({ cards });
+      const now = Date.now();
+      const scratchCards = (store.scratchCards || [])
+        .filter(
+          (card) =>
+            (card.visibility === 'close_friends' || card.visibility === 'early_access') &&
+            Boolean(card.ownerId) &&
+            card.ownerId !== userId &&
+            !card.isGuest &&
+            (card.expiresAtMs === null || card.expiresAtMs > now) &&
+            isAcceptedCloseFriend(store, userId, card.ownerId as string)
+        )
+        .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs))
+        .map((card) => ({
+          id: card.id,
+          ownerUsername: userById.get(card.ownerId as string)?.username || card.ownerUsername || '',
+          coverPrompt: card.coverPrompt,
+          headerBadge: card.headerBadge,
+          theme: card.theme,
+          visibility: card.visibility,
+          foilStyle: card.foilStyle,
+          createdAtMs: card.createdAtMs,
+        }));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ cards, scratchCards });
     }
   );
 
@@ -6010,6 +6106,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const results: Array<{
       scratchCard: Omit<StoredScratchCard, 'editKey'>;
       canEdit: boolean;
+      canManageVisibility: boolean;
       isExpired: boolean;
     }> = [];
 
@@ -6024,6 +6121,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       results.push({
         scratchCard: sanitizeScratchCardForResponse(item),
         canEdit: !isExpired && (ownedByUser || tokenMatch),
+        canManageVisibility: !isExpired && ownedByUser,
         isExpired,
       });
     }
@@ -6077,6 +6175,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       body['layout'] && typeof body['layout'] === 'object'
         ? normalizeLayout(body['layout'] as Partial<StoredCardLayout>)
         : undefined;
+    const requestedVisibility =
+      body['visibility'] === 'private' ||
+      body['visibility'] === 'close_friends' ||
+      body['visibility'] === 'early_access'
+        ? body['visibility']
+        : 'public';
 
     let resolvedUser: StoredUser | undefined;
     const authHeader = req.headers.authorization;
@@ -6105,12 +6209,18 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : now + Math.max(1, cfg.freeRetentionDays) * 24 * 60 * 60 * 1000;
     }
 
+    if (!resolvedUser && requestedVisibility !== 'public') {
+      res.status(401).json({ error: 'Sign in to create a private or Close Friends scratch card.' });
+      return;
+    }
+
     const editKey = !resolvedUser ? crypto.randomBytes(16).toString('hex') : undefined;
     const scratchCard: StoredScratchCard = {
       id: `scr_${crypto.randomBytes(6).toString('hex')}`,
       ownerId: resolvedUser?.id,
       ownerUsername: resolvedUser?.username,
       isGuest: !resolvedUser,
+      visibility: requestedVisibility,
       editKey,
       coverPrompt,
       headerBadge,
@@ -6148,10 +6258,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.get('/api/scratch/:id', async (req: Request, res: Response) => {
     const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const authorization = req.headers.authorization;
+    const token = authorization?.startsWith('Bearer ') ? verifyToken(authorization.slice(7).trim()) : null;
+    const userId = token?.uid;
     const store = await readStoreAsync();
     const item = (store.scratchCards || []).find((entry) => entry.id === id);
-    if (!item) {
-      res.status(404).json({ error: 'Scratch card not found.' });
+    if (!item || !canViewScratchCard(store, item, userId)) {
+      res.status(404).json({ error: 'Scratch card not found or access denied.' });
       return;
     }
     const now = Date.now();
@@ -6166,17 +6279,71 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       });
       return;
     }
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.json({ scratchCard: sanitizeScratchCardForResponse(item) });
   });
+
+  app.patch(
+    '/api/scratch/:id/visibility',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const visibility = body['visibility'];
+      if (
+        visibility !== 'public' &&
+        visibility !== 'private' &&
+        visibility !== 'close_friends' &&
+        visibility !== 'early_access'
+      ) {
+        res.status(400).json({ error: 'Choose a valid card visibility.' });
+        return;
+      }
+      const outcome = await withStoreLock((store) => {
+        const card = (store.scratchCards || []).find((entry) => entry.id === id);
+        if (!card || card.ownerId !== req.authUser?.id) return { status: 404 as const };
+        if (card.expiresAtMs !== null && Date.now() >= card.expiresAtMs) {
+          return { status: 410 as const };
+        }
+        card.visibility = visibility;
+        card.updatedAtMs = Date.now();
+        return { status: 200 as const, scratchCard: sanitizeScratchCardForResponse(card) };
+      });
+      if (outcome.status === 404) {
+        res.status(404).json({ error: 'Scratch card not found.' });
+        return;
+      }
+      if (outcome.status === 410) {
+        res.status(410).json({ error: 'This scratch card has expired.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ scratchCard: outcome.scratchCard });
+    }
+  );
 
   app.put('/api/scratch/:id', async (req: Request, res: Response) => {
     const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const body = (req.body || {}) as Record<string, unknown>;
+    const requestedVisibility = body['visibility'];
+    if (
+      requestedVisibility !== undefined &&
+      requestedVisibility !== 'public' &&
+      requestedVisibility !== 'private' &&
+      requestedVisibility !== 'close_friends' &&
+      requestedVisibility !== 'early_access'
+    ) {
+      res.status(400).json({ error: 'Choose a valid card visibility.' });
+      return;
+    }
     const revealMessage =
       typeof body['revealMessage'] === 'string' ? body['revealMessage'].trim().slice(0, 600) : '';
     if (!revealMessage) {
-      res.status(400).json({ error: 'Please write a message to reveal under the scratch foil.' });
+      res.status(400).json({ error: 'Please write the message you want revealed under the scratch foil.' });
       return;
     }
 
@@ -6236,9 +6403,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       if (!isOwner && !hasEditToken) {
         return { status: 403 as const };
       }
+      if (requestedVisibility !== undefined && !isOwner) {
+        return { status: 403 as const };
+      }
 
       const updated: StoredScratchCard = {
         ...existing,
+        visibility:
+          requestedVisibility === undefined
+            ? existing.visibility
+            : (requestedVisibility as StoredCard['visibility']),
         coverPrompt,
         headerBadge,
         ...normalizeScratchOptions(body),
@@ -6311,10 +6485,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post('/api/scratch/:id/reveal', async (req: Request, res: Response) => {
     const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const authorization = req.headers.authorization;
+    const token = authorization?.startsWith('Bearer ') ? verifyToken(authorization.slice(7).trim()) : null;
+    const userId = token?.uid;
     const now = Date.now();
     const outcome = await withStoreLock((store) => {
       const item = (store.scratchCards || []).find((entry) => entry.id === id);
-      if (!item) return { status: 404 as const };
+      if (!item || !canViewScratchCard(store, item, userId)) return { status: 404 as const };
       if (item.expiresAtMs !== null && now >= item.expiresAtMs) {
         return { status: 410 as const, expired: true };
       }

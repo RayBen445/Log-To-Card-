@@ -53,11 +53,15 @@ export interface StoredUser {
     x?: string;
     linkedin?: string;
   };
+  themePreference?: 'light' | 'dark';
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;
   provider: 'local' | 'kontyra' | 'google';
   kontyraSub?: string;
+  legalDocumentsAcceptedAt?: number;
+  legalTermsVersion?: string;
+  privacyPolicyVersion?: string;
   plan: 'starter' | 'pro';
   customWatermark: string;
   brandKit?: StoredBrandKit;
@@ -421,6 +425,7 @@ export interface StoredScratchCard {
   ownerId?: string;
   ownerUsername?: string;
   isGuest: boolean;
+  visibility: StoredCard['visibility'];
   editKey?: string;
   coverPrompt: string;
   headerBadge?: string;
