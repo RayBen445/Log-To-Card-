@@ -122,32 +122,36 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
 
   return (
     <section className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6 sm:py-10">
-      <header className="mb-7 flex flex-col gap-5 rounded-3xl border border-zinc-200 bg-zinc-50 p-5 dark:border-[#27272A] dark:bg-[#121215] sm:flex-row sm:items-end sm:justify-between sm:p-8">
+      <header className="mb-7 flex flex-col gap-5 rounded-3xl border liquid-glass p-5 sm:flex-row sm:items-end sm:justify-between sm:p-8">
         <div className="max-w-2xl">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
             <Palette className="h-4 w-4" />
             Studio identity
           </div>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
+          <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
             Brand Kit
           </h1>
           <p className="mt-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
             Set your name, watermark, accent, and default style once, then apply them in Studio.
           </p>
         </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 dark:border-[#27272A] dark:bg-[#09090B]">
+        <div className="rounded-2xl border border-zinc-200/80 liquid-glass-bar px-4 py-3 dark:border-white/10">
           <div className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
             Current plan
           </div>
           <div className="mt-1 text-sm font-semibold text-zinc-950 dark:text-white">
-            {plan === 'pro' ? 'Pro · Brand Kit active' : 'Starter · Pro feature preview'}
+            {plan === 'business'
+              ? 'Business · Shared Brand Kit active'
+              : plan === 'pro'
+                ? 'Pro · Brand Kit active'
+                : 'Free · Pro & Business feature preview'}
           </div>
         </div>
       </header>
 
       <form onSubmit={(event) => void handleSubmit(event)} className="grid gap-5 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-7">
-          <section className="rounded-3xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] sm:p-7">
+          <section className="rounded-3xl border liquid-glass p-5 sm:p-7">
             <div className="mb-5">
               <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
                 Brand details
@@ -336,7 +340,11 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                   Live preview
                 </h2>
                 <p className="mt-1 text-xs text-zinc-500">
-                  {plan === 'pro' ? 'Pro branding applied' : 'Preview · Pro feature'}
+                  {plan === 'business'
+                    ? 'Business branding applied'
+                    : plan === 'pro'
+                      ? 'Pro branding applied'
+                      : 'Preview · Pro & Business feature'}
                 </p>
               </div>
               <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[10px] font-medium text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
@@ -345,10 +353,10 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
             </div>
             <CardPreview
               pulseKey={0}
-              customWatermark={plan === 'pro' ? brandKit.watermarkText || customWatermark : undefined}
-              brandName={plan === 'pro' ? brandKit.brandName : undefined}
-              brandAccentColor={plan === 'pro' ? brandKit.accentColor : undefined}
-              brandLogoUrl={plan === 'pro' ? brandKit.logoUrl : undefined}
+              customWatermark={plan === 'pro' || plan === 'business' ? brandKit.watermarkText || customWatermark : undefined}
+              brandName={plan === 'pro' || plan === 'business' ? brandKit.brandName : undefined}
+              brandAccentColor={plan === 'pro' || plan === 'business' ? brandKit.accentColor : undefined}
+              brandLogoUrl={plan === 'pro' || plan === 'business' ? brandKit.logoUrl : undefined}
               card={{
                 quote: 'Ship weekly updates with unmistakable visual clarity.',
                 author: userLabel || '@username',
@@ -358,9 +366,9 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                 showWatermark: true,
               }}
             />
-            {plan !== 'pro' && (
+            {plan === 'starter' && (
               <p className="mt-3 text-xs leading-5 text-zinc-500">
-                Your settings are saved as a preview. Pro activates your custom branding in exported cards.
+                Your settings are saved as a preview. Pro or Business activates your custom branding in exported cards.
               </p>
             )}
           </div>

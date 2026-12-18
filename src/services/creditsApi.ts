@@ -6,6 +6,7 @@ import {
   RedeemCodeRecord,
   RedemptionAttempt,
   UserNotification,
+  WorkspacePlanTier,
 } from '../types/credits';
 
 async function safeParseJsonBody<T>(res: Response): Promise<(T & { error?: string }) | null> {
@@ -285,7 +286,7 @@ export async function apiOwnerGetPlatformConfig(
 }
 
 export interface OwnerSelfEntitlements {
-  plan: 'starter' | 'pro';
+  plan: WorkspacePlanTier;
   unlimitedCreditsEnabled: boolean;
 }
 
@@ -362,8 +363,16 @@ export async function apiOwnerUpdatePlatformConfig(
       | 'retentionWarningDays'
       | 'autoDeleteExpiredCards'
       | 'proStorageLimit'
+      | 'businessStorageLimit'
+      | 'businessTeamMemberLimit'
+      | 'fairUseHourlyLimit'
+      | 'fairUseDailyLimit'
       | 'starterSavedCardLimit'
       | 'cardCreateCost'
+      | 'cardRenewCost'
+      | 'freeMonthlyPromoCredits'
+      | 'freePromoCreditCap'
+      | 'downgradeGraceDays'
       | 'proCreditAllocation'
       | 'creditPurchasesEnabled'
     >
@@ -376,6 +385,62 @@ export async function apiOwnerUpdatePlatformConfig(
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(patch),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiUpdateDowngradeKeepSelection(
+  token: string,
+  cardIds: string[]
+): Promise<{
+  keepCardIds: string[];
+  limit: number;
+  summary: CreditSummary;
+}> {
+  const res = await fetch('/api/account/downgrade-selection', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ cardIds }),
+  });
+  return parseCreditResponse(res);
+}
+
+export interface BillingStatusResponse {
+  provider: 'unconfigured' | 'paystack' | string;
+  paystackConfigured: boolean;
+  proPlanConfigured: boolean;
+  businessPlanConfigured: boolean;
+  publicKey?: string;
+  plans: {
+    free: { priceUsd: number; storageLimit: number };
+    pro: { priceUsd: number; storageLimit: number };
+    business: { priceUsd: number; storageLimit: number };
+  };
+}
+
+export async function apiGetBillingStatus(): Promise<BillingStatusResponse> {
+  const res = await fetch('/api/billing/status');
+  return parseCreditResponse<BillingStatusResponse>(res);
+}
+
+export async function apiInitializePaystackCheckout(
+  token: string,
+  plan: 'pro' | 'business'
+): Promise<{
+  authorizationUrl: string;
+  accessCode?: string;
+  reference: string;
+}> {
+  const res = await fetch('/api/billing/paystack/initialize', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ plan }),
   });
   return parseCreditResponse(res);
 }

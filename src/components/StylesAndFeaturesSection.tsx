@@ -21,7 +21,7 @@ export const StylesAndFeaturesSection: React.FC = () => {
             Key Benefits
           </p>
           <h2
-            className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            className="font-display text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
             Engineered for writers, founders, and teams shipping in public.
@@ -30,9 +30,9 @@ export const StylesAndFeaturesSection: React.FC = () => {
 
         <StaggerContainer className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-5">
           {/* Benefit 1 (Wide col-span-2): Web-to-Card Clipping */}
-          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
+          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="max-w-lg">
-              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <Chrome className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
@@ -59,9 +59,9 @@ export const StylesAndFeaturesSection: React.FC = () => {
           </StaggerItem>
 
           {/* Benefit 2 (col-span-1): Instant Typography Balancing */}
-          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
+          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
-              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <Scaling className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
@@ -89,9 +89,9 @@ export const StylesAndFeaturesSection: React.FC = () => {
           </StaggerItem>
 
           {/* Benefit 3 (col-span-1): Multi-Ratio & Bulk ZIP Exports */}
-          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
+          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
-              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <ImageIcon className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
@@ -115,9 +115,9 @@ export const StylesAndFeaturesSection: React.FC = () => {
           </StaggerItem>
 
           {/* Benefit 4 (Wide col-span-2): Brand Kits & Permanent Attribution */}
-          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
+          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-8">
             <div className="max-w-lg">
-              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <Stamp className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
@@ -141,9 +141,9 @@ export const StylesAndFeaturesSection: React.FC = () => {
           </StaggerItem>
 
           {/* Benefit 5: Collections & Version History */}
-          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
+          <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
             <div className="max-w-lg">
-              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <FolderKanban className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
@@ -156,9 +156,9 @@ export const StylesAndFeaturesSection: React.FC = () => {
           </StaggerItem>
 
           {/* Benefit 6: Team Workspaces & Community */}
-          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border border-zinc-200 bg-zinc-50/70 dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
+          <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
             <div>
-              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]">
+              <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <Users className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">

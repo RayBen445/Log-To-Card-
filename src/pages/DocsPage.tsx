@@ -1,8 +1,48 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check } from 'lucide-react';
+import { ArrowLeft, Check, Download, Layers, Loader2 } from 'lucide-react';
+import {
+  BrandMark,
+  getBrandMarkSvgMarkup,
+  LOGO_VARIANTS,
+  LogoVariantInfo,
+} from '../components/BrandLogo';
 import { CHANGELOG_RELEASES, type ChangelogRelease } from '../data/changelogs';
 import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
 import { DocPageId } from '../types/routes';
+import { buildZipBlob, dataUrlToUint8Array } from '../utils/zipExport';
+
+async function svgMarkupToPngDataUrl(svgMarkup: string, size = 512): Promise<string> {
+  const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+  const objectUrl = URL.createObjectURL(svgBlob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Failed to render logo SVG to PNG.'));
+      el.src = objectUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context is unavailable.');
+    ctx.drawImage(img, 0, 0, size, size);
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 interface DocsPageProps {
   activeSection: DocPageId;
@@ -54,6 +94,63 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSent, setSupportSent] = useState(false);
   const [changelogs, setChangelogs] = useState<ChangelogRelease[]>(CHANGELOG_RELEASES);
+  const [logoInk, setLogoInk] = useState<'#09090B' | '#FFFFFF'>('#09090B');
+  const [downloadingAllLogos, setDownloadingAllLogos] = useState(false);
+  const [logoStatus, setLogoStatus] = useState<string | null>(null);
+
+  const handleDownloadLogoSvg = (variant: LogoVariantInfo) => {
+    const svg = getBrandMarkSvgMarkup(variant.id, logoInk, 512);
+    triggerBlobDownload(
+      new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+      `logtocard-logo-${variant.id}.svg`
+    );
+    setLogoStatus(`Downloaded ${variant.name.replace(/\\|\//g, '').trim()} SVG.`);
+  };
+
+  const handleDownloadLogoPng = async (variant: LogoVariantInfo) => {
+    try {
+      const svg = getBrandMarkSvgMarkup(variant.id, logoInk, 512);
+      const pngDataUrl = await svgMarkupToPngDataUrl(svg, 512);
+      const pngBytes = dataUrlToUint8Array(pngDataUrl);
+      triggerBlobDownload(
+        new Blob([pngBytes.slice().buffer], { type: 'image/png' }),
+        `logtocard-logo-${variant.id}-512px.png`
+      );
+      setLogoStatus(`Downloaded ${variant.name.replace(/\\|\//g, '').trim()} 512px PNG.`);
+    } catch (err) {
+      setLogoStatus(err instanceof Error ? err.message : 'Could not export PNG.');
+    }
+  };
+
+  const handleDownloadAllLogosZip = async () => {
+    setDownloadingAllLogos(true);
+    setLogoStatus(null);
+    try {
+      const encoder = new TextEncoder();
+      const entries: { filename: string; data: Uint8Array }[] = [];
+      for (let i = 0; i < LOGO_VARIANTS.length; i += 1) {
+        const variant = LOGO_VARIANTS[i];
+        const prefix = `${String(i + 1).padStart(2, '0')}-${variant.id}`;
+        const svg = getBrandMarkSvgMarkup(variant.id, logoInk, 512);
+        entries.push({
+          filename: `${prefix}.svg`,
+          data: encoder.encode(svg),
+        });
+        const pngDataUrl = await svgMarkupToPngDataUrl(svg, 512);
+        entries.push({
+          filename: `${prefix}-512px.png`,
+          data: dataUrlToUint8Array(pngDataUrl),
+        });
+      }
+      const zipBlob = buildZipBlob(entries);
+      triggerBlobDownload(zipBlob, 'logtocard-4-logos.zip');
+      setLogoStatus('Downloaded all 4 logos (SVG + 512px PNG) in logtocard-4-logos.zip.');
+    } catch (err) {
+      setLogoStatus(err instanceof Error ? err.message : 'Could not package logo ZIP.');
+    } finally {
+      setDownloadingAllLogos(false);
+    }
+  };
 
   useEffect(() => {
     if (activeSection !== 'changelog') return;
@@ -174,11 +271,11 @@ export const DocsPage: React.FC<DocsPageProps> = ({
         </aside>
 
         {/* Main Content */}
-        <div className="min-w-0 flex-1 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-8 text-sm leading-relaxed text-zinc-700 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300">
+        <div className="min-w-0 flex-1 rounded-2xl border liquid-glass p-4 sm:p-8 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
           {activeSection === 'docs' && (
             <div className="space-y-8 max-w-2xl">
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
                   Documentation
                 </h1>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
@@ -194,7 +291,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   <li>Enter or paste any quote, engineering note, or highlight into the generator canvas.</li>
                   <li>Optionally attach an author handle or source link in the attribution field.</li>
                   <li>Pick a Core, Festive Season, or Pro Studio theme, choose a font pairing (or upload a custom font on Pro), and adjust alignment or layering.</li>
-                  <li>Click <strong className="text-zinc-950 dark:text-white">Export PNG</strong> (1× Free, up to 4× Pro) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save to Account</strong> to store it to your Dashboard and Cloudflare R2.</li>
+                  <li>Click <strong className="text-zinc-950 dark:text-white">Export PNG</strong> (1× Free, up to 4× Pro &amp; Business) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save to Account</strong> to store it to your Dashboard and Cloudflare R2.</li>
                 </ol>
               </div>
 
@@ -253,25 +350,24 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 4320 × 7680 px at 4×)</li>
                   <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
-                  <li>Storage Allowance: up to 100 saved cards on Starter (admin-configurable limit and card cost) / 500+ cards (Pro)</li>
+                  <li>Storage Allowance: 100 saved cards (Free) · 500 saved cards (Pro, $9.99/mo) · 2,500 saved cards &amp; up to 5 team members (Business, $24.99/mo)</li>
                   <li>Cloud Save: Cloudflare R2 PNG snapshots, backdrop/logo assets &amp; metadata</li>
                 </ul>
               </div>
 
               <div>
                 <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                  4. Credit Economy &amp; Card Retention
+                  4. Credit Economy, Plans &amp; 30-Day Downgrade Policy
                 </h2>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Every new Free Starter account receives a one-time allocation of <strong className="text-zinc-950 dark:text-white">30 credits</strong> (2 credits per new card by default, enough for 15 new cards). Administrators can adjust the Starter card limit and new-card credit cost. Existing uncharged cards on legacy accounts count against this allowance. Extra credits can fund more cards up to the Starter storage cap. Editing saved cards and downloading PNG exports are always free.
+                  Every new Free account receives <strong className="text-zinc-950 dark:text-white">30 starter credits</strong> plus <strong className="text-zinc-950 dark:text-white">10 promotional credits each month</strong> (capped at 30 unused promotional credits). Promotional, redeemed, and purchased credit buckets are tracked separately, and purchased credits are never deleted when changing plans. Active <strong className="text-zinc-950 dark:text-white">Pro ($9.99/mo)</strong> and <strong className="text-zinc-950 dark:text-white">Business ($24.99/mo)</strong> subscribers save and renew at 0 credits (subject to fair-use protections).
                 </p>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
-                  <li>New Card / Duplicate card: 2 credits</li>
-                  <li>Renew card retention (+30 days): 2 credits</li>
-                  <li>Edit existing card / Download PNG: 0 credits (Free)</li>
+                  <li>New Studio or Scratch Card / Duplicate / Renew 30d (Free): 2 credits · Pro &amp; Business: 0 credits</li>
+                  <li>Edit existing card, preview, export PNG (within tier limits), share link/QR, or scratch reveal: 0 credits across all tiers</li>
                   <li>Free Card Retention: 30 days with 7d, 3d &amp; 24h alerts before auto-deletion</li>
-                  <li>Pro Retention: Extended retention policy configured by your workspace tier</li>
-                  <li>Credits: Check your balance and history, transfer credits by @username, redeem promo codes, or retire unused credits from the Credits page, Account, or Dashboard. Existing uncharged cards count toward the one-time 30-credit allowance.</li>
+                  <li>Pro &amp; Business Retention: Cards remain retained while your subscription is active</li>
+                  <li>30-Day Downgrade Policy: Downgrading (e.g. Business → Pro 500, Business → Free 100, Pro → Free 100) starts a 30-day grace countdown so you can pick cards to keep or download extras before excess personal slots are automatically deleted (shared team cards remain protected).</li>
                 </ul>
               </div>
             </div>
@@ -343,31 +439,149 @@ export const DocsPage: React.FC<DocsPageProps> = ({
           )}
 
           {activeSection === 'brand-kit' && (
-            <div className="space-y-6 max-w-2xl">
+            <div className="space-y-8 max-w-2xl">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                  Brand Kit
+                  Brand Kit &amp; 4 Official Logos
                 </h1>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Official LogToCard and Kontyra monochrome tokens and typography standards.
+                  Official LogToCard and Kontyra logo marks, monochrome tokens, and typography standards. Download all 4 rotating marks individually (SVG or 512px PNG) or together as a ZIP archive.
                 </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-                <div className="rounded-xl border border-zinc-200 bg-[#09090B] p-4 text-white dark:border-[#27272A]">
-                  <div>Obsidian Black</div>
-                  <div className="mt-1 text-zinc-400">#09090B</div>
+
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      4 Rotating Logo Marks
+                    </h2>
+                    <p className="text-xs text-zinc-500">
+                      Fan, Deck, Monolith, and Frame — transparent background, 512×512 SVG &amp; PNG.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                      <button
+                        type="button"
+                        onClick={() => setLogoInk('#09090B')}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                          logoInk === '#09090B'
+                            ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                            : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Dark Ink
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLogoInk('#FFFFFF')}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                          logoInk === '#FFFFFF'
+                            ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                            : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                        }`}
+                      >
+                        White Ink
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={downloadingAllLogos}
+                      onClick={() => void handleDownloadAllLogosZip()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+                    >
+                      {downloadingAllLogos ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Layers className="h-3.5 w-3.5" />
+                      )}
+                      {downloadingAllLogos ? 'Packaging ZIP…' : 'Download All 4 (ZIP)'}
+                    </button>
+                  </div>
                 </div>
-                <div className="rounded-xl border border-zinc-200 bg-white p-4 text-zinc-950 dark:border-[#27272A]">
-                  <div>Pure White</div>
-                  <div className="mt-1 text-zinc-500">#FFFFFF</div>
+
+                {logoStatus && (
+                  <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    {logoStatus}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {LOGO_VARIANTS.map((variant, idx) => (
+                    <div
+                      key={variant.id}
+                      className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white/80 p-4 dark:border-[#27272A] dark:bg-[#09090B]/70"
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <div
+                          className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border ${
+                            logoInk === '#FFFFFF'
+                              ? 'border-zinc-800 bg-[#09090B]'
+                              : 'border-zinc-200 bg-[#FAFAFA]'
+                          }`}
+                        >
+                          <BrandMark
+                            variant={variant.id}
+                            size={36}
+                            className={logoInk === '#FFFFFF' ? '!text-white' : '!text-[#09090B]'}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                            0{idx + 1} · {variant.svgPath}
+                          </div>
+                          <h3 className="mt-0.5 text-sm font-semibold text-zinc-950 dark:text-white">
+                            {variant.name}
+                          </h3>
+                          <p className="mt-1 text-xs leading-4 text-zinc-500 dark:text-zinc-400">
+                            {variant.description}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 dark:border-white/10">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadLogoSvg(variant)}
+                          className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          SVG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadLogoPng(variant)}
+                          className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          PNG (512px)
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div className="rounded-xl border border-zinc-200 bg-[#121215] p-4 text-white dark:border-[#27272A]">
-                  <div>Charcoal Surface</div>
-                  <div className="mt-1 text-zinc-400">#121215</div>
-                </div>
-                <div className="rounded-xl border border-zinc-200 bg-[#F5F1E8] p-4 text-[#181613]">
-                  <div>Editorial Paper</div>
-                  <div className="mt-1 text-[#6A6358]">#F5F1E8</div>
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Color Tokens
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
+                  <div className="rounded-xl border border-zinc-200 bg-[#09090B] p-4 text-white dark:border-[#27272A]">
+                    <div>Obsidian Black</div>
+                    <div className="mt-1 text-zinc-400">#09090B</div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-white p-4 text-zinc-950 dark:border-[#27272A]">
+                    <div>Pure White</div>
+                    <div className="mt-1 text-zinc-500">#FFFFFF</div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-[#121215] p-4 text-white dark:border-[#27272A]">
+                    <div>Charcoal Surface</div>
+                    <div className="mt-1 text-zinc-400">#121215</div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-[#F5F1E8] p-4 text-[#181613]">
+                    <div>Editorial Paper</div>
+                    <div className="mt-1 text-[#6A6358]">#F5F1E8</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -455,7 +669,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               <section className="space-y-2">
                 <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">4. Retention and deletion</h2>
                 <p>
-                  Saved-card retention depends on the plan and retention rules shown in the product. Eligible Starter cards have a 30-day retention period and may be deleted after that period unless renewed; the product provides expiration notices. Deleting a card removes its record and associated stored image when the deletion succeeds. Backups or records required for security, dispute handling, or legal compliance may remain for a limited period.
+                  Saved-card retention depends on the plan and retention rules shown in the product. Eligible Free cards have a 30-day retention period and may be deleted after that period unless renewed; paid Pro and Business subscribers retain cards while subscribed and receive a 30-day grace period to select or download excess cards after downgrading. Deleting a card removes its record and associated stored image when the deletion succeeds. Backups or records required for security, dispute handling, or legal compliance may remain for a limited period.
                 </p>
               </section>
               <section className="space-y-2">

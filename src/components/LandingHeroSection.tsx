@@ -35,7 +35,7 @@ const SHOWCASE_CARDS: { id: string; shortLabel: string; label: string; card: Car
     shortLabel: 'Release',
     label: 'Release Announcement',
     card: {
-      quote: 'LogToCard ships folders, version history, custom photo backdrops, and Team Brand Kits.',
+      quote: 'LogToCard v2.12 delivers a ground-up UI upgrade, multi-layer image & shape editing, and scratch reveal cards.',
       author: 'Kontyra Engineering',
       theme: 'pro-obsidian-brass',
       font: 'fraunces',
@@ -43,7 +43,7 @@ const SHOWCASE_CARDS: { id: string; shortLabel: string; label: string; card: Car
       showWatermark: true,
       mode: 'announcement',
       modeMeta: {
-        badge: 'RELEASE v2.11',
+        badge: 'RELEASE v2.12',
         ctaText: 'Read Changelog',
       },
     },
@@ -190,10 +190,14 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
   return (
     <section
       id="top"
-      className="border-b border-zinc-200 dark:border-[#27272A] py-10 sm:py-16 lg:py-24"
+      className="relative overflow-hidden border-b border-zinc-200 dark:border-[#27272A] py-12 sm:py-16 lg:py-24"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 studio-hairline-grid opacity-55 dark:opacity-35"
+      />
+      <div className="relative mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           {/* Left: Product Positioning & Primary CTAs */}
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -205,18 +209,23 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, delay: 0.03, ease: MOTION_EASE }}
-              className="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400"
+              className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
-              <Sparkles className="h-3.5 w-3.5 text-zinc-950 dark:text-white shrink-0" />
-              <span>LogToCard by Kontyra · Quote &amp; Note Card Studio</span>
+              <span>LogToCard by Kontyra</span>
+              <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+              <span>Editorial Card &amp; Scratch Studio</span>
             </motion.div>
 
             <motion.h1
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.26, delay: 0.06, ease: MOTION_EASE }}
-              className="text-3xl sm:text-5xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA] leading-[1.08]"
-              style={{ textWrap: 'balance' }}
+              className="font-display font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+              style={{
+                fontSize: 'clamp(2.35rem, 4.3vw, 3.85rem)',
+                lineHeight: 1.04,
+                textWrap: 'balance',
+              }}
             >
               Log it. Ship it. Card it.
             </motion.h1>
@@ -225,9 +234,9 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.26, delay: 0.1, ease: MOTION_EASE }}
-              className="text-sm sm:text-lg leading-relaxed text-zinc-600 dark:text-zinc-400 max-w-xl"
+              className="text-base sm:text-lg leading-relaxed text-zinc-600 dark:text-zinc-400 max-w-xl"
             >
-              Turn fleeting thoughts, product changelogs, and web highlights into balanced, publication-grade PNG cards. Designed in monochrome clarity with instant multi-ratio exports and persistent workspace libraries.
+              Turn fleeting notes, product changelogs, and interactive scratch reveals into balanced, publication-grade PNG cards. Designed with archival restraint, custom layers, and instant multi-ratio exports.
             </motion.p>
 
             {/* Primary Actions */}
@@ -235,7 +244,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.24, delay: 0.14, ease: MOTION_EASE }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1"
+              className="flex flex-wrap items-center gap-3 pt-1"
             >
               {isSignedIn ? (
                 <>
@@ -250,7 +259,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                   <button
                     type="button"
                     onClick={onNavigateDashboard}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border liquid-glass px-5 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:opacity-90 active:scale-[0.98] dark:text-white cursor-pointer whitespace-nowrap"
                   >
                     Go to Dashboard
                   </button>
@@ -268,26 +277,29 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                   <button
                     type="button"
                     onClick={onNavigateScratch}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border liquid-glass px-4 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:opacity-90 active:scale-[0.98] dark:text-white cursor-pointer whitespace-nowrap"
                   >
                     <Ticket className="h-4 w-4" />
                     Try Scratch Card
                   </button>
-                  <button
-                    type="button"
-                    onClick={onNavigateSignIn}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-medium text-zinc-950 transition-all duration-150 hover:bg-zinc-50 active:scale-[0.98] dark:border-[#27272A] dark:bg-[#121215] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
-                  >
-                    Sign in
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onNavigateExplore}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap"
-                  >
-                    <Globe className="h-4 w-4" />
-                    Explore
-                  </button>
+                  <div className="flex items-center gap-3 pl-1 text-sm">
+                    <button
+                      type="button"
+                      onClick={onNavigateSignIn}
+                      className="font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-4 transition-colors hover:text-zinc-950 hover:decoration-zinc-950 dark:text-zinc-300 dark:decoration-zinc-700 dark:hover:text-white dark:hover:decoration-white cursor-pointer whitespace-nowrap"
+                    >
+                      Sign in
+                    </button>
+                    <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">/</span>
+                    <button
+                      type="button"
+                      onClick={onNavigateExplore}
+                      className="inline-flex items-center gap-1.5 font-medium text-zinc-600 transition-colors hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      Explore
+                    </button>
+                  </div>
                 </>
               )}
             </motion.div>
@@ -297,10 +309,10 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.24, delay: 0.18, ease: MOTION_EASE }}
-              className="pt-4 grid grid-cols-3 gap-4 border-t border-zinc-200 dark:border-[#27272A]"
+              className="pt-5 grid grid-cols-3 gap-4 border-t border-zinc-200 dark:border-[#27272A]"
             >
               <div>
-                <div className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                <div className="font-display text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
                   16+
                 </div>
                 <div className="text-[11px] sm:text-xs text-zinc-500">
@@ -308,7 +320,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                <div className="font-display text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
                   5 Ratios
                 </div>
                 <div className="text-[11px] sm:text-xs text-zinc-500">
@@ -316,11 +328,11 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                <div className="font-display text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
                   Up to 4×
                 </div>
                 <div className="text-[11px] sm:text-xs text-zinc-500">
-                  Lossless PNG export
+                  PNG, JPG &amp; WebP export
                 </div>
               </div>
             </motion.div>
@@ -336,7 +348,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
             <div
               onMouseEnter={() => setIsHovering(true)}
               onMouseLeave={() => setIsHovering(false)}
-              className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
+              className="rounded-2xl border liquid-glass p-3.5 sm:p-6"
             >
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 shrink-0">
@@ -349,7 +361,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                     type="button"
                     onClick={() => stepMarquee(-1)}
                     aria-label="Rotate previous card"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-colors hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200/80 liquid-glass-bar text-zinc-600 transition-colors hover:text-zinc-950 dark:border-white/10 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
@@ -358,7 +370,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                     onClick={() => setIsAutoPlaying((prev) => !prev)}
                     aria-label={isAutoPlaying ? 'Pause card marquee' : 'Play card marquee'}
                     title={isAutoPlaying ? 'Pause marquee rotation' : 'Resume marquee rotation'}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-600 transition-colors hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-200/80 liquid-glass-bar px-2 text-[11px] font-medium text-zinc-600 transition-colors hover:text-zinc-950 dark:border-white/10 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
                   >
                     {isAutoPlaying ? (
                       <Pause className="h-3 w-3" />
@@ -371,7 +383,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                     type="button"
                     onClick={() => stepMarquee(1)}
                     aria-label="Rotate next card"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-colors hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200/80 liquid-glass-bar text-zinc-600 transition-colors hover:text-zinc-950 dark:border-white/10 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -379,7 +391,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               </div>
 
               {/* Tab strip synced with center card */}
-              <div className="mb-3 flex items-center gap-1 overflow-x-auto rounded-lg border border-zinc-200 bg-white p-1 dark:border-[#27272A] dark:bg-[#09090B]">
+              <div className="mb-3 flex items-center gap-1 overflow-x-auto rounded-lg border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10">
                 {SHOWCASE_CARDS.map((item, idx) => {
                   const isActive = activeIndex === idx;
                   return (
@@ -410,7 +422,7 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               <div
                 aria-roledescription="carousel"
                 aria-label="Fanned card specimen marquee"
-                className="relative flex h-[285px] sm:h-[345px] w-full items-center justify-center overflow-hidden rounded-xl py-2 select-none"
+                className="studio-dot-grid relative flex h-[285px] sm:h-[345px] w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-200/70 bg-zinc-50/70 py-2 select-none dark:border-[#27272A] dark:bg-[#09090B]/80"
               >
                 <AnimatePresence initial={false} custom={direction}>
                   {fannedDeck.map(({ slot, idx, item }) => {

@@ -80,7 +80,7 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
               Wall of Cards
             </p>
             <h2
-              className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
               style={{ textWrap: 'balance' }}
             >
               Built for founder notes, book highlights, and release logs.
@@ -108,7 +108,7 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
             return (
               <StaggerItem
                 key={item.id}
-                className="motion-interactive-card min-w-0 flex flex-col justify-between rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]"
+                className="motion-interactive-card min-w-0 flex flex-col justify-between rounded-2xl border liquid-glass p-4 sm:p-6 hover:border-zinc-300 dark:hover:border-white/20"
               >
                 {/* Unboxed metadata header */}
                 <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2">

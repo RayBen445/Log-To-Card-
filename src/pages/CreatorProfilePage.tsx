@@ -289,11 +289,13 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         Back to Explore
       </button>
 
-      <div className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm dark:border-[#27272A] dark:bg-[#121215]">
-        <div className="h-24 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-600 dark:from-[#18181B] dark:via-[#27272A] dark:to-zinc-700" />
+      <div className="overflow-hidden rounded-3xl border liquid-glass">
+        <div className="relative h-24 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:from-[#16161B] dark:via-[#222229] dark:to-zinc-800">
+          <div aria-hidden="true" className="absolute inset-0 studio-hairline-grid opacity-30" />
+        </div>
         <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div className="flex min-w-0 items-start gap-4">
-            <div className="-mt-12 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-zinc-950 text-2xl font-bold text-white shadow-sm dark:border-[#121215] dark:bg-white dark:text-[#09090B]">
+            <div className="relative z-10 -mt-12 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-zinc-950 text-2xl font-bold text-white shadow-sm dark:border-[#121215] dark:bg-white dark:text-[#09090B]">
               {creator.profilePhotoUrl ? (
                 <img
                   src={creator.profilePhotoUrl}
@@ -307,7 +309,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
                 {creator.fullName}
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
@@ -342,7 +344,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-[#27272A]"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200/80 liquid-glass-bar px-3 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:border-white/10 dark:text-zinc-300 dark:hover:text-white"
                     >
                       <Icon className="h-3.5 w-3.5" />
                       {label}
@@ -353,11 +355,11 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               {isSignedIn && serverToken && closeFriendStatus && (
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   {closeFriendStatus.isCloseFriend ? (
-                    <span className="inline-flex min-h-9 items-center rounded-full bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                    <span className="inline-flex min-h-9 items-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                       Close Friend
                     </span>
                   ) : closeFriendStatus.requestStatus === 'pending' ? (
-                    <span className="inline-flex min-h-9 items-center rounded-full border border-zinc-200 px-3 text-xs font-medium text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300">
+                    <span className="inline-flex min-h-9 items-center rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300">
                       Request pending
                     </span>
                   ) : closeFriendStatus.canRequest ? (
@@ -365,7 +367,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       type="button"
                       disabled={closeFriendBusy}
                       onClick={() => void handleCloseFriendRequest()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-zinc-950 px-3 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] disabled:opacity-50"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] disabled:opacity-50"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       Request Close Friend
@@ -461,8 +463,8 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                 @{creator.username}&apos;s cards
               </h2>
               {featuredCardIds.length > 0 && (
-                <span className="rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-[#27272A] dark:text-zinc-300">
-                  Featured first
+                <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                  · Featured first
                 </span>
               )}
             </div>
@@ -517,7 +519,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               return (
                 <article
                   key={card.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215] min-w-0 overflow-hidden"
+                  className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5 min-w-0 overflow-hidden"
                 >
                   <CardPreview
                     pulseKey={0}
@@ -543,7 +545,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
                     <span className="flex min-w-0 items-center gap-2">
                       {isFeatured && (
-                        <span className="shrink-0 rounded-full bg-zinc-950 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white dark:bg-white dark:text-[#09090B]">
+                        <span className="shrink-0 rounded-md bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-white dark:bg-white dark:text-[#09090B]">
                           Featured
                         </span>
                       )}

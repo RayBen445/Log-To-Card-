@@ -57,7 +57,7 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
           </span>
         </header>
         <CardPreview card={card} pulseKey={0} />
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-3 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border liquid-glass p-3.5">
           <p className="min-w-0 flex-1 text-xs leading-relaxed text-zinc-500">A public card from LogToCard. Share the card page or its PNG image.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setFullScreenOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B] cursor-pointer"><Maximize2 className="size-3.5" />Full Screen</button>

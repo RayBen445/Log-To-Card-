@@ -42,7 +42,15 @@ import {
   evaluatePasswordChecks,
 } from '../utils/authValidation';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
-import { CreditSummary, STARTER_SAVED_CARD_LIMIT } from '../types/credits';
+import {
+  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_SAVED_CARD_LIMIT,
+  BUSINESS_TEAM_MEMBER_LIMIT,
+  CreditSummary,
+  PRO_MONTHLY_PRICE_USD,
+  PRO_SAVED_CARD_LIMIT,
+  STARTER_SAVED_CARD_LIMIT,
+} from '../types/credits';
 
 const EMPTY_SOCIAL_LINKS: CreatorSocialLinks = {};
 const EMPTY_FEATURED_CARD_IDS: string[] = [];
@@ -74,7 +82,7 @@ interface AccountPageProps {
   onNavigateDashboard: () => void;
   onNavigateBrandKit: () => void;
   onNavigateSignIn: () => void;
-  onRequestPro: () => void;
+  onRequestPro: (targetPlan?: 'pro' | 'business') => void;
   onSaveProfileAndWorkspace: (patch: {
     fullName: string;
     username?: string;
@@ -267,11 +275,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   if (!isSignedIn) {
     return (
       <section className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 sm:p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
-          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
+        <div className="rounded-2xl border liquid-glass p-6 sm:p-10 text-center">
+          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-white">
             <User className="h-5 w-5" />
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Account &amp; Workspace Settings
           </h1>
           <p className="mt-2.5 text-sm text-zinc-600 dark:text-zinc-400">
@@ -479,10 +487,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
   const effectiveLimit =
     plan === initialPlan
-      ? storageLimit || (plan === 'pro' ? 500 : STARTER_SAVED_CARD_LIMIT)
-      : plan === 'pro'
-        ? Math.max(500, storageLimit || 500)
-        : STARTER_SAVED_CARD_LIMIT;
+      ? storageLimit ||
+        (plan === 'business'
+          ? BUSINESS_SAVED_CARD_LIMIT
+          : plan === 'pro'
+            ? PRO_SAVED_CARD_LIMIT
+            : STARTER_SAVED_CARD_LIMIT)
+      : plan === 'business'
+        ? BUSINESS_SAVED_CARD_LIMIT
+        : plan === 'pro'
+          ? PRO_SAVED_CARD_LIMIT
+          : STARTER_SAVED_CARD_LIMIT;
   const usagePct = Math.min(100, Math.round((savedCardCount / Math.max(1, effectiveLimit)) * 100));
 
   return (
@@ -529,7 +544,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
       <form onSubmit={(e) => void handleSubmit(e)} noValidate className="mt-6 sm:mt-8 space-y-5 sm:space-y-6">
         {/* Profile Details */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-2xl border liquid-glass p-4 sm:p-7">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
             <Shield className="h-4 w-4 text-zinc-500" />
             Identity &amp; Creator Profile
@@ -826,14 +841,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {/* Workspace Plan & Storage Allocation */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-2xl border liquid-glass p-4 sm:p-7">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                 Workspace Plan &amp; Storage
               </h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Free Starter stays available while Pro access is in development. Expanded storage, custom fonts, high-resolution exports, and Brand Kits are planned for Pro.
+                Free accounts spend 2 credits per standard save/renewal (30 starter + 10/mo promo capped at 30). Pro ($9.99/mo) and Business ($24.99/mo) save and renew at 0 credits while subscribed, and purchased credits stay preserved.
               </p>
             </div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300 shrink-0">
@@ -853,20 +868,59 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             />
           </div>
 
-          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {creditSummary?.downgradeGraceExpiresAtMs && (
+            <div
+              role="status"
+              className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
+            >
+              <div>
+                <p className="font-semibold">
+                  30-day downgrade grace active until{' '}
+                  {new Date(creditSummary.downgradeGraceExpiresAtMs).toLocaleDateString()}
+                </p>
+                <p className="mt-0.5 text-zinc-600 dark:text-amber-200/80">
+                  Choose which {effectiveLimit} personal cards to keep or download extras in Dashboard before excess slots are deleted. Re-upgrading cancels deletion.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onNavigateDashboard}
+                  className="min-h-[34px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-950 hover:bg-zinc-100 dark:border-white/20 dark:bg-[#09090B] dark:text-white cursor-pointer"
+                >
+                  Select Cards in Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRequestPro(creditSummary.downgradedFromPlan === 'business' ? 'business' : 'pro')}
+                  className="min-h-[34px] rounded-lg bg-[#09090B] px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer"
+                >
+                  Restore Paid Plan
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
             {(
               [
                 {
                   id: 'starter' as PlanTier,
-                  title: 'Free Starter',
+                  title: 'Free',
                   price: '$0 / mo',
-                  desc: `Core + Festive Season themes, 5 core fonts, 30 starter credits, 30-day retention (renewable for 2 credits), 1× PNG & ZIP exports, up to ${STARTER_SAVED_CARD_LIMIT} saved cards (2 credits per new card).`,
+                  desc: `30 starter + 10/mo promo credits (cap 30), 2 cr/save & 30d renewal, 1× PNG, up to ${STARTER_SAVED_CARD_LIMIT} saved cards.`,
                 },
                 {
                   id: 'pro' as PlanTier,
                   title: 'Pro',
-                  price: '$8 / mo',
-                  desc: 'In development: 16 themes + 9 fonts + custom uploads, Brand Kits + SVG logo badge, extended Pro retention, up to 4× PNGs, 500 saved cards.',
+                  price: `$${PRO_MONTHLY_PRICE_USD} / mo`,
+                  desc: `0-credit standard saves & renewals, retained while subscribed, personal Brand Kit, up to 4× PNGs, ${PRO_SAVED_CARD_LIMIT} saved cards.`,
+                },
+                {
+                  id: 'business' as PlanTier,
+                  title: 'Business',
+                  price: `$${BUSINESS_MONTHLY_PRICE_USD} / mo`,
+                  desc: `Everything in Pro + ${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards, up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members, shared folders & Brand Kit.`,
                 },
               ]
             ).map((tier) => {
@@ -877,7 +931,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   type="button"
                   onClick={() => {
                     if (tier.id === 'pro' && plan !== 'pro') {
-                      onRequestPro();
+                      onRequestPro('pro');
+                    } else if (tier.id === 'business' && plan !== 'business') {
+                      onRequestPro('business');
                     } else if (tier.id === 'starter') {
                       setPlan('starter');
                     }
@@ -908,7 +964,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
 
         {/* Brand Kit shortcut */}
-        {initialPlan === 'pro' && (
+        {(initialPlan === 'pro' || initialPlan === 'business') && (
           <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7 dark:border-[#27272A] dark:bg-[#121215]">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
@@ -972,7 +1028,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 Team Workspaces
               </div>
               <p className="mt-1 text-xs text-zinc-500">
-                Collaborate on shared folders, cards, and Brand Kits with teammates.
+                Collaborate on shared folders, protected team cards, and Brand Kits. Multi-member invites (up to {BUSINESS_TEAM_MEMBER_LIMIT} seats) require Business ($24.99/mo).
               </p>
             </div>
 
@@ -1004,7 +1060,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
           {teams.length === 0 ? (
             <div className="rounded-xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-500 dark:border-[#27272A]">
-              You are not in any team workspaces yet. Create a team above to invite members and share a Brand Kit.
+              You are not in any team workspaces yet. Create a team above to organize shared folders and Brand Kits.
             </div>
           ) : (
             <div className="space-y-4">
@@ -1020,7 +1076,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                         : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300'
                     }`}
                   >
-                    {t.name} ({t.members.length})
+                    {t.name} ({t.members.length}/{BUSINESS_TEAM_MEMBER_LIMIT})
                   </button>
                 ))}
               </div>
@@ -1029,7 +1085,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-4 dark:border-[#27272A] dark:bg-[#09090B]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-zinc-950 dark:text-white">
-                      {selectedTeam.name} · Members
+                      {selectedTeam.name} · Members ({selectedTeam.members.length} / {BUSINESS_TEAM_MEMBER_LIMIT})
                     </div>
                     <button
                       type="button"

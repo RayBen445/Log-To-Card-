@@ -1,4 +1,5 @@
 import type { CardImageLayer, CardShapeElement, CardTextLayer } from '../src/types/card.ts';
+import type { WorkspacePlanTier } from '../src/types/credits.ts';
 
 export type StoredCardTheme =
   | 'midnight-dark'
@@ -62,19 +63,29 @@ export interface StoredUser {
   legalDocumentsAcceptedAt?: number;
   legalTermsVersion?: string;
   privacyPolicyVersion?: string;
-  plan: 'starter' | 'pro';
+  plan: WorkspacePlanTier;
   customWatermark: string;
   brandKit?: StoredBrandKit;
   salt: string;
   passwordHash: string;
   createdAt: number;
   creditsBalance?: number;
+  promoCreditsBalance?: number;
+  purchasedCreditsBalance?: number;
+  redeemedCreditsBalance?: number;
+  lastPromoRefillAtMs?: number;
   totalCreditsReceived?: number;
   totalCreditsSpent?: number;
   creditsInitializedAt?: number;
   legacyCardCreditsAdjusted?: boolean;
   ownerUnlimitedCreditsEnabled?: boolean;
   proTrialExpiresAtMs?: number;
+  downgradeGraceExpiresAtMs?: number | null;
+  downgradedFromPlan?: 'pro' | 'business' | null;
+  downgradeKeepCardIds?: string[];
+  downgradeGraceWarningsSent?: number[];
+  paystackCustomerCode?: string;
+  paystackSubscriptionCode?: string;
 }
 
 export interface StoredCardModeMeta {
@@ -267,6 +278,7 @@ export interface StoredChangelogRelease {
 
 export type CreditTransactionType =
   | 'initial_grant'
+  | 'monthly_promo_grant'
   | 'legacy_card_adjustment'
   | 'card_create'
   | 'card_renew'
@@ -274,6 +286,7 @@ export type CreditTransactionType =
   | 'transfer_in'
   | 'manual_remove'
   | 'redeem_code'
+  | 'credit_purchase'
   | 'admin_adjustment';
 
 export type CreditTransactionStatus = 'completed' | 'failed' | 'reversed';
@@ -396,18 +409,25 @@ export interface StoredLibraryBackground {
 
 export interface StoredPlatformConfig {
   freeInitialCredits: number;
+  freeMonthlyPromoCredits: number;
+  freePromoCreditCap: number;
   cardCreateCost: number;
   cardRenewCost: number;
   freeRetentionDays: number;
+  downgradeGraceDays: number;
   proRetentionDays: number | null;
   starterSavedCardLimit: number;
   retentionWarningDays: number[];
   autoDeleteExpiredCards: boolean;
   proStorageLimit: number;
+  businessStorageLimit: number;
+  businessTeamMemberLimit: number;
+  fairUseHourlyLimit: number;
+  fairUseDailyLimit: number;
   proCreditAllocation: number | null;
   globalProTrialExpiresAtMs: number | null;
   creditPurchasesEnabled: boolean;
-  creditPurchaseProvider: 'unconfigured';
+  creditPurchaseProvider: 'unconfigured' | 'paystack';
   updatedAtMs: number;
 }
 
@@ -448,6 +468,10 @@ export interface StoredScratchCard {
   createdAtMs: number;
   updatedAtMs?: number;
   expiresAtMs: number | null;
+  retentionDays?: number | null;
+  lastRenewedAtMs?: number;
+  expirationWarningsSent?: number[];
+  proTrialExpiresAtMs?: number;
 }
 
 export interface StoreData {
@@ -469,5 +493,6 @@ export interface StoreData {
   closeFriendRequests: StoredCloseFriendRequest[];
   closeFriendFeed: StoredCloseFriendFeedItem[];
   retentionCleanupJobs: StoredRetentionCleanupJob[];
+  processedBillingEvents?: string[];
   platformConfig: StoredPlatformConfig;
 }

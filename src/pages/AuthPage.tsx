@@ -389,7 +389,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
               LogToCard · by Kontyra
             </p>
-            <h1 className="mt-1.5 sm:mt-2 text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+            <h1 className="mt-1.5 sm:mt-2 font-display text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
               {mode === 'signin'
                 ? 'Sign in to your card workspace.'
                 : 'Create your LogToCard account.'}
@@ -401,9 +401,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         </div>
 
         {/* Right Form Card */}
-        <div className="lg:col-span-7 min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-8 shadow-xl shadow-black/5 dark:border-[#27272A] dark:bg-[#121215] dark:shadow-black/40">
+        <div className="lg:col-span-7 min-w-0 rounded-2xl border liquid-glass p-4 sm:p-8">
           {/* Top Mode Switcher */}
-          <div className="mb-5 sm:mb-6 flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#09090B]">
+          <div className="mb-5 sm:mb-6 flex rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10">
             <button
               type="button"
               onClick={() => onSwitchMode('signin')}

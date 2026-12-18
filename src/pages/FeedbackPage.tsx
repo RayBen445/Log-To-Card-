@@ -156,7 +156,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
             <MessageSquare className="h-3.5 w-3.5" />
             <span>Collective Feedback &amp; Direct Founder Routing</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Feature Requests &amp; Feedback
           </h1>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
@@ -187,13 +187,13 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
       {showCreateForm && (
         <form
           onSubmit={(e) => void handleSubmitNew(e)}
-          className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 space-y-4 dark:border-[#27272A] dark:bg-[#121215]"
+          className="mb-6 rounded-2xl border liquid-glass p-5 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
               Send Feedback or Direct Note
             </h2>
-            <div role="group" aria-label="Feedback delivery option" className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
+            <div role="group" aria-label="Feedback delivery option" className="inline-flex rounded-lg border border-zinc-200/80 liquid-glass-bar p-0.5 text-xs dark:border-white/10">
               <button
                 type="button"
                 aria-pressed={deliveryMode === 'public'}

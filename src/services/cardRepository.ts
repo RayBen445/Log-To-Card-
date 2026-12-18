@@ -38,7 +38,11 @@ import {
   TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
-import { CreditSummary, CreditTransaction } from '../types/credits';
+import {
+  CreditSummary,
+  CreditTransaction,
+  WorkspacePlanTier,
+} from '../types/credits';
 
 export interface LibraryBackground {
   id: string;
@@ -163,7 +167,7 @@ export interface CreatorProfileData {
 
 export interface UserWorkspaceRecord {
   ownerId: string;
-  plan: 'starter' | 'pro';
+  plan: WorkspacePlanTier;
   customWatermark: string;
   brandKit?: BrandKitConfig;
 }
@@ -180,13 +184,19 @@ export interface ServerUser {
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   themePreference?: 'light' | 'dark';
-  plan: 'starter' | 'pro';
-  basePlan?: 'starter' | 'pro';
+  plan: WorkspacePlanTier;
+  basePlan?: WorkspacePlanTier;
   proTrialExpiresAtMs?: number;
+  downgradeGraceExpiresAtMs?: number | null;
+  downgradedFromPlan?: 'pro' | 'business' | null;
+  downgradeKeepCardIds?: string[];
   customWatermark: string;
   brandKit?: BrandKitConfig;
   storageLimit?: number;
   creditsBalance?: number;
+  promoCreditsBalance?: number;
+  redeemedCreditsBalance?: number;
+  purchasedCreditsBalance?: number;
   totalCreditsReceived?: number;
   totalCreditsSpent?: number;
   isOwner?: boolean;
@@ -295,7 +305,12 @@ export async function ensureUserWorkspace(user: User): Promise<UserWorkspaceReco
       const data = snap.data();
       workspace = {
         ownerId: uid,
-        plan: data.plan === 'pro' ? 'pro' : 'starter',
+        plan:
+          data.plan === 'business'
+            ? 'business'
+            : data.plan === 'pro'
+              ? 'pro'
+              : 'starter',
         customWatermark: typeof data.customWatermark === 'string' ? data.customWatermark : '',
         brandKit: DEFAULT_BRAND_KIT,
       };
@@ -328,7 +343,7 @@ export async function ensureUserWorkspace(user: User): Promise<UserWorkspaceReco
 
 export async function updateWorkspacePreferences(
   userId: string,
-  patch: { plan?: 'starter' | 'pro'; customWatermark?: string }
+  patch: { plan?: WorkspacePlanTier; customWatermark?: string }
 ): Promise<void> {
   const uid = sanitizeId(userId);
   const path = `users/${uid}`;
@@ -336,7 +351,7 @@ export async function updateWorkspacePreferences(
     const payload: Record<string, unknown> = {
       updatedAt: serverTimestamp(),
     };
-    if (patch.plan === 'starter' || patch.plan === 'pro') {
+    if (patch.plan === 'starter' || patch.plan === 'pro' || patch.plan === 'business') {
       payload.plan = patch.plan;
     }
     if (typeof patch.customWatermark === 'string') {
@@ -688,10 +703,9 @@ export async function apiUpdateAccount(
     profilePhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
-  plan?: 'starter' | 'pro';
-  themePreference?: 'light' | 'dark';
-  customWatermark?: string;
-
+    plan?: WorkspacePlanTier;
+    themePreference?: 'light' | 'dark';
+    customWatermark?: string;
     brandKit?: BrandKitConfig;
   }
 ): Promise<ServerUser> {
@@ -1441,7 +1455,7 @@ export async function apiPublishChangelog(
 
 export async function apiUpdateWorkspace(
   token: string,
-  patch: { plan: 'starter' | 'pro'; customWatermark: string; brandKit?: BrandKitConfig }
+  patch: { plan: WorkspacePlanTier; customWatermark: string; brandKit?: BrandKitConfig }
 ): Promise<ServerUser> {
   const res = await fetch('/api/workspace', {
     method: 'POST',
@@ -1852,5 +1866,31 @@ export async function apiGetMyScratchCards(token: string): Promise<ScratchCardRe
   });
   const data = await parseApiResponse<{ scratchCards: ScratchCardRecord[] }>(res);
   return data.scratchCards || [];
+}
+
+export async function apiRenewScratchCard(
+  token: string,
+  id: string,
+  idempotencyKey?: string
+): Promise<{
+  scratchCard: ScratchCardRecord;
+  creditSummary?: CreditSummary;
+  transaction?: CreditTransaction;
+  deduplicated?: boolean;
+}> {
+  const res = await fetch(`/api/scratch/${encodeURIComponent(id)}/renew`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(idempotencyKey ? { idempotencyKey } : {}),
+  });
+  return parseApiResponse<{
+    scratchCard: ScratchCardRecord;
+    creditSummary?: CreditSummary;
+    transaction?: CreditTransaction;
+    deduplicated?: boolean;
+  }>(res);
 }
 

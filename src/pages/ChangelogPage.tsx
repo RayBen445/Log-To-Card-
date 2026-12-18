@@ -131,7 +131,7 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">
               Product updates
             </p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
               Changelog
             </h1>
             <p className="mt-3 text-base leading-7 text-zinc-600 dark:text-zinc-400">
@@ -145,7 +145,7 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
               return (
                 <article
                   key={item.version}
-                  className="group flex min-h-48 flex-col rounded-2xl border border-zinc-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-md dark:border-[#27272A] dark:bg-[#121215] dark:hover:border-zinc-600"
+                  className="motion-interactive-card group flex min-h-48 flex-col rounded-2xl border liquid-glass p-5 text-left transition hover:border-zinc-300 dark:hover:border-white/20"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-mono text-zinc-500">
@@ -207,7 +207,7 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
             <p className="text-sm font-mono text-zinc-500">
               {release.version} <span aria-hidden="true">·</span> {release.dateLabel}
             </p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
+            <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-zinc-950 dark:text-white sm:text-4xl">
               {release.title}
             </h1>
             {release.summary && (
@@ -254,7 +254,7 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
           </header>
 
           {/* Visual Release Announcement Card Preview */}
-          <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
+          <div className="rounded-2xl border liquid-glass p-4 sm:p-6">
             <div className="mx-auto max-w-md">
               <CardPreview card={releaseToCardState(release)} pulseKey={0} />
             </div>

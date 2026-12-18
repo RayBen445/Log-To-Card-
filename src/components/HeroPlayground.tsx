@@ -137,7 +137,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   unlimitedCreditsEnabled = false,
   createCardCost = 2,
 }) => {
-  const isPro = plan === 'pro';
+  const isPro = plan === 'pro' || plan === 'business';
   const isViewer = Boolean(activeTeamId && activeTeamRole === 'viewer');
   const isCreditBlocked =
     !unlimitedCreditsEnabled &&
@@ -686,7 +686,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               Card Studio <span aria-hidden="true" className="mx-1.5 text-zinc-300 dark:text-zinc-700">·</span> Kontyra
             </p>
             <h1
-              className="mt-1.5 sm:mt-2 font-sans font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+              className="mt-1.5 sm:mt-2 font-display font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
               style={{
                 fontSize: 'clamp(1.65rem, 3.6vw, 3rem)',
                 lineHeight: 1.08,
@@ -738,7 +738,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
 
         {/* Special Creation Mode Switcher */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] overflow-x-auto">
+          <div className="flex items-center gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10 overflow-x-auto">
             {(
               [
                 { id: 'quote', label: 'Quote', Icon: Quote },
@@ -791,8 +791,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 onClick={() => handleApplyTemplate(tpl)}
                 className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   locked
-                    ? 'border-zinc-200 bg-zinc-50 text-zinc-500 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-400'
-                    : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:border-zinc-600'
+                    ? 'border-zinc-200/80 liquid-glass-bar text-zinc-500 hover:border-zinc-300 dark:border-white/10 dark:text-zinc-400'
+                    : 'border-zinc-200/80 liquid-glass-subtle text-zinc-800 hover:border-zinc-400 dark:border-white/10 dark:text-zinc-200 dark:hover:border-white/25'
                 }`}
               >
                 {tpl.category === 'Festive' && !locked && (
@@ -852,7 +852,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-4 py-2.5 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
           >
             <span>
-              {proPrompt} Free Starter retains all 8 core themes, all 4 Festive Season themes, 5 core fonts, creation modes, and up to 100 saved cards when you have enough credits.
+              {proPrompt} Free accounts include 12 Core &amp; Festive themes, 5 core fonts, creation modes, and up to 100 saved cards. Upgrade to Pro ($9.99/mo) or Business ($24.99/mo) for 0-credit saves and full studio tools.
             </span>
             <button
               type="button"
@@ -864,17 +864,17 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           </div>
         )}
 
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 md:hidden dark:border-[#27272A] dark:bg-[#09090B]" role="group" aria-label="Studio mobile workspace view">
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 md:hidden dark:border-white/10" role="group" aria-label="Studio mobile workspace view">
           <button type="button" aria-pressed={mobileWorkspaceMode === 'edit'} onClick={() => setMobileWorkspaceMode('edit')} className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors ${mobileWorkspaceMode === 'edit' ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white' : 'text-zinc-500'}`}>Edit card</button>
           <button type="button" aria-pressed={mobileWorkspaceMode === 'preview'} onClick={() => setMobileWorkspaceMode('preview')} className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors ${mobileWorkspaceMode === 'preview' ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white' : 'text-zinc-500'}`}>Preview</button>
         </div>
 
         {/* Studio Workspace Surface */}
-        <div className="overflow-hidden rounded-2xl border border-zinc-200 dark:border-[#27272A] bg-white dark:bg-[#121215]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-zinc-200 dark:divide-[#27272A]">
+        <div className="overflow-hidden rounded-2xl border liquid-glass">
+          <div className="grid grid-cols-1 lg:grid-cols-12 lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/80 dark:divide-white/10">
             {/* Primary Artboard Stage */}
-            <div className={`lg:col-span-7 min-w-0 flex-col justify-between bg-zinc-50 dark:bg-[#0B0B0E] ${mobileWorkspaceMode === 'edit' ? 'hidden lg:flex' : 'flex'}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-2.5 sm:py-3">
+            <div className={`lg:col-span-7 min-w-0 flex-col justify-between bg-zinc-50/45 dark:bg-black/25 ${mobileWorkspaceMode === 'edit' ? 'hidden lg:flex' : 'flex'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-white/10 liquid-glass-subtle px-3.5 sm:px-6 py-2.5 sm:py-3">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 min-w-0 truncate">
                   <span className="hidden sm:inline font-medium text-zinc-900 dark:text-zinc-200">
                     Canvas
@@ -891,7 +891,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <div
                     role="group"
                     aria-label="Export resolution"
-                    className="inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                    className="inline-flex shrink-0 rounded-lg border border-zinc-200/80 liquid-glass-bar p-0.5 dark:border-white/10"
                   >
                     {([1, 2, 3, 4] as const).map((scaleOpt) => {
                       const active = activeScale === scaleOpt;
@@ -938,7 +938,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <div
                     role="group"
                     aria-label="Aspect ratio"
-                    className="inline-flex shrink-0 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                    className="inline-flex shrink-0 rounded-lg border border-zinc-200/80 liquid-glass-bar p-0.5 dark:border-white/10"
                   >
                     {(['1:1', '16:9', '4:5', '9:16', 'custom'] as CardAspectRatio[]).map(
                       (ratio) => {
@@ -1049,7 +1049,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               </div>
 
               {/* Action Bar */}
-              <div className="border-t border-zinc-200 dark:border-[#27272A] bg-white/85 dark:bg-[#121215]/75 px-3.5 sm:px-6 py-3 sm:py-3.5">
+              <div className="border-t border-zinc-200/80 dark:border-white/10 liquid-glass-subtle px-3.5 sm:px-6 py-3 sm:py-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
@@ -1169,7 +1169,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       >
                         {unlimitedCreditsEnabled
                           ? 'Save as New (No credit cost)'
-                          : `Save as New (${createCardCost} cr)`}
+                          : createCardCost === 0
+                            ? 'Save as New (0 cr)'
+                            : `Save as New (${createCardCost} cr)`}
                       </button>
                     )}
                     <button
@@ -1205,7 +1207,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                               ? 'Update Card (Free)'
                               : unlimitedCreditsEnabled
                                 ? 'Save to Account (Unlimited)'
-                                : `Save to Account (${createCardCost} cr)`}
+                                : createCardCost === 0
+                                  ? `Save to Account (0 cr · ${plan === 'business' ? 'Business' : 'Pro'})`
+                                  : `Save to Account (${createCardCost} cr)`}
                         </>
                       )}
                     </button>

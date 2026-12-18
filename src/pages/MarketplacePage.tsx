@@ -143,7 +143,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
             <Store className="h-3.5 w-3.5" />
             <span>Template Marketplace</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Ready-Made &amp; Community Templates
           </h1>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
@@ -151,16 +151,16 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10">
           {categories.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`min-h-[34px] rounded-lg border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 category === cat
-                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-400 dark:hover:text-white'
+                  ? 'bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-[#09090B]'
+                  : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
               }`}
             >
               {cat}
@@ -185,12 +185,20 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
           </div>
 
           {loading ? (
-            <div className="flex items-center gap-2 py-8 text-xs text-zinc-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading community templates...
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border liquid-glass p-4 space-y-3.5 animate-pulse"
+                >
+                  <div className="aspect-square w-full rounded-xl bg-zinc-200/70 dark:bg-white/5" />
+                  <div className="h-4 w-36 rounded bg-zinc-200/70 dark:bg-white/10" />
+                  <div className="h-3 w-24 rounded bg-zinc-200/70 dark:bg-white/10" />
+                </div>
+              ))}
             </div>
           ) : filteredCommunity.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50/50 p-8 text-center text-xs text-zinc-500 dark:border-[#27272A] dark:bg-[#121215]/40">
+            <div className="rounded-2xl border border-dashed border-zinc-300/80 liquid-glass-subtle p-8 text-center text-xs text-zinc-500 dark:border-white/15">
               No community templates published in this category yet.
             </div>
           ) : (
@@ -198,7 +206,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
               {filteredCommunity.map((tpl) => (
                 <article
                   key={tpl.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215]"
+                  className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5"
                 >
                   <CardPreview
                     pulseKey={0}
@@ -286,7 +294,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
             {filteredBuiltIn.map((tpl) => (
               <article
                 key={tpl.id}
-                className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215]"
+                className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5"
               >
                 <CardPreview
                   pulseKey={0}

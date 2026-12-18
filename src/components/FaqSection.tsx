@@ -12,22 +12,22 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Are my notes or exported cards uploaded to a server?',
     answer:
-      'No. All text balancing and PNG rendering happen locally inside your browser using the HTML5 Canvas API. Nothing you type in the generator is transmitted to or stored on Kontyra servers.',
+      'No. All text balancing and PNG rendering happen locally inside your browser using the HTML5 Canvas API. Nothing you type in the generator is transmitted to or stored on Kontyra servers unless you explicitly save a card or upload an asset.',
   },
   {
     question: 'What PNG resolutions and aspect ratios are supported?',
     answer:
-      'LogToCard exports lossless PNGs, with Pro export scales up to 4× the base size—for example, 4800 × 4800 px square cards and 6400 × 3600 px wide cards. Export sharpness for uploaded photos still depends on the source image resolution.',
+      'LogToCard exports lossless PNGs. Free accounts export at 1× base resolution, while Pro and Business support export scales up to 4×—for example, 4800 × 4800 px square cards and 6400 × 3600 px wide cards. Image exports never spend credits.',
   },
   {
-    question: 'How does Web-to-Card clipping work?',
+    question: 'How do Credits work across Free, Pro, and Business?',
     answer:
-      'Highlight any paragraph on an article, documentation page, or blog post and press ⌘⇧L (or Ctrl+Shift+L on Windows/Linux). LogToCard extracts the selected quote and source attribution into your card canvas automatically.',
+      'Free accounts receive 30 starter credits plus 10 promotional credits each month (capped at 30 unused promotional credits) and spend 2 credits per standard save or 30-day renewal across both Studio Cards and Scratch Cards. Active Pro ($9.99/month) and Business ($24.99/month) subscribers save and renew at 0 credits subject to fair-use protections, and purchased credits are always preserved across plan changes.',
   },
   {
     question: 'Can I remove or customize the LogToCard watermark?',
     answer:
-      'The LogToCard · Kontyra attribution mark is permanent across all cards. Upgrading to LogToCard Pro ($8/month) lets you customize your Brand Kit with your own handle, studio name, custom header watermark, and brand logo.',
+      'The LogToCard · Kontyra attribution mark is permanent across all cards. Upgrading to LogToCard Pro ($9.99/month) or Business ($24.99/month, up to 5 team members) unlocks Brand Kits with your own handle, studio name, custom header watermark, and brand logo.',
   },
 ];
 
@@ -45,14 +45,14 @@ export const FaqSection: React.FC = () => {
             FAQ
           </p>
           <h2
-            className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
             Common questions
           </h2>
         </RevealSection>
 
-        <RevealSection delay={0.05} className="divide-y divide-zinc-200 border-t border-b border-zinc-200 dark:divide-[#27272A] dark:border-[#27272A]">
+        <RevealSection delay={0.05} className="divide-y divide-zinc-200/80 border rounded-2xl liquid-glass px-5 sm:px-7 dark:divide-white/10">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             return (

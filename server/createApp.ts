@@ -6,11 +6,11 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
 import {
+  getRedirectUri,
+  isAllowedRequestOrigin,
   consumeOAuthState,
   createOAuthSessionCookie,
   createOAuthState,
-  getRedirectUri,
-  isAllowedRequestOrigin,
   readOAuthSessionCookie,
   renderOAuthCallbackHtml,
   SESSION_COOKIE_NAME,
@@ -36,7 +36,13 @@ import {
 import { CHANGELOG_RELEASES } from '../src/data/changelogs.ts';
 import type { ChangelogRelease } from '../src/data/changelogs.ts';
 import { LEGAL_DOCUMENT_VERSION } from '../src/data/legalVersions.ts';
-import { STARTER_SAVED_CARD_LIMIT } from '../src/types/credits.ts';
+import {
+  BUSINESS_SAVED_CARD_LIMIT,
+  PRO_MONTHLY_PRICE_USD,
+  BUSINESS_MONTHLY_PRICE_USD,
+  STARTER_SAVED_CARD_LIMIT,
+  type WorkspacePlanTier,
+} from '../src/types/credits.ts';
 import {
   normalizeCardImageLayers,
   normalizeCardShapes,
@@ -51,17 +57,22 @@ import {
   getDefaultPlatformConfig,
   getEffectiveProTrialExpiresAtMs,
   getEffectiveUserPlan,
+  getPlanStorageLimit,
   getUserCreditSummary,
+  grantPurchasedCredits,
   isOwnerUser,
+  isPaidPlan,
   normalizePlatformConfig,
   OFFICIAL_SYSTEM_USER_ID,
+  syncUserCreditBuckets,
 } from './creditsService.ts';
 import { registerCreditRoutes } from './creditsRoutes.ts';
 import {
+  applyUserPlanChange,
   computeInitialCardRetention,
   processCardRetention,
   renewCardRetention,
-  syncUserCardsRetentionOnPlanChange,
+  renewScratchCardRetention,
 } from './retentionService.ts';
 import { sanitizeSvgPayload } from './svgSanitizer.ts';
 import { isOwnedCardImageLayer } from './cardImageLayers.ts';
@@ -780,6 +791,9 @@ function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreDat
                 : Date.now(),
           }))
       : [],
+    processedBillingEvents: Array.isArray(parsed?.processedBillingEvents)
+      ? parsed.processedBillingEvents.filter((id): id is string => typeof id === 'string').slice(0, 5000)
+      : [],
     platformConfig: normalizePlatformConfig(parsed?.platformConfig || getDefaultPlatformConfig()),
   };
 }
@@ -1002,7 +1016,7 @@ interface TokenPayload {
   fn?: string;
   em?: string;
   pr?: 'local' | 'kontyra' | 'google';
-  pl?: 'starter' | 'pro';
+  pl?: WorkspacePlanTier;
   cw?: string;
   exp: number;
 }
@@ -1068,7 +1082,12 @@ function hydrateUserFromToken(payload: TokenPayload): StoredUser {
         : payload.pr === 'google'
           ? 'google'
           : 'local',
-    plan: payload.pl === 'pro' ? 'pro' : 'starter',
+    plan:
+      payload.pl === 'business'
+        ? 'business'
+        : payload.pl === 'pro'
+          ? 'pro'
+          : 'starter',
     customWatermark: payload.cw || '',
     salt: '',
     passwordHash: '',
@@ -1084,13 +1103,20 @@ function toPublicUser(
   user: StoredUser,
   proStorageLimit = 500,
   starterStorageLimit = STARTER_SAVED_CARD_LIMIT,
-  globalProTrialExpiresAtMs?: number | null
+  globalProTrialExpiresAtMs?: number | null,
+  businessStorageLimit = BUSINESS_SAVED_CARD_LIMIT
 ) {
   const now = Date.now();
   const plan = getEffectiveUserPlan(user, now, globalProTrialExpiresAtMs);
   const proTrialExpiresAtMs =
     getEffectiveProTrialExpiresAtMs(user, now, globalProTrialExpiresAtMs) ??
     user.proTrialExpiresAtMs;
+  const storageLimit =
+    plan === 'business'
+      ? businessStorageLimit
+      : plan === 'pro'
+        ? proStorageLimit
+        : starterStorageLimit;
   return {
     id: user.id,
     username: user.username,
@@ -1106,13 +1132,24 @@ function toPublicUser(
     basePlan: user.plan,
     customWatermark: user.customWatermark,
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
-    storageLimit: plan === 'pro' ? proStorageLimit : starterStorageLimit,
+    storageLimit,
     proTrialExpiresAtMs,
+    downgradeGraceExpiresAtMs: user.downgradeGraceExpiresAtMs ?? null,
+    downgradedFromPlan: user.downgradedFromPlan ?? null,
+    downgradeKeepCardIds: Array.isArray(user.downgradeKeepCardIds)
+      ? user.downgradeKeepCardIds
+      : [],
     themePreference:
-    user.themePreference === 'light' || user.themePreference === 'dark'
-      ? user.themePreference
-      : undefined,
-  creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
+      user.themePreference === 'light' || user.themePreference === 'dark'
+        ? user.themePreference
+        : undefined,
+    creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
+    promoCreditsBalance:
+      typeof user.promoCreditsBalance === 'number' ? user.promoCreditsBalance : undefined,
+    redeemedCreditsBalance:
+      typeof user.redeemedCreditsBalance === 'number' ? user.redeemedCreditsBalance : undefined,
+    purchasedCreditsBalance:
+      typeof user.purchasedCreditsBalance === 'number' ? user.purchasedCreditsBalance : undefined,
     totalCreditsReceived:
       typeof user.totalCreditsReceived === 'number' ? user.totalCreditsReceived : 30,
     totalCreditsSpent:
@@ -1632,7 +1669,7 @@ function cardUsesProFeatures(input: {
 }
 
 function maybeGrantProCreditAllocation(store: StoreData, user: StoredUser, now = Date.now()) {
-  if (user.plan !== 'pro' || user.id === OFFICIAL_SYSTEM_USER_ID) return;
+  if (!isPaidPlan(user.plan) || user.id === OFFICIAL_SYSTEM_USER_ID) return;
   const cfg = normalizePlatformConfig(store.platformConfig);
   const allocation = cfg.proCreditAllocation;
   if (!allocation || allocation <= 0) return;
@@ -1644,8 +1681,10 @@ function maybeGrantProCreditAllocation(store: StoreData, user: StoredUser, now =
   if (alreadyGranted) return;
 
   ensureUserCreditsInitialized(store, user, now);
+  syncUserCreditBuckets(store, user, now);
   const prevBalance = user.creditsBalance ?? 0;
   const nextBalance = prevBalance + allocation;
+  user.redeemedCreditsBalance = (user.redeemedCreditsBalance ?? 0) + allocation;
   user.creditsBalance = nextBalance;
   user.totalCreditsReceived = (user.totalCreditsReceived ?? 0) + allocation;
 
@@ -1760,11 +1799,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         enqueueRetentionCleanup(store, deleted, now);
       }
 
-      // Purge scratch cards expired for over 7 days (keeps recent expired links informative)
+      // Purge guest scratch cards expired for over 7 days (keeps recent expired links informative)
       if (Array.isArray(store.scratchCards)) {
         const purgeCutoff = now - 7 * 24 * 60 * 60 * 1000;
         store.scratchCards = store.scratchCards.filter(
-          (item) => item.expiresAtMs === null || item.expiresAtMs > purgeCutoff
+          (item) => !item.isGuest || item.expiresAtMs === null || item.expiresAtMs > purgeCutoff
         );
       }
 
@@ -1826,7 +1865,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   app.use('/api/media/upload', express.json({ limit: '5mb' }));
   app.use('/api/media/upload-asset', express.json({ limit: '5mb' }));
   app.use('/api/backgrounds/admin', express.json({ limit: '5mb' }));
-  app.use(express.json({ limit: '64kb' }));
+  app.use(
+    express.json({
+      limit: '64kb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
   app.use((req: Request, _res: Response, next: NextFunction) => {
     if (req.body === undefined || req.body === null || typeof req.body !== 'object' || Array.isArray(req.body)) {
       req.body = {};
@@ -2036,7 +2082,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
 
-    const { user, proStorageLimit, starterStorageLimit, globalProTrialExpiresAtMs } = await withStoreLock((store) => {
+    const { user, proStorageLimit, starterStorageLimit, globalProTrialExpiresAtMs, businessStorageLimit } = await withStoreLock((store) => {
       let existing = store.users.find((u) => u.id === session.userId);
       if (!existing) {
         existing = {
@@ -2060,6 +2106,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         proStorageLimit: cfg.proStorageLimit,
         starterStorageLimit: cfg.starterSavedCardLimit,
         globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+        businessStorageLimit: cfg.businessStorageLimit,
       };
     });
 
@@ -2071,7 +2118,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         user,
         proStorageLimit,
         starterStorageLimit,
-        globalProTrialExpiresAtMs
+        globalProTrialExpiresAtMs,
+        businessStorageLimit
       ),
     });
   });
@@ -2208,6 +2256,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         proStorageLimit: cfg.proStorageLimit,
         starterStorageLimit: cfg.starterSavedCardLimit,
         globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+        businessStorageLimit: cfg.businessStorageLimit,
       } as const;
     });
 
@@ -2223,7 +2272,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         signupResult.user,
         signupResult.proStorageLimit,
         signupResult.starterStorageLimit,
-        signupResult.globalProTrialExpiresAtMs
+        signupResult.globalProTrialExpiresAtMs,
+        signupResult.businessStorageLimit
       ),
     });
   });
@@ -2274,6 +2324,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       let proStorageLimit = currentConfig.proStorageLimit;
       let starterStorageLimit = currentConfig.starterSavedCardLimit;
       let globalProTrialExpiresAtMs = currentConfig.globalProTrialExpiresAtMs;
+      let businessStorageLimit = currentConfig.businessStorageLimit;
       const needsGlobalTrialSync = Boolean(
         user.plan === 'starter' &&
           globalProTrialExpiresAtMs &&
@@ -2292,12 +2343,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             proStorageLimit: lockedCfg.proStorageLimit,
             starterStorageLimit: lockedCfg.starterSavedCardLimit,
             globalProTrialExpiresAtMs: lockedCfg.globalProTrialExpiresAtMs,
+            businessStorageLimit: lockedCfg.businessStorageLimit,
           };
         });
         if (synced.user) user = synced.user;
         proStorageLimit = synced.proStorageLimit;
         starterStorageLimit = synced.starterStorageLimit;
         globalProTrialExpiresAtMs = synced.globalProTrialExpiresAtMs;
+        businessStorageLimit = synced.businessStorageLimit;
       }
 
       const token = signToken(user);
@@ -2307,7 +2360,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user,
           proStorageLimit,
           starterStorageLimit,
-          globalProTrialExpiresAtMs
+          globalProTrialExpiresAtMs,
+          businessStorageLimit
         ),
       });
     } catch (err) {
@@ -2352,6 +2406,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             user: existing,
             proStorageLimit: cfg.proStorageLimit,
             starterStorageLimit: cfg.starterSavedCardLimit,
+            businessStorageLimit: cfg.businessStorageLimit,
             globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
           } as const;
         }
@@ -2404,6 +2459,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: newUser,
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
@@ -2421,7 +2477,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           oauthResult.user,
           oauthResult.proStorageLimit,
           oauthResult.starterStorageLimit,
-          oauthResult.globalProTrialExpiresAtMs
+          oauthResult.globalProTrialExpiresAtMs,
+          oauthResult.businessStorageLimit
         ),
       });
     } catch (err) {
@@ -2446,7 +2503,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           freshUser,
           cfg.proStorageLimit,
           cfg.starterSavedCardLimit,
-          cfg.globalProTrialExpiresAtMs
+          cfg.globalProTrialExpiresAtMs,
+          cfg.businessStorageLimit
         ),
       });
     }
@@ -2461,7 +2519,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const body = (req.body || {}) as Record<string, unknown>;
-      const plan = body['plan'] === 'pro' ? 'pro' : 'starter';
+      const plan: WorkspacePlanTier =
+        body['plan'] === 'business'
+          ? 'business'
+          : body['plan'] === 'pro'
+            ? 'pro'
+            : 'starter';
       const customWatermark =
         typeof body['customWatermark'] === 'string'
           ? body['customWatermark'].trim().slice(0, 48)
@@ -2478,17 +2541,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const nextPlan = isOwnerUser(currentUser) ? plan : currentUser.plan;
         store.users[idx] = {
           ...currentUser,
-          plan: nextPlan,
           customWatermark: brandKit.watermarkText || customWatermark,
           brandKit,
         };
-        syncUserCardsRetentionOnPlanChange(store, store.users[idx]);
+        applyUserPlanChange(store, store.users[idx], nextPlan);
         maybeGrantProCreditAllocation(store, store.users[idx]);
         const cfg = normalizePlatformConfig(store.platformConfig);
         return {
           user: store.users[idx],
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
@@ -2501,7 +2564,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           result.user,
           result.proStorageLimit,
           result.starterStorageLimit,
-          result.globalProTrialExpiresAtMs
+          result.globalProTrialExpiresAtMs,
+          result.businessStorageLimit
         ),
       });
     }
@@ -2548,9 +2612,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           nextFullName = trimmed;
         }
 
-        const nextPlan =
+        const nextPlan: WorkspacePlanTier =
           isOwnerUser(current) &&
-          (body['plan'] === 'pro' || body['plan'] === 'starter')
+          (body['plan'] === 'business' || body['plan'] === 'pro' || body['plan'] === 'starter')
             ? body['plan']
             : current.plan;
         let nextThemePreference = current.themePreference;
@@ -2666,16 +2730,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           fullName: nextFullName,
           themePreference: nextThemePreference,
           bio: nextBio,
-
           profilePhotoUrl: nextProfilePhotoUrl,
           socialLinks,
           featuredCardIds,
-          plan: nextPlan,
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
           brandKit: nextBrandKit,
         };
         if (nextPlan !== current.plan) {
-          syncUserCardsRetentionOnPlanChange(store, store.users[idx]);
+          applyUserPlanChange(store, store.users[idx], nextPlan);
         }
         maybeGrantProCreditAllocation(store, store.users[idx]);
         const cfg = normalizePlatformConfig(store.platformConfig);
@@ -2683,6 +2745,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: store.users[idx],
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
@@ -2695,7 +2758,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           result.user,
           result.proStorageLimit,
           result.starterStorageLimit,
-          result.globalProTrialExpiresAtMs
+          result.globalProTrialExpiresAtMs,
+          result.businessStorageLimit
         ),
       });
     }
@@ -2755,6 +2819,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user: store.users[idx],
           proStorageLimit: cfg.proStorageLimit,
           starterStorageLimit: cfg.starterSavedCardLimit,
+          businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         } as const;
       });
@@ -2768,7 +2833,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           result.user,
           result.proStorageLimit,
           result.starterStorageLimit,
-          result.globalProTrialExpiresAtMs
+          result.globalProTrialExpiresAtMs,
+          result.businessStorageLimit
         ),
       });
     }
@@ -3272,7 +3338,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return {
           ...c,
           ownerUsername: c.ownerUsername || owner?.username || undefined,
-          ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner, now, globalTrialExpiry) === 'pro'),
+          ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, now, globalTrialExpiry))),
         };
       });
 
@@ -3304,7 +3370,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     res.json({ card: {
       id: card.id,
       ownerUsername: card.ownerUsername || owner?.username || '',
-      ownerIsPro: Boolean(owner && getEffectiveUserPlan(owner, Date.now(), globalTrialExpiry) === 'pro'),
+      ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, Date.now(), globalTrialExpiry))),
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -4157,13 +4223,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         if (
-          userPlan !== 'pro' &&
+          !isPaidPlan(userPlan) &&
           cardUsesProFeatures({ theme, font, customFontFamily, layout, textLayers })
         ) {
           return {
             errorStatus: 403,
             error:
-              'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro workspace.',
+              'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro or Business workspace.',
           } as const;
         }
 
@@ -4195,16 +4261,21 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           }
         }
 
-        const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
-        const limit =
-          userPlan === 'pro' ? cfg.proStorageLimit : cfg.starterSavedCardLimit;
+        const personalCardCount = store.cards.filter((c) => c.ownerId === userId && !c.teamId).length;
+        const personalScratchCount = (store.scratchCards || []).filter(
+          (s) => !s.isGuest && s.ownerId === userId
+        ).length;
+        const userCardCount = personalCardCount + personalScratchCount;
+        const limit = getPlanStorageLimit(userPlan, cfg);
         if (!teamId && userCardCount >= limit) {
+          const planName =
+            userPlan === 'business' ? 'Business' : userPlan === 'pro' ? 'Pro' : 'Free';
           return {
             errorStatus: 403,
             error:
-              userPlan === 'pro'
-                ? `You have reached the ${limit}-card Pro storage limit.`
-                : `Starter supports up to ${limit} saved cards. Remove an older card to make room.`,
+              isPaidPlan(userPlan)
+                ? `You have reached the ${limit}-card ${planName} storage limit.`
+                : `Free supports up to ${limit} saved cards. Remove an older card or upgrade to Pro/Business to store more.`,
           } as const;
         }
 
@@ -4383,13 +4454,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           body['shapes'] !== undefined ? normalizeCardShapes(body['shapes']) : current.shapes || [];
 
         if (
-          callerPlan !== 'pro' &&
+          !isPaidPlan(callerPlan) &&
           cardUsesProFeatures({ theme, font, customFontFamily, layout, textLayers })
         ) {
           return {
             errorStatus: 403,
             error:
-              'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro workspace.',
+              'Premium themes, fonts, custom font uploads, and Pro layout alignment options require a Pro or Business workspace.',
           } as const;
         }
 
@@ -4596,7 +4667,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         if (
-          userPlan !== 'pro' &&
+          !isPaidPlan(userPlan) &&
           cardUsesProFeatures({
             theme: source.theme,
             font: source.font,
@@ -4608,17 +4679,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return {
             errorStatus: 403,
             error:
-              'This card uses Pro typography or theme settings and cannot be duplicated on a Starter plan.',
+              'This card uses Pro typography or theme settings and cannot be duplicated on a Free plan.',
           } as const;
         }
 
-        const limit =
-          userPlan === 'pro' ? cfg.proStorageLimit : cfg.starterSavedCardLimit;
-        const userCardCount = store.cards.filter((c) => c.ownerId === userId).length;
+        const limit = getPlanStorageLimit(userPlan, cfg);
+        const personalCardCount = store.cards.filter((c) => c.ownerId === userId && !c.teamId).length;
+        const personalScratchCount = (store.scratchCards || []).filter(
+          (s) => !s.isGuest && s.ownerId === userId
+        ).length;
+        const userCardCount = personalCardCount + personalScratchCount;
         if (!source.teamId && userCardCount >= limit) {
           return {
             errorStatus: 403,
-            error: `Storage limit reached. Starter supports up to ${cfg.starterSavedCardLimit} saved cards; remove an older card or upgrade to Pro.`,
+            error: `Storage limit reached (${limit} saved cards). Remove an older card or upgrade your plan to make room.`,
           } as const;
         }
 
@@ -4758,7 +4832,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           cfg.globalProTrialExpiresAtMs
         );
         if (
-          callerPlan !== 'pro' &&
+          !isPaidPlan(callerPlan) &&
           cardUsesProFeatures({
             theme: targetVersion.theme,
             font: targetVersion.font,
@@ -5224,6 +5298,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 403, error: 'Only team owners can invite members.' } as const;
         }
 
+        const teamOwner = store.users.find((u) => u.id === team.ownerId);
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
+        if (teamOwner?.plan !== 'business') {
+          return {
+            errorStatus: 403,
+            error: `Shared teams of up to ${memberCap} members require a Business plan.`,
+          } as const;
+        }
+        if (team.members.length >= memberCap) {
+          return {
+            errorStatus: 403,
+            error: `Business team workspaces include up to ${memberCap} members. Remove a member before inviting another.`,
+          } as const;
+        }
+
         const invited = store.users.find(
           (u) => u.username === identifier || u.email === identifier
         );
@@ -5379,7 +5469,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
 
     const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
-    const isCreatorPro = getEffectiveUserPlan(user, Date.now(), globalTrialExpiry) === 'pro';
+    const isCreatorPro = isPaidPlan(getEffectiveUserPlan(user, Date.now(), globalTrialExpiry));
     const publicCards = store.cards
       .filter((c) => c.ownerId === user.id && c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
@@ -6182,14 +6272,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ? body['visibility']
         : 'public';
 
-    let resolvedUser: StoredUser | undefined;
+    const idempotencyKey =
+      typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()
+        ? body['idempotencyKey'].trim().slice(0, 128)
+        : undefined;
+
+    let verifiedTokenPayload: TokenPayload | null = null;
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      const payload = verifyToken(authHeader.slice(7).trim());
-      if (payload) {
-        const snapshot = await readStoreAsync();
-        resolvedUser = snapshot.users.find((u) => u.id === payload.uid) || hydrateUserFromToken(payload);
-      }
+      verifiedTokenPayload = verifyToken(authHeader.slice(7).trim());
+    }
+
+    if (!verifiedTokenPayload && requestedVisibility !== 'public') {
+      res.status(401).json({ error: 'Sign in to create a private or Close Friends scratch card.' });
+      return;
     }
 
     const now = Date.now();
@@ -6198,63 +6294,215 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ? Math.min(24, Math.max(1, Math.round(body['guestHours'])))
         : 24;
 
-    let expiresAtMs: number | null = now + guestHoursRaw * 60 * 60 * 1000;
-    if (resolvedUser) {
-      const snapshot = await readStoreAsync();
-      const cfg = normalizePlatformConfig(snapshot.platformConfig);
-      const effectivePlan = getEffectiveUserPlan(resolvedUser, now, cfg.globalProTrialExpiresAtMs);
-      expiresAtMs =
-        effectivePlan === 'pro'
-          ? null
-          : now + Math.max(1, cfg.freeRetentionDays) * 24 * 60 * 60 * 1000;
-    }
-
-    if (!resolvedUser && requestedVisibility !== 'public') {
-      res.status(401).json({ error: 'Sign in to create a private or Close Friends scratch card.' });
+    if (!verifiedTokenPayload) {
+      const editKey = crypto.randomBytes(16).toString('hex');
+      const scratchCard: StoredScratchCard = {
+        id: `scr_${crypto.randomBytes(6).toString('hex')}`,
+        ownerId: undefined,
+        ownerUsername: undefined,
+        isGuest: true,
+        visibility: requestedVisibility,
+        editKey,
+        coverPrompt,
+        headerBadge,
+        ...normalizeScratchOptions(body),
+        foilStyle,
+        logoVariant,
+        revealMessage,
+        attribution,
+        theme,
+        font,
+        aspectRatio,
+        layout,
+        scratchedCount: 0,
+        createdAtMs: now,
+        updatedAtMs: now,
+        expiresAtMs: now + guestHoursRaw * 60 * 60 * 1000,
+      };
+      await withStoreLock((store) => {
+        if (!Array.isArray(store.scratchCards)) store.scratchCards = [];
+        store.scratchCards.unshift(scratchCard);
+      });
+      res.status(201).json({
+        scratchCard: sanitizeScratchCardForResponse(scratchCard),
+        editToken: editKey,
+      });
       return;
     }
 
-    const editKey = !resolvedUser ? crypto.randomBytes(16).toString('hex') : undefined;
-    const scratchCard: StoredScratchCard = {
-      id: `scr_${crypto.randomBytes(6).toString('hex')}`,
-      ownerId: resolvedUser?.id,
-      ownerUsername: resolvedUser?.username,
-      isGuest: !resolvedUser,
-      visibility: requestedVisibility,
-      editKey,
-      coverPrompt,
-      headerBadge,
-      ...normalizeScratchOptions(body),
-      foilStyle,
-      logoVariant,
-      revealMessage,
-      attribution,
-      theme,
-      font,
-      aspectRatio,
-      layout,
-      scratchedCount: 0,
-      createdAtMs: now,
-      updatedAtMs: now,
-      expiresAtMs,
-    };
-
-    await withStoreLock((store) => {
-      if (!Array.isArray(store.scratchCards)) store.scratchCards = [];
-      store.scratchCards.unshift(scratchCard);
-      if (store.scratchCards.length > 2000) {
-        const purgeCutoff = now - 7 * 24 * 60 * 60 * 1000;
-        store.scratchCards = store.scratchCards.filter(
-          (item) => item.expiresAtMs === null || item.expiresAtMs > purgeCutoff
-        );
+    const authedUid = verifiedTokenPayload.uid;
+    const outcome = await withStoreLock((store) => {
+      let resolvedUser = store.users.find((u) => u.id === authedUid);
+      if (!resolvedUser && verifiedTokenPayload?.un) {
+        resolvedUser = hydrateUserFromToken(verifiedTokenPayload);
+        store.users.push(resolvedUser);
       }
+      if (!resolvedUser) {
+        return { errorStatus: 401, error: 'Account not found.' } as const;
+      }
+      ensureUserCreditsInitialized(store, resolvedUser, now);
+      if (!Array.isArray(store.scratchCards)) store.scratchCards = [];
+
+      if (idempotencyKey) {
+        const existingTxn = store.creditLedger.find(
+          (t) =>
+            t.userId === resolvedUser!.id &&
+            t.type === 'card_create' &&
+            t.idempotencyKey === idempotencyKey &&
+            t.status === 'completed'
+        );
+        if (existingTxn) {
+          const existingScratch = store.scratchCards.find(
+            (s) => s.id === existingTxn.referenceId
+          );
+          if (existingScratch) {
+            return {
+              scratchCard: existingScratch,
+              creditSummary: getUserCreditSummary(store, resolvedUser.id, now),
+              deduplicated: true,
+            } as const;
+          }
+        }
+      }
+
+      const cfg = normalizePlatformConfig(store.platformConfig);
+      const effectivePlan = getEffectiveUserPlan(
+        resolvedUser,
+        now,
+        cfg.globalProTrialExpiresAtMs
+      );
+      if (
+        !isPaidPlan(effectivePlan) &&
+        cardUsesProFeatures({ theme, font, layout })
+      ) {
+        return {
+          errorStatus: 403,
+          error:
+            'Premium themes, fonts, and Pro layout alignment options require a Pro or Business workspace.',
+        } as const;
+      }
+
+      const personalCardCount = store.cards.filter(
+        (c) => c.ownerId === resolvedUser!.id && !c.teamId
+      ).length;
+      const personalScratchCount = store.scratchCards.filter(
+        (s) => !s.isGuest && s.ownerId === resolvedUser!.id
+      ).length;
+      const storageLimit = getPlanStorageLimit(effectivePlan, cfg);
+      if (personalCardCount + personalScratchCount >= storageLimit) {
+        const planLabel =
+          effectivePlan === 'business'
+            ? 'Business'
+            : effectivePlan === 'pro'
+              ? 'Pro'
+              : 'Free';
+        return {
+          errorStatus: 403,
+          error: isPaidPlan(effectivePlan)
+            ? `You have reached the ${storageLimit}-card ${planLabel} storage limit.`
+            : `Free supports up to ${storageLimit} saved cards. Remove an older card or upgrade to Pro/Business to store more.`,
+        } as const;
+      }
+
+      const scratchId = `scr_${crypto.randomBytes(6).toString('hex')}`;
+      const charge = chargeUserCredits(store, {
+        userId: resolvedUser.id,
+        amount: cfg.cardCreateCost,
+        type: 'card_create',
+        description: 'Created new scratch card',
+        referenceId: scratchId,
+        idempotencyKey,
+        now,
+        metadata: { scratchCardId: scratchId },
+      });
+      if (!charge.ok) {
+        return { errorStatus: charge.status, error: charge.error } as const;
+      }
+
+      const retention = computeInitialCardRetention(store, resolvedUser, now);
+      const scratchCard: StoredScratchCard = {
+        id: scratchId,
+        ownerId: resolvedUser.id,
+        ownerUsername: resolvedUser.username,
+        isGuest: false,
+        visibility: requestedVisibility,
+        coverPrompt,
+        headerBadge,
+        ...normalizeScratchOptions(body),
+        foilStyle,
+        logoVariant,
+        revealMessage,
+        attribution,
+        theme,
+        font,
+        aspectRatio,
+        layout,
+        scratchedCount: 0,
+        createdAtMs: now,
+        updatedAtMs: now,
+        expiresAtMs: retention.expiresAtMs,
+        retentionDays: retention.retentionDays,
+        proTrialExpiresAtMs: getEffectiveProTrialExpiresAtMs(
+          resolvedUser,
+          now,
+          cfg.globalProTrialExpiresAtMs
+        ),
+      };
+      store.scratchCards.unshift(scratchCard);
+      return {
+        scratchCard,
+        creditSummary: getUserCreditSummary(store, resolvedUser.id, now),
+        deduplicated: false,
+      } as const;
     });
 
-    res.status(201).json({
-      scratchCard: sanitizeScratchCardForResponse(scratchCard),
-      ...(editKey ? { editToken: editKey } : {}),
+    if ('error' in outcome) {
+      res.status(outcome.errorStatus ?? 400).json({ error: outcome.error });
+      return;
+    }
+
+    res.status(outcome.deduplicated ? 200 : 201).json({
+      scratchCard: sanitizeScratchCardForResponse(outcome.scratchCard),
+      creditSummary: outcome.creditSummary,
+      deduplicated: outcome.deduplicated,
     });
   });
+
+  app.post(
+    '/api/scratch/:id/renew',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const scratchCardId = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const idempotencyKey =
+        typeof body['idempotencyKey'] === 'string' && body['idempotencyKey'].trim()
+          ? body['idempotencyKey'].trim().slice(0, 128)
+          : undefined;
+
+      const outcome = await withStoreLock((store) =>
+        renewScratchCardRetention(store, {
+          userId,
+          scratchCardId,
+          idempotencyKey,
+        })
+      );
+      if (!outcome.ok) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      res.json({
+        scratchCard: sanitizeScratchCardForResponse(outcome.scratchCard),
+        transaction: outcome.transaction,
+        creditSummary: outcome.creditSummary,
+        deduplicated: outcome.deduplicated,
+      });
+    }
+  );
 
   app.get('/api/scratch/:id', async (req: Request, res: Response) => {
     const id = String(req.params['id'] || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -6507,6 +6755,235 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
     res.json({ scratchedCount: outcome.scratchedCount });
+  });
+
+  // --- Paystack Billing Readiness & Verified Webhook Routes ---
+  app.get('/api/billing/status', (_req: Request, res: Response) => {
+    const secretConfigured = Boolean((process.env['PAYSTACK_SECRET_KEY'] || '').trim());
+    const proPlanConfigured = Boolean((process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim());
+    const businessPlanConfigured = Boolean(
+      (process.env['PAYSTACK_BUSINESS_PLAN_CODE'] || '').trim()
+    );
+    const publicKey = (process.env['PAYSTACK_PUBLIC_KEY'] || '').trim();
+    res.json({
+      provider: secretConfigured ? 'paystack' : 'unconfigured',
+      paystackConfigured: secretConfigured,
+      proPlanConfigured,
+      businessPlanConfigured,
+      publicKey: secretConfigured && publicKey ? publicKey : undefined,
+      plans: {
+        free: { priceUsd: 0, storageLimit: STARTER_SAVED_CARD_LIMIT },
+        pro: { priceUsd: PRO_MONTHLY_PRICE_USD, storageLimit: 500 },
+        business: { priceUsd: BUSINESS_MONTHLY_PRICE_USD, storageLimit: BUSINESS_SAVED_CARD_LIMIT },
+      },
+    });
+  });
+
+  app.post(
+    '/api/billing/paystack/initialize',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const secretKey = (process.env['PAYSTACK_SECRET_KEY'] || '').trim();
+      if (!secretKey) {
+        res.status(503).json({
+          error:
+            'Paystack billing is not configured on this server yet. Add PAYSTACK_SECRET_KEY in environment secrets to enable checkout.',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const targetPlan = body['plan'];
+      if (targetPlan !== 'pro' && targetPlan !== 'business') {
+        res.status(400).json({ error: 'Select a valid paid plan: pro or business.' });
+        return;
+      }
+
+      const planCode =
+        targetPlan === 'business'
+          ? (process.env['PAYSTACK_BUSINESS_PLAN_CODE'] || '').trim()
+          : (process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim();
+      const amountSubunits =
+        targetPlan === 'business'
+          ? Math.round(BUSINESS_MONTHLY_PRICE_USD * 100)
+          : Math.round(PRO_MONTHLY_PRICE_USD * 100);
+
+      const reference = `ltc_${targetPlan}_${req.authUser.id}_${crypto.randomBytes(6).toString('hex')}`;
+      const payload: Record<string, unknown> = {
+        email: req.authUser.email || `${req.authUser.username}@users.logtocard.app`,
+        amount: amountSubunits,
+        reference,
+        metadata: {
+          userId: req.authUser.id,
+          username: req.authUser.username,
+          targetPlan,
+        },
+      };
+      if (planCode) {
+        payload['plan'] = planCode;
+      }
+
+      try {
+        const paystackResp = await fetch('https://api.paystack.co/transaction/initialize', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10000),
+        });
+        const parsed = (await paystackResp.json()) as {
+          status?: boolean;
+          message?: string;
+          data?: { authorization_url?: string; access_code?: string; reference?: string };
+        };
+        if (!paystackResp.ok || !parsed.status || !parsed.data?.authorization_url) {
+          res.status(502).json({
+            error: parsed.message || 'Paystack checkout initialization failed.',
+          });
+          return;
+        }
+        res.json({
+          authorizationUrl: parsed.data.authorization_url,
+          accessCode: parsed.data.access_code,
+          reference: parsed.data.reference || reference,
+        });
+      } catch (err) {
+        console.error('Paystack initialize error:', err);
+        res.status(502).json({ error: 'Unable to reach Paystack checkout right now.' });
+      }
+    }
+  );
+
+  app.post('/api/billing/paystack/webhook', async (req: Request, res: Response) => {
+    const secretKey = (process.env['PAYSTACK_SECRET_KEY'] || '').trim();
+    if (!secretKey) {
+      res.status(503).json({ error: 'Paystack webhook secret is not configured.' });
+      return;
+    }
+
+    const sigHeader = req.headers['x-paystack-signature'];
+    const providedSig = typeof sigHeader === 'string' ? sigHeader.trim().toLowerCase() : '';
+    const rawBuf =
+      (req as Request & { rawBody?: Buffer }).rawBody ||
+      Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+    const expectedSig = crypto
+      .createHmac('sha512', secretKey)
+      .update(rawBuf)
+      .digest('hex')
+      .toLowerCase();
+
+    const sigA = Buffer.from(providedSig, 'utf8');
+    const sigB = Buffer.from(expectedSig, 'utf8');
+    if (!providedSig || sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) {
+      res.status(401).json({ error: 'Invalid Paystack webhook signature.' });
+      return;
+    }
+
+    const payload = (req.body || {}) as {
+      event?: string;
+      data?: {
+        id?: string | number;
+        reference?: string;
+        subscription_code?: string;
+        customer?: { email?: string; customer_code?: string };
+        plan?: { plan_code?: string };
+        metadata?: {
+          userId?: string;
+          targetPlan?: string;
+          creditAmount?: number;
+        };
+      };
+    };
+
+    const eventName = typeof payload.event === 'string' ? payload.event : '';
+    const eventData = payload.data || {};
+    const eventKey = `${eventName}:${String(
+      eventData.reference || eventData.subscription_code || eventData.id || ''
+    )}`;
+
+    await withStoreLock((store) => {
+      if (!Array.isArray(store.processedBillingEvents)) {
+        store.processedBillingEvents = [];
+      }
+      if (eventKey && !eventKey.endsWith(':') && store.processedBillingEvents.includes(eventKey)) {
+        return;
+      }
+
+      const metaUserId = eventData.metadata?.userId;
+      const customerEmail = eventData.customer?.email?.trim().toLowerCase();
+      const user =
+        (metaUserId ? store.users.find((u) => u.id === metaUserId) : undefined) ||
+        (customerEmail
+          ? store.users.find((u) => u.email.trim().toLowerCase() === customerEmail)
+          : undefined);
+
+      if (!user) {
+        return;
+      }
+
+      if (eventData.customer?.customer_code) {
+        user.paystackCustomerCode = eventData.customer.customer_code;
+      }
+      if (eventData.subscription_code) {
+        user.paystackSubscriptionCode = eventData.subscription_code;
+      }
+
+      const proPlanCode = (process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim();
+      const businessPlanCode = (process.env['PAYSTACK_BUSINESS_PLAN_CODE'] || '').trim();
+      const incomingPlanCode = (eventData.plan?.plan_code || '').trim();
+      const metaTarget = eventData.metadata?.targetPlan;
+
+      let resolvedTargetPlan: WorkspacePlanTier | null = null;
+      if (metaTarget === 'business' || (businessPlanCode && incomingPlanCode === businessPlanCode)) {
+        resolvedTargetPlan = 'business';
+      } else if (metaTarget === 'pro' || (proPlanCode && incomingPlanCode === proPlanCode)) {
+        resolvedTargetPlan = 'pro';
+      }
+
+      const now = Date.now();
+      if (
+        (eventName === 'charge.success' || eventName === 'subscription.create') &&
+        resolvedTargetPlan
+      ) {
+        applyUserPlanChange(store, user, resolvedTargetPlan, now);
+      } else if (
+        eventName === 'charge.success' &&
+        typeof eventData.metadata?.creditAmount === 'number' &&
+        Number.isInteger(eventData.metadata.creditAmount) &&
+        eventData.metadata.creditAmount > 0
+      ) {
+        grantPurchasedCredits(store, {
+          userId: user.id,
+          amount: eventData.metadata.creditAmount,
+          referenceId: eventData.reference || `paystack_${now}`,
+          description: `Paystack credit bundle (+${eventData.metadata.creditAmount} credits)`,
+          idempotencyKey: eventData.reference
+            ? `paystack_credit:${eventData.reference}`
+            : undefined,
+          now,
+        });
+      } else if (
+        eventName === 'subscription.disable' ||
+        eventName === 'subscription.not_renew'
+      ) {
+        applyUserPlanChange(store, user, 'starter', now);
+      }
+
+      if (eventKey && !eventKey.endsWith(':')) {
+        store.processedBillingEvents.unshift(eventKey);
+        if (store.processedBillingEvents.length > 5000) {
+          store.processedBillingEvents = store.processedBillingEvents.slice(0, 5000);
+        }
+      }
+    });
+
+    res.json({ received: true });
   });
 
   app.use('/api', (_req: Request, res: Response) => {

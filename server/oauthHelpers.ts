@@ -8,7 +8,7 @@ export interface OAuthSessionPayload {
   username: string;
   fullName: string;
   email: string;
-  plan: 'starter' | 'pro';
+  plan: 'starter' | 'pro' | 'business';
   customWatermark: string;
   hasPassword: boolean;
   exp: number;

@@ -1,4 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
+import type { WorkspacePlanTier } from '../src/types/credits.ts';
 import {
   adminAdjustUserCredits,
   createRedeemCodesBatch,
@@ -11,7 +12,11 @@ import {
   removeOwnCredits,
   transferUserCredits,
 } from './creditsService.ts';
-import { syncUserCardsRetentionOnPlanChange } from './retentionService.ts';
+import {
+  applyUserPlanChange,
+  setUserDowngradeKeepSelection,
+  syncUserCardsRetentionOnPlanChange,
+} from './retentionService.ts';
 import type { StoreData, StoredUser } from './storeTypes.ts';
 
 export interface CreditRouteDeps {
@@ -80,6 +85,48 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
       await deps.runRetentionMaintenance?.();
       const summary = await deps.withStoreLock((store) => getUserCreditSummary(store, userId));
       res.json(summary);
+    }
+  );
+
+  // --- Downgrade Grace Period: Select Cards to Retain ---
+  app.put(
+    '/api/account/downgrade-selection',
+    (req, res, next) => void deps.requireAuth(req as AuthedReq, res, next),
+    async (req: AuthedReq, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawCardIds = body['cardIds'];
+      if (!Array.isArray(rawCardIds) || rawCardIds.length > 5000) {
+        res.status(400).json({ error: 'cardIds must be a list of card IDs.' });
+        return;
+      }
+      const cardIds = rawCardIds.filter((id): id is string => typeof id === 'string');
+      const result = await deps.withStoreLock((store) => {
+        const outcome = setUserDowngradeKeepSelection(store, {
+          userId,
+          cardIds,
+        });
+        if (!outcome.ok) return outcome;
+        return {
+          ok: true as const,
+          keepCardIds: outcome.keepCardIds,
+          limit: outcome.limit,
+          summary: getUserCreditSummary(store, userId),
+        };
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({
+        keepCardIds: result.keepCardIds,
+        limit: result.limit,
+        summary: result.summary,
+      });
     }
   );
 
@@ -750,7 +797,10 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
       const hasUnlimited = body['unlimitedCreditsEnabled'] !== undefined;
       if (
         (!hasPlan && !hasUnlimited) ||
-        (hasPlan && body['plan'] !== 'starter' && body['plan'] !== 'pro') ||
+        (hasPlan &&
+          body['plan'] !== 'starter' &&
+          body['plan'] !== 'pro' &&
+          body['plan'] !== 'business') ||
         (hasUnlimited && typeof body['unlimitedCreditsEnabled'] !== 'boolean')
       ) {
         res.status(400).json({ error: 'Specify a valid plan or unlimited-credit setting.' });
@@ -760,13 +810,11 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
       const updated = await deps.withStoreLock((store) => {
         const user = store.users.find((item) => item.id === req.authUser?.id);
         if (!user) return null;
-        const previousPlan = user.plan;
-        if (hasPlan) user.plan = body['plan'] as 'starter' | 'pro';
+        if (hasPlan) {
+          applyUserPlanChange(store, user, body['plan'] as WorkspacePlanTier);
+        }
         if (hasUnlimited) {
           user.ownerUnlimitedCreditsEnabled = body['unlimitedCreditsEnabled'] as boolean;
-        }
-        if (hasPlan && user.plan !== previousPlan) {
-          syncUserCardsRetentionOnPlanChange(store, user);
         }
         return {
           plan: user.plan,
@@ -834,6 +882,22 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             body['proStorageLimit'] !== undefined
               ? Number(body['proStorageLimit'])
               : current.proStorageLimit,
+          businessStorageLimit:
+            body['businessStorageLimit'] !== undefined
+              ? Number(body['businessStorageLimit'])
+              : current.businessStorageLimit,
+          businessTeamMemberLimit:
+            body['businessTeamMemberLimit'] !== undefined
+              ? Number(body['businessTeamMemberLimit'])
+              : current.businessTeamMemberLimit,
+          fairUseHourlyLimit:
+            body['fairUseHourlyLimit'] !== undefined
+              ? Number(body['fairUseHourlyLimit'])
+              : current.fairUseHourlyLimit,
+          fairUseDailyLimit:
+            body['fairUseDailyLimit'] !== undefined
+              ? Number(body['fairUseDailyLimit'])
+              : current.fairUseDailyLimit,
           starterSavedCardLimit:
             body['starterSavedCardLimit'] !== undefined
               ? Number(body['starterSavedCardLimit'])

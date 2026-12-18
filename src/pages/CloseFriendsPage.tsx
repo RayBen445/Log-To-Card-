@@ -133,9 +133,9 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
   if (!token) {
     return (
       <section className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
-        <div className="rounded-3xl border border-zinc-200 bg-white p-8 text-center dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-3xl border liquid-glass p-8 text-center">
           <Users className="mx-auto h-6 w-6 text-zinc-500" />
-          <h1 className="mt-4 text-xl font-bold text-zinc-950 dark:text-white">
+          <h1 className="mt-4 font-display text-xl font-bold text-zinc-950 dark:text-white">
             Your Close Friends feed
           </h1>
           <p className="mt-2 text-sm text-zinc-500">
@@ -155,12 +155,12 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
 
   return (
     <section className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-12">
-      <header className="mb-6 rounded-3xl border border-zinc-200 bg-zinc-50 p-5 dark:border-[#27272A] dark:bg-[#121215] sm:p-8">
+      <header className="mb-6 rounded-3xl border liquid-glass p-5 sm:p-8">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
           <Users className="h-4 w-4" />
           Creator community
         </div>
-        <h1 className="mt-3 text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
+        <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
           Close Friends
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-zinc-400">
@@ -168,7 +168,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
         </p>
       </header>
 
-      <section className="mb-8 space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
+      <section className="mb-8 space-y-4 rounded-2xl border liquid-glass p-4 sm:p-6">
         <div>
           <h2 className="text-base font-semibold text-zinc-950 dark:text-white">Manage Close Friends</h2>
           <p className="mt-1 text-xs leading-5 text-zinc-500">

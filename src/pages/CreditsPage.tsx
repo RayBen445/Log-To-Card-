@@ -26,7 +26,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
         <Coins className="h-4 w-4" />
         Credit wallet
       </div>
-      <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
+      <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
         Credits
       </h1>
       <p className="mt-2 max-w-2xl text-sm text-zinc-600 dark:text-zinc-400">
@@ -44,7 +44,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
         onSummaryUpdate={onSummaryUpdate}
       />
     ) : (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215]">
+      <div className="rounded-2xl border liquid-glass p-5">
         <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
           Sign in to view your credit wallet
         </h2>

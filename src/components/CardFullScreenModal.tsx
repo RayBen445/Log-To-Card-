@@ -87,12 +87,12 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={MOTION_FAST}
-          className="fixed inset-0 z-[90] flex flex-col bg-zinc-950/92 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
+          className="fixed inset-0 z-[90] flex flex-col bg-zinc-950/82 backdrop-blur-xl p-3 sm:p-6 overflow-y-auto"
           onClick={onClose}
         >
           {/* Floating Action Header */}
           <div
-            className="mx-auto flex w-full max-w-5xl flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/90 p-3 text-white shadow-xl"
+            className="mx-auto flex w-full max-w-5xl flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-white/15 bg-zinc-900/60 backdrop-blur-2xl p-3 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_40px_-14px_rgba(0,0,0,0.65)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-w-0">

@@ -40,6 +40,8 @@ type ActiveCreditPanel = 'ledger' | 'redeem' | 'offers' | 'transfer' | 'remove';
 
 const TYPE_LABELS: Record<CreditTransactionType, string> = {
   initial_grant: 'Initial Grant',
+  monthly_promo_grant: 'Monthly Promo Grant',
+  credit_purchase: 'Purchased Credits',
   legacy_card_adjustment: 'Existing Card Adjustment',
   card_create: 'New Card',
   card_renew: 'Retention Renewal',
@@ -359,7 +361,9 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             {summary?.unlimitedCreditsEnabled
               ? 'Owner unlimited mode: creation and retention costs are waived · Transfers use your actual balance'
-              : `New card: ${summary?.costs.createCard ?? 2} credits · Renew 30d: ${summary?.costs.renewRetention ?? 2} credits · Edit card: Free · Download PNG: Free`}
+              : summary?.plan === 'pro' || summary?.plan === 'business'
+                ? `${summary.plan === 'business' ? 'Business' : 'Pro'} plan: standard saves & 30d renewals are 0 credits (fair-use protections apply) · Edits, previews & exports are free`
+                : `New card: ${summary?.costs.createCard ?? 2} credits · Renew 30d: ${summary?.costs.renewRetention ?? 2} credits · Edit card & PNG export: Free`}
           </p>
         </div>
 
@@ -385,6 +389,11 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
                 : summary.balance
               : '—'}
           </div>
+          {summary?.buckets && (
+            <div className="mt-1 text-[10px] text-zinc-500 tabular-nums">
+              Promo {summary.buckets.promotional} · Redeemed {summary.buckets.redeemed} · Purchased {summary.buckets.purchased}
+            </div>
+          )}
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
           <div className="text-[11px] font-medium text-zinc-500">Total Received</div>
@@ -399,9 +408,11 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
           </div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
-          <div className="text-[11px] font-medium text-zinc-500">Initial Free Allocation</div>
+          <div className="text-[11px] font-medium text-zinc-500">Monthly Promo &amp; Protection</div>
           <div className="mt-1 text-xs font-medium text-zinc-800 dark:text-zinc-200 leading-snug">
-            30 credits granted once. Existing uncharged cards count toward the allowance; credits do not restore after depletion.
+            {summary?.buckets
+              ? `Free gets 30 starter + ${summary.buckets.monthlyPromoGrant}/mo promo (cap ${summary.buckets.promotionalCap}). Purchased credits stay safe across plan changes.`
+              : '30 starter credits + 10 monthly promo credits (capped at 30 unused). Purchased credits stay safe across plan changes.'}
           </div>
         </div>
       </div>

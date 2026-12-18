@@ -26,6 +26,7 @@ import {
   PlatformConfig,
   RedeemCodeRecord,
   RedemptionAttempt,
+  WorkspacePlanTier,
 } from '../types/credits';
 
 interface OwnerCreditsAdminProps {
@@ -75,12 +76,20 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [warningDaysInput, setWarningDaysInput] = useState('7, 3, 1');
   const [autoDeleteExpired, setAutoDeleteExpired] = useState(true);
   const [proStorageInput, setProStorageInput] = useState('500');
+  const [businessStorageInput, setBusinessStorageInput] = useState('2500');
+  const [businessTeamLimitInput, setBusinessTeamLimitInput] = useState('5');
   const [starterStorageInput, setStarterStorageInput] = useState('100');
   const [cardCreateCostInput, setCardCreateCostInput] = useState('2');
+  const [cardRenewCostInput, setCardRenewCostInput] = useState('2');
+  const [monthlyPromoInput, setMonthlyPromoInput] = useState('10');
+  const [promoCapInput, setPromoCapInput] = useState('30');
+  const [downgradeGraceInput, setDowngradeGraceInput] = useState('30');
+  const [fairUseHourlyInput, setFairUseHourlyInput] = useState('120');
+  const [fairUseDailyInput, setFairUseDailyInput] = useState('600');
   const [proCreditsInput, setProCreditsInput] = useState('');
   const [purchasesEnabled, setPurchasesEnabled] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
-  const [ownerPlan, setOwnerPlan] = useState<'starter' | 'pro'>('starter');
+  const [ownerPlan, setOwnerPlan] = useState<WorkspacePlanTier>('starter');
   const [unlimitedCreditsEnabled, setUnlimitedCreditsEnabled] = useState(false);
   const [savingOwnerEntitlements, setSavingOwnerEntitlements] = useState(false);
   const [trialDays, setTrialDays] = useState('7');
@@ -120,8 +129,16 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         );
         setAutoDeleteExpired(res.config.autoDeleteExpiredCards !== false);
         setProStorageInput(String(res.config.proStorageLimit));
+        setBusinessStorageInput(String(res.config.businessStorageLimit ?? 2500));
+        setBusinessTeamLimitInput(String(res.config.businessTeamMemberLimit ?? 5));
         setStarterStorageInput(String(res.config.starterSavedCardLimit));
         setCardCreateCostInput(String(res.config.cardCreateCost));
+        setCardRenewCostInput(String(res.config.cardRenewCost ?? 2));
+        setMonthlyPromoInput(String(res.config.freeMonthlyPromoCredits ?? 10));
+        setPromoCapInput(String(res.config.freePromoCreditCap ?? 30));
+        setDowngradeGraceInput(String(res.config.downgradeGraceDays ?? 30));
+        setFairUseHourlyInput(String(res.config.fairUseHourlyLimit ?? 120));
+        setFairUseDailyInput(String(res.config.fairUseDailyLimit ?? 600));
         setProCreditsInput(
           res.config.proCreditAllocation !== null ? String(res.config.proCreditAllocation) : ''
         );
@@ -277,8 +294,16 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         retentionWarningDays: parsedWarningDays.length > 0 ? parsedWarningDays : [7, 3, 1],
         autoDeleteExpiredCards: autoDeleteExpired,
         proStorageLimit: Number(proStorageInput) || 500,
+        businessStorageLimit: Number(businessStorageInput) || 2500,
+        businessTeamMemberLimit: Number(businessTeamLimitInput) || 5,
         starterSavedCardLimit: Number(starterStorageInput),
         cardCreateCost: Number(cardCreateCostInput),
+        cardRenewCost: Number(cardRenewCostInput),
+        freeMonthlyPromoCredits: Number(monthlyPromoInput),
+        freePromoCreditCap: Number(promoCapInput),
+        downgradeGraceDays: Number(downgradeGraceInput) || 30,
+        fairUseHourlyLimit: Number(fairUseHourlyInput) || 120,
+        fairUseDailyLimit: Number(fairUseDailyInput) || 600,
         proCreditAllocation,
         creditPurchasesEnabled: purchasesEnabled,
       });
@@ -295,7 +320,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   };
 
   const handleUpdateOwnerEntitlements = async (
-    patch: { plan: 'starter' | 'pro' } | { unlimitedCreditsEnabled: boolean }
+    patch: { plan: WorkspacePlanTier } | { unlimitedCreditsEnabled: boolean }
   ) => {
     const token = await getToken();
     if (!token) {
@@ -905,30 +930,36 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
               <div>
                 <div className="text-sm font-semibold text-zinc-950 dark:text-white">
                   Owner plan
                 </div>
                 <p className="mt-1 text-xs text-zinc-500">
-                  {ownerPlan === 'pro'
-                    ? 'Pro features are enabled at no charge.'
-                    : 'Starter plan is active.'}
+                  {ownerPlan === 'business'
+                    ? 'Business features (2,500 cards & teams) active.'
+                    : ownerPlan === 'pro'
+                      ? 'Pro features (500 cards) active.'
+                      : 'Free Starter plan is active.'}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={savingOwnerEntitlements}
-                onClick={() =>
-                  void handleUpdateOwnerEntitlements({
-                    plan: ownerPlan === 'pro' ? 'starter' : 'pro',
-                  })
-                }
-                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-white dark:hover:bg-zinc-800 disabled:opacity-50"
-              >
-                <Power className="h-3.5 w-3.5" />
-                {ownerPlan === 'pro' ? 'Return to Starter' : 'Enable Pro'}
-              </button>
+              <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-1 dark:border-[#27272A] dark:bg-[#121215]">
+                {(['starter', 'pro', 'business'] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    disabled={savingOwnerEntitlements}
+                    onClick={() => void handleUpdateOwnerEntitlements({ plan: tier })}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold capitalize transition-colors disabled:opacity-50 cursor-pointer ${
+                      ownerPlan === tier
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                    }`}
+                  >
+                    {tier === 'starter' ? 'Free' : tier}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
               <div>
@@ -1067,6 +1098,117 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 onChange={(e) => setProStorageInput(e.target.value)}
                 className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Business Card Storage Limit
+              </label>
+              <input
+                type="number"
+                min={100}
+                max={50000}
+                required
+                value={businessStorageInput}
+                onChange={(e) => setBusinessStorageInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Business Team Seat Limit
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                required
+                value={businessTeamLimitInput}
+                onChange={(e) => setBusinessTeamLimitInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Free Monthly Promo Refill
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                required
+                value={monthlyPromoInput}
+                onChange={(e) => setMonthlyPromoInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Free Promo Credit Cap
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                required
+                value={promoCapInput}
+                onChange={(e) => setPromoCapInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Renew 30d Cost (Free)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                required
+                value={cardRenewCostInput}
+                onChange={(e) => setCardRenewCostInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Downgrade Grace Days
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={180}
+                required
+                value={downgradeGraceInput}
+                onChange={(e) => setDowngradeGraceInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Fair-Use Hourly / Daily Save Cap
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={10}
+                  max={5000}
+                  required
+                  aria-label="Fair-use hourly save cap"
+                  value={fairUseHourlyInput}
+                  onChange={(e) => setFairUseHourlyInput(e.target.value)}
+                  className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+                <input
+                  type="number"
+                  min={20}
+                  max={20000}
+                  required
+                  aria-label="Fair-use daily save cap"
+                  value={fairUseDailyInput}
+                  onChange={(e) => setFairUseDailyInput(e.target.value)}
+                  className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
             </div>
           </div>
 

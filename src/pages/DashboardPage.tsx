@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -41,7 +41,11 @@ import {
   TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
-import { CreditSummary } from '../types/credits';
+import {
+  CreditSummary,
+  WorkspacePlanTier,
+} from '../types/credits';
+import { apiUpdateDowngradeKeepSelection } from '../services/creditsApi';
 import { exportCardToPng, renderCardToDataUrl } from '../utils/exportCardPng';
 import { buildZipBlob, dataUrlToUint8Array } from '../utils/zipExport';
 
@@ -49,7 +53,7 @@ interface DashboardPageProps {
   isSignedIn: boolean;
   userLabel: string | null;
   providerLabel: string | null;
-  plan: 'starter' | 'pro';
+  plan: WorkspacePlanTier;
   customWatermark: string;
   brandKit?: BrandKitConfig;
   storageLimit: number;
@@ -80,6 +84,8 @@ interface DashboardPageProps {
   onTrackExport: (cardId: string) => void;
   onPromptFeedback?: () => void;
   onNavigateExplore?: (filter?: 'bookmarks') => void;
+  onRefreshCreditSummary?: () => Promise<void>;
+  onUpgradePlan?: (plan?: 'pro' | 'business') => void;
   serverToken: string | null;
   creditSummary: CreditSummary | null;
 }
@@ -164,6 +170,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onTrackExport,
   onPromptFeedback,
   onNavigateExplore,
+  onRefreshCreditSummary,
+  onUpgradePlan,
   serverToken,
   creditSummary,
 }) => {
@@ -193,6 +201,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
   const [fullScreenCard, setFullScreenCard] = useState<SavedCardRecord | null>(null);
 
+  // 30-Day Downgrade Grace Policy selection state
+  const [keepDraftIds, setKeepDraftIds] = useState<string[]>([]);
+  const [savingKeepSelection, setSavingKeepSelection] = useState(false);
+  const [exportingExcess, setExportingExcess] = useState(false);
+
+  const isPaid = plan === 'pro' || plan === 'business';
   const activeTeam = useMemo(
     () => teams.find((t) => t.id === activeTeamId) || null,
     [teams, activeTeamId]
@@ -209,6 +223,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       !creditSummary.unlimitedCreditsEnabled &&
       creditSummary.balance < renewCardCost
   );
+
+  const personalCards = useMemo(
+    () => cards.filter((c) => !c.teamId),
+    [cards]
+  );
+  const excessCount = Math.max(0, personalCards.length - storageLimit);
+  const downgradeGraceActive = Boolean(
+    !activeTeam && (creditSummary?.downgradeGraceExpiresAtMs || excessCount > 0)
+  );
+
+  useEffect(() => {
+    const validIds = new Set(personalCards.map((c) => c.id));
+    const serverKeep = (creditSummary?.downgradeKeepCardIds || []).filter((id) =>
+      validIds.has(id)
+    );
+    if (serverKeep.length > 0) {
+      setKeepDraftIds(serverKeep.slice(0, storageLimit));
+      return;
+    }
+    const recentDefaults = [...personalCards]
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0))
+      .slice(0, storageLimit)
+      .map((c) => c.id);
+    setKeepDraftIds(recentDefaults);
+  }, [personalCards, creditSummary?.downgradeKeepCardIds, storageLimit]);
 
   const expiringCards = useMemo(() => {
     return cards
@@ -397,14 +436,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       for (let i = 0; i < targets.length; i += 1) {
         const item = targets[i];
         const dataUrl = await renderCardToDataUrl(item, {
-          customWatermark:
-            plan === 'pro'
-              ? effectiveBrandKit?.watermarkText || customWatermark
-              : undefined,
-          brandName: plan === 'pro' ? effectiveBrandKit?.brandName : undefined,
-          brandAccentColor: plan === 'pro' ? effectiveBrandKit?.accentColor : undefined,
-          brandLogoUrl: plan === 'pro' ? effectiveBrandKit?.logoUrl : undefined,
-          scale: plan === 'pro' ? 2 : 1,
+          customWatermark: isPaid
+            ? effectiveBrandKit?.watermarkText || customWatermark
+            : undefined,
+          brandName: isPaid ? effectiveBrandKit?.brandName : undefined,
+          brandAccentColor: isPaid ? effectiveBrandKit?.accentColor : undefined,
+          brandLogoUrl: isPaid ? effectiveBrandKit?.logoUrl : undefined,
+          scale: isPaid ? 2 : 1,
         });
         const slug = item.quote
           .slice(0, 28)
@@ -500,6 +538,90 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     );
   };
 
+  const toggleKeepCard = (cardId: string) => {
+    setKeepDraftIds((prev) => {
+      if (prev.includes(cardId)) {
+        return prev.filter((id) => id !== cardId);
+      }
+      if (prev.length >= storageLimit) {
+        setStatusNote(
+          `Your current plan allows keeping up to ${storageLimit} personal cards. Deselect a kept card first to swap.`
+        );
+        return prev;
+      }
+      return [...prev, cardId];
+    });
+  };
+
+  const handleAutoSelectMostRecent = () => {
+    const recentIds = [...personalCards]
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0))
+      .slice(0, storageLimit)
+      .map((c) => c.id);
+    setKeepDraftIds(recentIds);
+    setStatusNote(`Selected the ${recentIds.length} most recently updated cards to keep.`);
+  };
+
+  const handleSaveKeepSelection = async () => {
+    if (!serverToken) return;
+    setSavingKeepSelection(true);
+    setStatusNote(null);
+    try {
+      await apiUpdateDowngradeKeepSelection(serverToken, keepDraftIds);
+      await onRefreshCreditSummary?.();
+      setStatusNote(
+        `Saved downgrade keep list (${keepDraftIds.length} of ${storageLimit} slots selected).`
+      );
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error ? err.message : 'Could not save keep selection.'
+      );
+    } finally {
+      setSavingKeepSelection(false);
+    }
+  };
+
+  const handleExportExcessZip = async () => {
+    const keepSet = new Set(keepDraftIds);
+    const excessTargets = personalCards.filter((c) => !keepSet.has(c.id));
+    if (excessTargets.length === 0) return;
+    setExportingExcess(true);
+    setStatusNote(null);
+    try {
+      const entries: { filename: string; data: Uint8Array }[] = [];
+      for (let i = 0; i < excessTargets.length; i += 1) {
+        const item = excessTargets[i];
+        const dataUrl = await renderCardToDataUrl(item, { scale: 1 });
+        const slug =
+          item.quote
+            .slice(0, 28)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'card';
+        entries.push({
+          filename: `${String(i + 1).padStart(2, '0')}-${slug}.png`,
+          data: dataUrlToUint8Array(dataUrl),
+        });
+      }
+      const zipBlob = buildZipBlob(entries);
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `logtocard-excess-backup-${entries.length}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setStatusNote(`Downloaded ${entries.length} excess cards as ZIP backup.`);
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error ? err.message : 'Could not download excess cards ZIP.'
+      );
+    } finally {
+      setExportingExcess(false);
+    }
+  };
+
   const storagePercent = Math.min(
     100,
     Math.round((counts.all / Math.max(1, storageLimit)) * 100)
@@ -538,7 +660,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </>
             )}
           </div>
-          <h1 className="mt-1 text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Card Dashboard
           </h1>
         </div>
@@ -582,7 +704,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-col gap-2 rounded-xl border border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-[#27272A] dark:bg-[#121215] sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-2 rounded-xl border liquid-glass-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between border-zinc-200/80 dark:border-white/10">
         <div className="flex items-start gap-2.5">
           <Link2 className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
           <div>
@@ -594,48 +716,48 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </p>
           </div>
         </div>
-        <span className="shrink-0 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 font-mono text-[10px] text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
-          PUBLIC + PNG SNAPSHOT
+        <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+          Public · PNG Snapshot
         </span>
       </div>
 
-      {/* 4-Card Workspace Stats Strip */}
-      <div className="mt-5 sm:mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+      {/* Unified Architectural 4-Column Workspace Metrics Strip */}
+      <div className="mt-5 sm:mt-6 grid grid-cols-2 lg:grid-cols-4 overflow-hidden rounded-2xl border liquid-glass divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/80 dark:divide-white/10">
+        <div className="p-4 sm:p-5 min-w-0">
           <div className="text-[11px] sm:text-xs text-zinc-500 truncate">Active Cards</div>
-          <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+          <div className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.active}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+        <div className="p-4 sm:p-5 min-w-0 border-l border-zinc-200/80 lg:border-l-0 dark:border-white/10">
           <div className="text-[11px] sm:text-xs text-zinc-500 truncate">Archived Cards</div>
-          <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+          <div className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.archived}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+        <div className="p-4 sm:p-5 min-w-0">
           <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-zinc-500">
             <span className="truncate">Saved PNGs</span>
             <span className="hidden sm:inline font-mono text-[10px] shrink-0">
               {storageStatus.r2Configured ? 'R2 Cloud' : 'Local Cache'}
             </span>
           </div>
-          <div className="mt-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+          <div className="mt-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             {counts.withPng}
           </div>
         </div>
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 sm:p-4 dark:border-[#27272A] dark:bg-[#121215] min-w-0">
+        <div className="p-4 sm:p-5 min-w-0 border-l border-zinc-200/80 lg:border-l-0 dark:border-white/10">
           <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-zinc-500">
             <span className="truncate">Storage Used</span>
             <span className="font-mono text-[10px] tabular-nums shrink-0">
               {storagePercent}%
             </span>
           </div>
-          <div className="mt-1 flex items-baseline gap-1 text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+          <div className="mt-1 flex items-baseline gap-1 font-display text-xl sm:text-2xl font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
             <span>{counts.all}</span>
-            <span className="text-xs font-normal text-zinc-500">/ {storageLimit}</span>
+            <span className="text-xs font-sans font-normal text-zinc-500">/ {storageLimit}</span>
           </div>
-          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-200/80 dark:bg-white/10">
             <div
               className="h-full bg-zinc-900 dark:bg-white transition-all"
               style={{ width: `${storagePercent}%` }}
@@ -645,8 +767,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       </div>
 
       {/* Expanded Card Analytics */}
-      <div className="mt-5 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 pb-4 dark:border-[#27272A]">
+      <div className="mt-5 rounded-2xl border liquid-glass p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200/80 pb-4 dark:border-white/10">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-zinc-500" />
             <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
@@ -654,9 +776,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </h2>
           </div>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">
-            {plan === 'pro'
+            {isPaid
               ? 'Full per-card export, likes, and remix rankings active'
-              : 'Summary metrics active · Full card rankings are planned for Pro'}
+              : 'Summary metrics active · Full card rankings are included on Pro & Business'}
           </span>
         </div>
 
@@ -726,7 +848,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         )}
 
-        {plan === 'pro' && topPerformingCards.length > 0 && (
+        {isPaid && topPerformingCards.length > 0 && (
           <div className="mt-5 overflow-x-auto border-t border-zinc-200 pt-4 dark:border-[#27272A]">
             <table className="w-full text-left text-xs">
               <thead>
@@ -822,8 +944,72 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       )}
 
+      {/* 30-Day Downgrade Grace Policy Controls */}
+      {downgradeGraceActive && serverToken && !activeTeam && (
+        <div
+          role="status"
+          className="mt-5 rounded-2xl border border-amber-300/80 bg-amber-50/80 p-4 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="font-semibold">
+                30-Day Downgrade Grace Period · {excessCount > 0 ? `${excessCount} excess personal cards scheduled for deletion` : 'Personal card retention selection active'}
+              </div>
+              <p className="text-zinc-700 dark:text-amber-200/80">
+                {creditSummary?.downgradeGraceExpiresAtMs
+                  ? `Automatic cleanup date: ${new Date(creditSummary.downgradeGraceExpiresAtMs).toLocaleDateString()}. `
+                  : ''}
+                Pick up to <span className="font-mono font-semibold">{storageLimit}</span> personal cards below to keep (selected: <span className="font-mono font-semibold">{keepDraftIds.length}/{storageLimit}</span>). Shared team cards remain protected.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleAutoSelectMostRecent}
+                className="min-h-[34px] rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-900 hover:bg-zinc-100 dark:border-white/15 dark:bg-[#121215] dark:text-zinc-100 cursor-pointer"
+              >
+                Auto-select recent
+              </button>
+              {excessCount > 0 && (
+                <button
+                  type="button"
+                  disabled={exportingExcess}
+                  onClick={() => void handleExportExcessZip()}
+                  className="min-h-[34px] rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-900 hover:bg-zinc-100 dark:border-white/15 dark:bg-[#121215] dark:text-zinc-100 disabled:opacity-50 cursor-pointer"
+                >
+                  {exportingExcess ? 'Packaging ZIP…' : `Download ${Math.max(0, personalCards.length - keepDraftIds.length)} excess ZIP`}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingKeepSelection}
+                onClick={() => void handleSaveKeepSelection()}
+                className="min-h-[34px] rounded-lg bg-[#09090B] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
+              >
+                {savingKeepSelection ? 'Saving…' : 'Save keep selection'}
+              </button>
+              {onUpgradePlan && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpgradePlan(
+                      creditSummary?.downgradedFromPlan === 'business'
+                        ? 'business'
+                        : 'pro'
+                    )
+                  }
+                  className="min-h-[34px] rounded-lg border border-zinc-950 px-3 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-zinc-950 hover:text-white dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-[#09090B] cursor-pointer"
+                >
+                  Restore paid plan
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Collections / Folders Strip */}
-      <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 dark:border-[#27272A] dark:bg-[#121215]">
+      <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200/80 liquid-glass-bar p-3 dark:border-white/10">
         <div className="flex items-center gap-1.5 px-1 text-xs font-medium text-zinc-500">
           <Folder className="h-3.5 w-3.5" />
           <span>Folders:</span>
@@ -930,7 +1116,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {/* Filters & Bulk Export Toolbar */}
       <div className="mt-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215] overflow-x-auto">
+          <div className="flex rounded-lg border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10 overflow-x-auto">
             {(
               [
                 { id: 'active', label: `Active (${counts.active})` },
@@ -958,7 +1144,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               type="button"
               onClick={() => onNavigateExplore('bookmarks')}
               title="View public cards you bookmarked"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 dark:hover:bg-zinc-800 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200/80 liquid-glass-subtle px-3 py-1.5 text-xs font-medium text-zinc-700 hover:opacity-90 dark:border-white/10 dark:text-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Bookmark className="h-3.5 w-3.5" />
               <span>Bookmarked Cards</span>
@@ -1133,10 +1319,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             return (
               <article
                 key={item.id}
-                className={`flex min-w-0 flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                className={`motion-interactive-card flex min-w-0 flex-col justify-between rounded-2xl border p-4 transition-colors ${
                   isSelected
-                    ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-[#16161B]'
-                    : 'border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215]'
+                    ? 'border-zinc-950 liquid-glass ring-1 ring-zinc-950/20 dark:border-white dark:ring-white/25'
+                    : 'liquid-glass'
                 }`}
               >
                 <div className="space-y-3 min-w-0">
@@ -1203,6 +1389,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <span>{retention.label}</span>
                       </p>
                     )}
+                    {item.teamId ? (
+                      <p className="mt-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+                        Shared team card · Protected from personal downgrade cleanup
+                      </p>
+                    ) : downgradeGraceActive && serverToken && !activeTeam ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleKeepCard(item.id)}
+                        className={`mt-1.5 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                          keepDraftIds.includes(item.id)
+                            ? 'border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                            : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {keepDraftIds.includes(item.id)
+                          ? 'Selected to keep after grace period'
+                          : 'Scheduled for deletion · Click to keep'}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 
@@ -1313,7 +1518,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-[11px] font-medium tabular-nums text-zinc-800 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                     >
                       <Clock className="h-3 w-3" />
-                      Renew +30d
+                      Renew +30d ({renewCardCost === 0 ? `0 cr · ${plan === 'business' ? 'Business' : 'Pro'}` : `${renewCardCost} cr`})
                     </button>
                   )}
 
@@ -1368,15 +1573,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     title="Export PNG"
                     onClick={() => {
                       void exportCardToPng(item, {
-                        customWatermark:
-                          plan === 'pro'
-                            ? effectiveBrandKit?.watermarkText || customWatermark
-                            : undefined,
-                        brandName: plan === 'pro' ? effectiveBrandKit?.brandName : undefined,
-                        brandAccentColor:
-                          plan === 'pro' ? effectiveBrandKit?.accentColor : undefined,
-                        brandLogoUrl: plan === 'pro' ? effectiveBrandKit?.logoUrl : undefined,
-                        scale: plan === 'pro' ? 2 : 1,
+                        customWatermark: isPaid
+                          ? effectiveBrandKit?.watermarkText || customWatermark
+                          : undefined,
+                        brandName: isPaid ? effectiveBrandKit?.brandName : undefined,
+                        brandAccentColor: isPaid
+                          ? effectiveBrandKit?.accentColor
+                          : undefined,
+                        brandLogoUrl: isPaid ? effectiveBrandKit?.logoUrl : undefined,
+                        scale: isPaid ? 2 : 1,
                       })
                         .then(() => {
                           onTrackExport(item.id);

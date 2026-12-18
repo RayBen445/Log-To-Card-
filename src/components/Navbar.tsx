@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { AppPage } from '../types/routes';
 import { apiGetNotifications, apiMarkNotificationsRead } from '../services/creditsApi';
-import { UserNotification } from '../types/credits';
+import { UserNotification, WorkspacePlanTier } from '../types/credits';
 import { BrandLogo as BrandLogoLockup } from './BrandLogo';
 import { MOTION_EASE, MOTION_FAST, MOTION_SPRING } from './MotionPrimitives';
 
@@ -41,7 +41,7 @@ interface NavbarProps {
   currentPage: AppPage;
   isSignedIn: boolean;
   getAuthToken: () => Promise<string | null>;
-  plan: 'starter' | 'pro';
+  plan: WorkspacePlanTier;
   isOwner?: boolean;
   unreadOwnerCount?: number;
   userLabel: string | null;
@@ -243,9 +243,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     <button
       type="button"
       onClick={() => onNavigateHomeSection('top')}
-      className="flex items-baseline gap-2 min-w-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded cursor-pointer"
+      className="flex items-center gap-2 min-w-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md cursor-pointer"
     >
-      <BrandLogoLockup />
+      <BrandLogoLockup showSublabel={false} />
     </button>
   );
 
@@ -293,13 +293,16 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Desktop Static Left Sidebar */}
       <aside
         aria-label="Primary sidebar navigation"
-        className="hidden md:flex md:w-64 lg:w-68 shrink-0 flex-col justify-between md:sticky md:top-0 md:h-screen border-r border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#09090B] transition-colors duration-200"
+        className="hidden md:flex md:w-64 shrink-0 flex-col justify-between md:sticky md:top-0 md:h-screen border-r border-zinc-200/80 liquid-glass-subtle dark:border-white/10 transition-colors duration-200"
       >
-        <div className="flex flex-col min-h-0 overflow-y-auto p-5 space-y-6">
+        <div className="flex flex-col min-h-0 overflow-y-auto px-4 py-5 space-y-6">
           {/* Brand + Theme Switch */}
-          <div className="flex items-center justify-between gap-2 pb-4 border-b border-zinc-200 dark:border-[#27272A]">
+          <div className="flex items-center justify-between gap-2 pb-4 border-b border-zinc-200/80 dark:border-[#27272A]">
             {BrandLogo}
-            {ThemeButton}
+            <div className="flex items-center gap-1.5">
+              {isSignedIn && NotificationsButton}
+              {ThemeButton}
+            </div>
           </div>
 
           {isSignedIn ? (
@@ -307,10 +310,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* Authenticated Workspace Experience */}
               <div>
                 <div className="mb-2 flex items-center justify-between px-2.5">
-                  <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                  <span className="text-[11px] font-medium tracking-wide text-zinc-400 dark:text-zinc-500">
                     Workspace
                   </span>
-                  {NotificationsButton}
                 </div>
                 <nav className="space-y-1">
                   <button
@@ -384,7 +386,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     )}
                   </button>
 
-                  {plan === 'pro' && (
+                  {(plan === 'pro' || plan === 'business') && (
                     <button
                       type="button"
                       onClick={() => onNavigatePage('brand-kit')}
@@ -677,7 +679,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </aside>
 
       {/* Mobile Top Brand Header */}
-      <header className="md:hidden sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
+      <header className="md:hidden sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-zinc-200/80 liquid-glass-subtle px-4 py-2.5 dark:border-white/10">
         {BrandLogo}
         <div className="flex items-center gap-2">
           {isSignedIn && NotificationsButton}
@@ -688,7 +690,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             aria-label="Open navigation menu"
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-navigation-drawer"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -708,7 +710,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
             transition={MOTION_FAST}
-            className="fixed right-3 top-14 z-[60] flex max-h-[min(34rem,calc(100dvh-4.5rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-[#27272A] dark:bg-[#121215]"
+            className="fixed right-3 top-14 z-[60] flex max-h-[min(34rem,calc(100dvh-4.5rem))] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border liquid-glass shadow-2xl"
           >
           <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-[#27272A]">
             <div className="min-w-0">
@@ -828,7 +830,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: 0.24, ease: MOTION_EASE }}
-              className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white p-5 shadow-xl dark:border-[#27272A] dark:bg-[#09090B] overflow-y-auto"
+              className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-zinc-200/80 liquid-glass p-5 shadow-xl dark:border-white/10 overflow-y-auto"
             >
             <div className="mb-6 flex items-center justify-between gap-3">
               {BrandLogo}
@@ -849,7 +851,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   { page: 'scratch', label: 'Scratch Cards', icon: Ticket },
                   { page: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
                   { page: 'credits', label: 'Credits', icon: Coins },
-                  ...(plan === 'pro'
+                  ...(plan === 'pro' || plan === 'business'
                     ? ([{ page: 'brand-kit', label: 'Brand Kit', icon: Palette }] as const)
                     : []),
                   { page: 'explore', label: 'Explore', icon: Globe },
@@ -1023,7 +1025,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           aria-label="Mobile bottom navigation"
           aria-hidden={!bottomNavVisible}
           inert={!bottomNavVisible}
-          className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-[#27272A] dark:bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
+          className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-200/80 liquid-glass-subtle dark:border-white/10 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-out motion-reduce:transition-none ${
             bottomNavVisible || mobileMenuOpen
               ? 'translate-y-0'
               : 'translate-y-full pointer-events-none'

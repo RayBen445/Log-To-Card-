@@ -15,8 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.12',
+    dateLabel: 'December 18, 2026 (Latest)',
+    title: 'Full UI Upgrade: Liquid Transparent Glass, Editorial Architecture & Studio Precision',
+    summary:
+      'A ground-up interface overhaul introducing liquid transparent glass surfaces, Bricolage Grotesque display typography, refined navigation, skeleton loading states, and tighter responsive card grids across every screen.',
+    bullets: [
+      'Introduced Liquid Transparent UI surfaces with refractive optical blur, specular rim highlights, and crisp dual-theme legibility across sidebars, toolbars, modals, and card frames.',
+      'Paired expressive Bricolage Grotesque display headings with Plus Jakarta Sans prose and tabular JetBrains Mono numerals.',
+      'Redesigned the landing experience with focused single-action CTAs, studio hairline grids, editorial numbering, and a refined Specimen Marquee stage.',
+      'Upgraded the Sidebar navigation, Card Studio, Scratch Card Studio, Dashboard metrics strip, Explore gallery, Marketplace, and Creator Profiles for consistent elevation and zero-overflow card controls.',
+      'Added smooth skeleton loading states on Explore, Marketplace, and Profile views, plus direct Bookmarks discovery from both Explore and Dashboard.',
+    ],
+    cardQuote:
+      'LogToCard v2.12 brings a full UI upgrade: liquid transparent glass surfaces, sharper editorial typography, and precision-aligned Studio controls.',
+    cardTheme: 'midnight-dark',
+    cardFont: 'bricolage',
+    cardBadge: 'RELEASE v2.12',
+    releasedAtMs: Date.UTC(2026, 11, 18),
+  },
+  {
     version: 'v2.11',
-    dateLabel: 'December 17, 2026 (Latest)',
+    dateLabel: 'December 17, 2026',
     title: 'Image & Shape Layers, Multi-Format Exports, Close Friends & Creator Profiles',
     summary:
       'Design scratch cards with custom titles, reveal copy, artwork, panel layouts, and foil finishes; add multi-layer image editing, vector shapes, selected-text styling, and PNG/JPG/WebP exports—plus Close Friends circles, public card comments, and upgraded creator profiles.',

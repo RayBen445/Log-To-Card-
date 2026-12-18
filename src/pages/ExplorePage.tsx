@@ -181,7 +181,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
             <Globe className="h-3.5 w-3.5" />
             <span>Public Gallery</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Explore Cards
           </h1>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
@@ -189,7 +189,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10">
           {(
             [
               { id: 'recent' as const, label: 'Recent' },
@@ -230,10 +230,10 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                 <span>{tab.label}</span>
                 {tab.id === 'bookmarks' && isSignedIn && bookmarkCount > 0 && (
                   <span
-                    className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-mono tabular-nums ${
+                    className={`ml-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-mono tabular-nums ${
                       isTabActive
                         ? 'bg-zinc-100 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100'
-                        : 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                        : 'bg-zinc-200/80 text-zinc-700 dark:bg-white/10 dark:text-zinc-300'
                     }`}
                   >
                     {bookmarkCount}
@@ -246,11 +246,33 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-20 text-zinc-500 gap-2 text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading public cards...
+        <div
+          aria-label="Loading public cards"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+        >
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl border liquid-glass p-4 space-y-3.5 animate-pulse"
+            >
+              <div className="aspect-square w-full rounded-xl bg-zinc-200/70 dark:bg-white/5" />
+              <div className="flex items-center justify-between">
+                <div className="h-3 w-24 rounded bg-zinc-200/70 dark:bg-white/10" />
+                <div className="h-3 w-20 rounded bg-zinc-200/70 dark:bg-white/10" />
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-200/60 dark:border-white/10">
+                <div className="flex gap-1.5">
+                  <div className="h-8 w-12 rounded-lg bg-zinc-200/70 dark:bg-white/10" />
+                  <div className="h-8 w-8 rounded-lg bg-zinc-200/70 dark:bg-white/10" />
+                  <div className="h-8 w-8 rounded-lg bg-zinc-200/70 dark:bg-white/10" />
+                </div>
+                <div className="h-8 w-24 rounded-lg bg-zinc-200/70 dark:bg-white/10" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : visibleCards.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-10 text-center dark:border-[#27272A] dark:bg-[#121215]">
+        <div className="rounded-2xl border liquid-glass p-10 text-center">
           <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
             {filterMode === 'bookmarks' ? (
               <Bookmark className="h-5 w-5" />
@@ -299,7 +321,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
             return (
               <article
                 key={card.id}
-                className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215] min-w-0 overflow-hidden"
+                className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5 min-w-0 overflow-hidden"
               >
                 <CardPreview
                   pulseKey={0}

@@ -87,7 +87,12 @@ import {
   apiGetCreditSummary,
   createIdempotencyKey,
 } from './services/creditsApi';
-import { CreditSummary, STARTER_SAVED_CARD_LIMIT } from './types/credits';
+import {
+  BUSINESS_SAVED_CARD_LIMIT,
+  CreditSummary,
+  PRO_SAVED_CARD_LIMIT,
+  STARTER_SAVED_CARD_LIMIT,
+} from './types/credits';
 import {
   BrandKitConfig,
   CARD_THEMES,
@@ -184,6 +189,7 @@ function MainApp() {
   const [loadingCredits, setLoadingCredits] = useState(false);
   const [showFeedbackNudge, setShowFeedbackNudge] = useState(false);
   const [showProAccessNotice, setShowProAccessNotice] = useState(false);
+  const [upgradeTargetPlan, setUpgradeTargetPlan] = useState<'pro' | 'business'>('pro');
 
   const promptForFeedback = useCallback(() => {
     setShowProAccessNotice(false);
@@ -204,8 +210,9 @@ function MainApp() {
     }
     setShowFeedbackNudge(true);
   }, []);
-  const handleRequestProAccess = useCallback(() => {
+  const handleRequestProAccess = useCallback((targetPlan: 'pro' | 'business' = 'pro') => {
     setShowFeedbackNudge(false);
+    setUpgradeTargetPlan(targetPlan);
     setShowProAccessNotice(true);
   }, []);
 
@@ -552,13 +559,20 @@ function MainApp() {
         ? 'owner'
         : activeTeam.members.find((m) => m.userId === serverUser.id)?.role || null
       : null;
+  const resolvedBasePlan: PlanTier =
+    serverUser?.basePlan === 'business' ||
+    (serverUser?.basePlan === undefined && serverUser?.plan === 'business')
+      ? 'business'
+      : serverUser?.basePlan === 'pro' ||
+          (serverUser?.basePlan === undefined && serverUser?.plan === 'pro')
+        ? 'pro'
+        : 'starter';
   const activePlan: PlanTier = serverUser
-    ? serverUser.basePlan === 'pro' ||
-      (serverUser.basePlan === undefined && serverUser.plan === 'pro') ||
-      (serverUser.proTrialExpiresAtMs ?? 0) > Date.now()
+    ? resolvedBasePlan === 'starter' && (serverUser.proTrialExpiresAtMs ?? 0) > Date.now()
       ? 'pro'
-      : 'starter'
+      : resolvedBasePlan
     : fbWorkspace.plan;
+  const isPaidPlan = activePlan === 'pro' || activePlan === 'business';
   const activeWatermark = activeTeam
     ? activeTeam.brandKit.watermarkText
     : serverUser
@@ -568,13 +582,17 @@ function MainApp() {
     ? activeTeam.brandKit
     : serverUser?.brandKit || fbWorkspace.brandKit || DEFAULT_BRAND_KIT;
   const activeStorageLimit =
-    activePlan === 'pro' ? serverUser?.storageLimit || 500 : STARTER_SAVED_CARD_LIMIT;
+    activePlan === 'business'
+      ? serverUser?.storageLimit || BUSINESS_SAVED_CARD_LIMIT
+      : activePlan === 'pro'
+        ? serverUser?.storageLimit || PRO_SAVED_CARD_LIMIT
+        : STARTER_SAVED_CARD_LIMIT;
 
   useEffect(() => {
-    if (accessReady && route.page === 'brand-kit' && activePlan !== 'pro') {
+    if (accessReady && route.page === 'brand-kit' && !isPaidPlan) {
       navigate(isSignedIn ? 'account' : 'home');
     }
-  }, [accessReady, activePlan, isSignedIn, navigate, route.page]);
+  }, [accessReady, isPaidPlan, isSignedIn, navigate, route.page]);
 
   useEffect(() => {
     const expiresAtMs = serverUser?.proTrialExpiresAtMs;
@@ -949,13 +967,12 @@ function MainApp() {
     };
 
     const pngBase64 = await renderCardToDataUrl(cardToSave, {
-      customWatermark:
-        activePlan === 'pro'
-          ? activeBrandKit.watermarkText || activeWatermark
-          : undefined,
-      brandName: activePlan === 'pro' ? activeBrandKit.brandName : undefined,
-      brandAccentColor: activePlan === 'pro' ? activeBrandKit.accentColor : undefined,
-      brandLogoUrl: activePlan === 'pro' ? activeBrandKit.logoUrl : undefined,
+      customWatermark: isPaidPlan
+        ? activeBrandKit.watermarkText || activeWatermark
+        : undefined,
+      brandName: isPaidPlan ? activeBrandKit.brandName : undefined,
+      brandAccentColor: isPaidPlan ? activeBrandKit.accentColor : undefined,
+      brandLogoUrl: isPaidPlan ? activeBrandKit.logoUrl : undefined,
     });
     const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
 
@@ -1005,13 +1022,12 @@ function MainApp() {
     if (!mediaToken) return;
 
     const pngBase64 = await renderCardToDataUrl(item, {
-      customWatermark:
-        activePlan === 'pro'
-          ? activeBrandKit.watermarkText || activeWatermark
-          : undefined,
-      brandName: activePlan === 'pro' ? activeBrandKit.brandName : undefined,
-      brandAccentColor: activePlan === 'pro' ? activeBrandKit.accentColor : undefined,
-      brandLogoUrl: activePlan === 'pro' ? activeBrandKit.logoUrl : undefined,
+      customWatermark: isPaidPlan
+        ? activeBrandKit.watermarkText || activeWatermark
+        : undefined,
+      brandName: isPaidPlan ? activeBrandKit.brandName : undefined,
+      brandAccentColor: isPaidPlan ? activeBrandKit.accentColor : undefined,
+      brandLogoUrl: isPaidPlan ? activeBrandKit.logoUrl : undefined,
     });
     const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
 
@@ -1237,8 +1253,8 @@ function MainApp() {
   };
 
   const handleSelectPlanFromPricing = async (plan: PlanTier) => {
-    if (plan === 'pro') {
-      handleRequestProAccess();
+    if (plan === 'pro' || plan === 'business') {
+      handleRequestProAccess(plan);
       return;
     }
     if (!isSignedIn) {
@@ -1296,7 +1312,7 @@ function MainApp() {
           isSignedIn ? 'pb-16 md:pb-0' : ''
         }`}
       >
-        <main className="relative flex-1 w-full min-w-0 bg-gradient-to-br from-white via-zinc-50/60 to-white dark:from-[#09090B] dark:via-[#101012] dark:to-[#09090B]">
+        <main className="relative flex-1 w-full min-w-0 liquid-ambient-canvas">
           <PageTransition key={routeViewKey}>
           {/* Public Landing Page — Accessible Signed Out & Signed In */}
           {route.page === 'home' && (
@@ -1331,6 +1347,12 @@ function MainApp() {
               scratchCardId={route.scratchCardId}
               isSignedIn={isSignedIn}
               serverToken={serverToken}
+              plan={activePlan}
+              creditBalance={creditSummary?.balance ?? serverUser?.creditsBalance ?? null}
+              unlimitedCreditsEnabled={creditSummary?.unlimitedCreditsEnabled ?? false}
+              createCardCost={creditSummary?.costs.createCard ?? (isPaidPlan ? 0 : 2)}
+              renewCardCost={creditSummary?.costs.renewRetention ?? (isPaidPlan ? 0 : 2)}
+              onCreditsUpdated={() => void refreshCreditSummary()}
               onNavigateNewScratch={() => navigate('scratch')}
               onOpenScratchCard={(id) => navigate('scratch', { scratchCardId: id })}
               onNavigateSignUp={() => navigate('signup')}
@@ -1392,7 +1414,7 @@ function MainApp() {
                 inputRef={quoteInputRef}
                 userLabel={userLabel}
                 plan={activePlan}
-                customWatermark={activePlan === 'pro' ? activeWatermark : undefined}
+                customWatermark={isPaidPlan ? activeWatermark : undefined}
                 brandKit={activeBrandKit}
                 serverToken={serverToken}
                 getMediaToken={getMediaToken}
@@ -1415,7 +1437,7 @@ function MainApp() {
                 unlimitedCreditsEnabled={
                   creditSummary?.unlimitedCreditsEnabled ?? false
                 }
-                createCardCost={creditSummary?.costs.createCard ?? 2}
+                createCardCost={creditSummary?.costs.createCard ?? (isPaidPlan ? 0 : 2)}
               />
             ))}
 
@@ -1531,7 +1553,7 @@ function MainApp() {
               onDuplicateCard={handleDuplicateCard}
               onRestoreVersion={handleRestoreVersion}
               onRenewCard={handleRenewCardRetention}
-              renewCardCost={creditSummary?.costs.renewRetention ?? 2}
+              renewCardCost={creditSummary?.costs.renewRetention ?? (isPaidPlan ? 0 : 2)}
               getMediaToken={getMediaToken}
               onNavigateStudio={() => navigate('studio')}
               onNavigateAccount={() => navigate('account')}
@@ -1547,6 +1569,8 @@ function MainApp() {
               onNavigateExplore={(filter) =>
                 navigate('explore', { exploreFilter: filter })
               }
+              onRefreshCreditSummary={refreshCreditSummary}
+              onUpgradePlan={(targetPlan) => handleRequestProAccess(targetPlan)}
               serverToken={serverToken}
               creditSummary={creditSummary}
             />
@@ -1691,6 +1715,11 @@ function MainApp() {
           {showProAccessNotice && (
             <ProAccessNotice
               key="pro-access-notice"
+              selectedPlan={upgradeTargetPlan}
+              isSignedIn={isSignedIn}
+              serverToken={serverToken}
+              onNavigateSignIn={() => navigate('signin')}
+              onNavigateAccount={() => navigate('account')}
               onDismiss={() => setShowProAccessNotice(false)}
             />
           )}

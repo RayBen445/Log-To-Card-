@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createApiApp } from '../server/createApp.ts';
-import { DAY_MS, processCardRetention } from '../server/retentionService.ts';
+import { applyUserPlanChange, DAY_MS, processCardRetention } from '../server/retentionService.ts';
 import type { StoreData } from '../server/storeTypes.ts';
 
 interface TestClient {
@@ -606,6 +606,13 @@ test('Team folder isolation and strict Viewer RBAC even if viewer created the ca
       fullName: 'Team Lead',
       email: 'team_lead@example.com',
     });
+    {
+      const raw = await fs.readFile(client.storePath, 'utf8');
+      const store = JSON.parse(raw) as StoreData;
+      const u = store.users.find((x) => x.id === teamOwner.user.id)!;
+      applyUserPlanChange(store, u, 'business');
+      await fs.writeFile(client.storePath, JSON.stringify(store, null, 2), 'utf8');
+    }
     const teammate = await signupUser(client, {
       username: 'team_mate',
       fullName: 'Team Mate',
@@ -731,6 +738,13 @@ test('Team membership and Brand Kit changes notify affected members without leak
       fullName: 'Notify Owner',
       email: 'notify_owner@example.com',
     });
+    {
+      const raw = await fs.readFile(client.storePath, 'utf8');
+      const store = JSON.parse(raw) as StoreData;
+      const u = store.users.find((x) => x.id === owner.user.id)!;
+      applyUserPlanChange(store, u, 'business');
+      await fs.writeFile(client.storePath, JSON.stringify(store, null, 2), 'utf8');
+    }
     const member = await signupUser(client, {
       username: 'notify_member',
       fullName: 'Notify Member',

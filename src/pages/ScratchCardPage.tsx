@@ -37,6 +37,7 @@ import {
   apiDeleteScratchCard,
   apiGetScratchCard,
   apiGetScratchHistory,
+  apiRenewScratchCard,
   apiSetScratchCardVisibility,
   apiTrackScratchReveal,
   apiUpdateScratchCard,
@@ -47,6 +48,8 @@ import {
   ScratchLogoVariant,
   ScratchPanelShape,
 } from '../services/cardRepository';
+import { createIdempotencyKey } from '../services/creditsApi';
+import { WorkspacePlanTier } from '../types/credits';
 import { exportCardToPng } from '../utils/exportCardPng';
 import {
   BrandMark,
@@ -61,6 +64,12 @@ interface ScratchCardPageProps {
   scratchCardId?: string;
   isSignedIn: boolean;
   serverToken?: string | null;
+  plan?: WorkspacePlanTier;
+  creditBalance?: number | null;
+  unlimitedCreditsEnabled?: boolean;
+  createCardCost?: number;
+  renewCardCost?: number;
+  onCreditsUpdated?: () => void;
   onNavigateNewScratch: () => void;
   onOpenScratchCard: (id: string) => void;
   onNavigateSignUp: () => void;
@@ -403,6 +412,12 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   scratchCardId,
   isSignedIn,
   serverToken,
+  plan = 'starter',
+  creditBalance = null,
+  unlimitedCreditsEnabled = false,
+  createCardCost = plan === 'pro' || plan === 'business' ? 0 : 2,
+  renewCardCost = plan === 'pro' || plan === 'business' ? 0 : 2,
+  onCreditsUpdated,
   onNavigateNewScratch,
   onOpenScratchCard,
   onNavigateSignUp,
@@ -467,6 +482,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [expandedQrId, setExpandedQrId] = useState<string | null>(null);
   const [historyQrUrls, setHistoryQrUrls] = useState<Record<string, string>>({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [renewingId, setRenewingId] = useState<string | null>(null);
   const [visibilitySavingId, setVisibilitySavingId] = useState<string | null>(null);
   const [downloadingHistoryPosterId, setDownloadingHistoryPosterId] = useState<string | null>(null);
 
@@ -705,6 +721,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
         );
         setCreatedRecord(record);
         setSaveNotice(null);
+        onCreditsUpdated?.();
         await refreshHistory();
         onPromptFeedback?.();
       }
@@ -807,6 +824,34 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
       );
     } finally {
       setVisibilitySavingId(null);
+    }
+  };
+
+  const handleRenewHistoryCard = async (id: string) => {
+    if (!serverToken) return;
+    setRenewingId(id);
+    setHistoryError(null);
+    try {
+      const result = await apiRenewScratchCard(
+        serverToken,
+        id,
+        createIdempotencyKey('scr_rnw')
+      );
+      setHistoryEntries((entries) =>
+        entries.map((entry) =>
+          entry.scratchCard.id === id
+            ? { ...entry, scratchCard: result.scratchCard, isExpired: false }
+            : entry
+        )
+      );
+      if (createdRecord?.id === id) setCreatedRecord(result.scratchCard);
+      onCreditsUpdated?.();
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : 'Could not renew scratch card.'
+      );
+    } finally {
+      setRenewingId(null);
     }
   };
 
@@ -956,7 +1001,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
           </div>
 
           {/* Centered Museum Reveal Pedestal */}
-          <div className="relative overflow-hidden rounded-3xl border border-zinc-200/90 bg-gradient-to-b from-zinc-50 via-white to-zinc-100/80 p-5 sm:p-10 dark:border-[#27272A] dark:from-[#131318] dark:via-[#0D0D10] dark:to-[#09090B]">
+          <div className="relative overflow-hidden rounded-3xl border liquid-glass p-5 sm:p-10">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-3xl"
@@ -1032,7 +1077,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
             </div>
 
             {qrDataUrl && (
-              <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-[#27272A] dark:bg-[#121215]">
+              <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border liquid-glass p-4">
                 <img
                   src={qrDataUrl}
                   alt="QR code to open this scratch card"
@@ -1115,7 +1160,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
             <span>16 Editorial Surfaces</span>
           </div>
           <h1
-            className="text-2xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
             Scratch Card Studio
@@ -1129,7 +1174,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
           <div
             role="tablist"
             aria-label="Scratch Studio Views"
-            className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#121215]"
+            className="inline-flex items-center gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10"
           >
             <button
               type="button"
@@ -1167,11 +1212,11 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
             </button>
           </div>
 
-          {!isSignedIn && (
+          {!isSignedIn ? (
             <div className="text-xs text-zinc-600 dark:text-zinc-400 lg:text-right">
               <span className="inline-flex items-center gap-1.5 font-medium text-zinc-900 dark:text-zinc-200">
                 <Clock className="h-3.5 w-3.5" />
-                Guest cards expire in up to 24h
+                Guest cards expire in up to 24h · Free to create &amp; scratch
               </span>
               <span className="mx-1.5" aria-hidden="true">·</span>
               <button
@@ -1179,8 +1224,18 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                 onClick={onNavigateSignIn}
                 className="font-semibold underline underline-offset-2 text-zinc-950 dark:text-white cursor-pointer"
               >
-                Sign in for extended retention
+                Sign in for saved retention
               </button>
+            </div>
+          ) : (
+            <div className="text-xs text-zinc-600 dark:text-zinc-400 lg:text-right">
+              <span>
+                {unlimitedCreditsEnabled
+                  ? 'Unlimited credits active'
+                  : plan === 'pro' || plan === 'business'
+                    ? `${plan === 'business' ? 'Business' : 'Pro'}: 0 credits to save & renew · Recipients scratch free`
+                    : `Free plan: ${createCardCost} cr per save/renewal · Edits, shares & recipient reveals free${typeof creditBalance === 'number' ? ` · Balance: ${creditBalance} cr` : ''}`}
+              </span>
             </div>
           )}
         </div>
@@ -1231,12 +1286,12 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
           )}
 
           {historyLoading && historyEntries.length === 0 ? (
-            <div className="flex min-h-[220px] items-center justify-center gap-2 rounded-2xl border border-zinc-200 bg-white text-sm text-zinc-500 dark:border-[#27272A] dark:bg-[#121215]">
+            <div className="flex min-h-[220px] items-center justify-center gap-2 rounded-2xl border liquid-glass text-sm text-zinc-500">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading your scratch cards…
             </div>
           ) : historyEntries.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-[#27272A] dark:bg-[#121215]">
+            <div className="rounded-2xl border liquid-glass px-6 py-14 text-center">
               <History className="mx-auto mb-3 h-7 w-7 text-zinc-400" />
               <h3 className="text-base font-bold text-zinc-950 dark:text-white">
                 No scratch cards in history yet
@@ -1272,7 +1327,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                 return (
                   <article
                     key={card.id}
-                    className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-4"
+                    className="rounded-2xl border liquid-glass p-4 sm:p-5 space-y-4"
                   >
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                       <div className="flex items-start gap-3.5 min-w-0">
@@ -1382,6 +1437,25 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                             Edit
                           </button>
                         )}
+
+                        {entry.canEdit &&
+                          !card.isGuest &&
+                          serverToken &&
+                          card.expiresAtMs !== null && (
+                            <button
+                              type="button"
+                              disabled={renewingId === card.id}
+                              onClick={() => void handleRenewHistoryCard(card.id)}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {renewingId === card.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Clock className="h-3.5 w-3.5" />
+                              )}
+                              Renew +30d ({unlimitedCreditsEnabled || renewCardCost === 0 ? '0 cr' : `${renewCardCost} cr`})
+                            </button>
+                          )}
 
                         {entry.canEdit && (
                           <button
@@ -2087,7 +2161,11 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    Create Shareable Scratch Card
+                    {isSignedIn
+                      ? unlimitedCreditsEnabled || createCardCost === 0
+                        ? `Save Shareable Scratch Card (0 cr · ${plan === 'business' ? 'Business' : 'Pro'})`
+                        : `Save Shareable Scratch Card (${createCardCost} cr)`
+                      : 'Create Shareable Scratch Card (Free 24h)'}
                   </>
                 )}
               </button>

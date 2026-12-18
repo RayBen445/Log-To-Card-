@@ -1,7 +1,19 @@
+export type WorkspacePlanTier = 'starter' | 'pro' | 'business';
+
 export const STARTER_SAVED_CARD_LIMIT = 100;
+export const PRO_SAVED_CARD_LIMIT = 500;
+export const BUSINESS_SAVED_CARD_LIMIT = 2500;
+export const BUSINESS_TEAM_MEMBER_LIMIT = 5;
+export const FREE_STARTER_CREDITS = 30;
+export const FREE_MONTHLY_PROMO_CREDITS = 10;
+export const FREE_PROMO_CREDIT_CAP = 30;
+export const DOWNGRADE_GRACE_DAYS = 30;
+export const PRO_MONTHLY_PRICE_USD = 9.99;
+export const BUSINESS_MONTHLY_PRICE_USD = 24.99;
 
 export type CreditTransactionType =
   | 'initial_grant'
+  | 'monthly_promo_grant'
   | 'legacy_card_adjustment'
   | 'card_create'
   | 'card_renew'
@@ -9,6 +21,7 @@ export type CreditTransactionType =
   | 'transfer_in'
   | 'manual_remove'
   | 'redeem_code'
+  | 'credit_purchase'
   | 'admin_adjustment';
 
 export type CreditTransactionStatus = 'completed' | 'failed' | 'reversed';
@@ -68,15 +81,30 @@ export interface CreditCostSchedule {
   downloadCard: number;
 }
 
+export interface CreditBucketBreakdown {
+  promotional: number;
+  promotionalCap: number;
+  redeemed: number;
+  purchased: number;
+  total: number;
+  monthlyPromoGrant: number;
+  nextPromoRefillAtMs: number | null;
+}
+
 export interface CreditPurchaseReadiness {
   enabled: boolean;
-  provider: 'unconfigured' | string;
+  provider: 'unconfigured' | 'paystack' | string;
   message: string;
 }
 
 export interface CreditSummary {
   balance: number;
   unlimitedCreditsEnabled: boolean;
+  plan?: WorkspacePlanTier;
+  downgradeGraceExpiresAtMs?: number | null;
+  downgradedFromPlan?: 'pro' | 'business' | null;
+  downgradeKeepCardIds?: string[];
+  buckets?: CreditBucketBreakdown;
   totalReceived: number;
   totalSpent: number;
   creditsInitializedAt: number | null;
@@ -114,17 +142,24 @@ export interface AvailableRedeemCode {
 
 export interface PlatformConfig {
   freeInitialCredits: number;
+  freeMonthlyPromoCredits: number;
+  freePromoCreditCap: number;
   cardCreateCost: number;
   cardRenewCost: number;
   freeRetentionDays: number;
+  downgradeGraceDays: number;
   proRetentionDays: number | null;
   starterSavedCardLimit: number;
   retentionWarningDays?: number[];
   autoDeleteExpiredCards?: boolean;
   proStorageLimit: number;
+  businessStorageLimit: number;
+  businessTeamMemberLimit: number;
+  fairUseHourlyLimit?: number;
+  fairUseDailyLimit?: number;
   proCreditAllocation: number | null;
   globalProTrialExpiresAtMs: number | null;
   creditPurchasesEnabled: boolean;
-  creditPurchaseProvider: 'unconfigured';
+  creditPurchaseProvider: 'unconfigured' | 'paystack';
   updatedAtMs: number;
 }

@@ -1,27 +1,47 @@
 import React from 'react';
 import { Check } from 'lucide-react';
+import {
+  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_SAVED_CARD_LIMIT,
+  BUSINESS_TEAM_MEMBER_LIMIT,
+  FREE_MONTHLY_PROMO_CREDITS,
+  FREE_PROMO_CREDIT_CAP,
+  FREE_STARTER_CREDITS,
+  PRO_MONTHLY_PRICE_USD,
+  PRO_SAVED_CARD_LIMIT,
+  STARTER_SAVED_CARD_LIMIT,
+  WorkspacePlanTier,
+} from '../types/credits';
 import { RevealSection, StaggerContainer, StaggerItem } from './MotionPrimitives';
 
-export type PlanTier = 'starter' | 'pro';
+export type PlanTier = WorkspacePlanTier;
 
 interface PricingSectionProps {
   onSelectPlan: (plan: PlanTier) => void;
 }
 
 const STARTER_FEATURES = [
-  '12 Core & Festive Season themes + 4 templates',
-  '5 built-in fonts with Left & Center alignment',
-  '30 starter credits (2 credits/new card, free edits & PNG exports)',
-  '30-day card retention with 2-credit renewal + up to 100 saved cards (2 credits per new card)',
-  'PNG/JPG/WebP & SVG logo uploads + permanent LogToCard · Kontyra mark',
+  `${FREE_STARTER_CREDITS} starter credits + ${FREE_MONTHLY_PROMO_CREDITS}/mo promo refill (capped at ${FREE_PROMO_CREDIT_CAP} unused)`,
+  '2 credits per save or renewal (Studio & Scratch Cards) · Edits, shares & reveals free',
+  `Up to ${STARTER_SAVED_CARD_LIMIT} saved cards · 30-day card retention with expiry alerts`,
+  '12 Core & Festive themes, 5 built-in fonts & 1× lossless PNG/ZIP exports',
+  'Limited personal Brand Kit preview + permanent LogToCard · Kontyra mark',
 ];
 
 const PRO_FEATURES = [
-  'Everything in Free Starter',
-  '4 Pro Studio themes, luxury fonts & custom font uploads (.woff2/.ttf)',
-  'Custom Brand Kit, SVG logo badges & header watermark',
-  '2× Retina & 4× ultra-high-resolution PNG exports',
-  'Extended Pro card retention, advanced positioning & 500 saved cards + Analytics',
+  '0 credits for standard saves & renewals (fair-use safeguards apply)',
+  `Up to ${PRO_SAVED_CARD_LIMIT} saved cards · Retained while subscribed`,
+  'All 16 Studio & Scratch themes, luxury fonts & custom font uploads (.woff2/.ttf)',
+  'Personal Brand Kit, SVG logo badge & header watermark',
+  'Up to 4× ultra-high-resolution PNG exports + full card analytics',
+];
+
+const BUSINESS_FEATURES = [
+  'Everything in Pro + 0-credit standard saves & renewals across your team',
+  `Up to ${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · Retained while subscribed`,
+  `Up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members with shared folders & roles`,
+  'Shared team Brand Kit & protected team cards',
+  'Full commercial Scratch Card workflows & campaign controls',
 ];
 
 export const PricingSection: React.FC<PricingSectionProps> = ({
@@ -38,39 +58,39 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
             Pricing
           </p>
           <h2
-            className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
+            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"
             style={{ textWrap: 'balance' }}
           >
-            Simple pricing that scales with your publishing habit.
+            Simple plans built around effortless saving.
           </h2>
           <p className="mt-2.5 text-sm sm:text-base text-zinc-600 dark:text-zinc-400">
-            Start carding thoughts right away for free. Pro access is in development, and we’ll share an update when upgrades are ready.
+            Spend credits on Free, or unlock credit-free standard saves and permanent subscribed retention on Pro and Business. Purchased credits are always preserved.
           </p>
         </RevealSection>
 
-        <StaggerContainer className="mx-auto grid max-w-4xl grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch">
+        <StaggerContainer className="mx-auto grid max-w-6xl grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 items-stretch">
           {/* Free Starter Tier */}
-          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215] p-5 sm:p-8">
+          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border liquid-glass p-5 sm:p-7">
             <div>
               <div className="flex items-baseline justify-between gap-4">
                 <h3 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                  Free Starter
+                  Free
                 </h3>
-                <span className="text-xs text-zinc-500">No card required</span>
+                <span className="text-xs text-zinc-500">Individual creators</span>
               </div>
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
-                <span className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
                   $0
                 </span>
                 <span className="text-sm text-zinc-500">/ month</span>
               </div>
 
               <p className="mt-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Everything you need to turn daily highlights and thoughts into clean visual cards.
+                Start creating Studio Cards and Scratch Cards right away with monthly promotional credits.
               </p>
 
-              <ul className="mt-5 pt-5 sm:mt-7 sm:pt-6 space-y-2.5 sm:space-y-3 border-t border-zinc-200 dark:border-[#27272A]">
+              <ul className="mt-5 pt-5 sm:mt-6 sm:pt-6 space-y-2.5 border-t border-zinc-200/80 dark:border-white/10">
                 {STARTER_FEATURES.map((item) => (
                   <li
                     key={item}
@@ -86,34 +106,34 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
             <button
               type="button"
               onClick={() => onSelectPlan('starter')}
-              className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors duration-150 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
+              className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg border border-zinc-300/80 liquid-glass-bar px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors duration-150 hover:opacity-90 dark:border-white/10 dark:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
             >
               Start Free
             </button>
           </StaggerItem>
 
           {/* Pro Tier */}
-          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border-2 border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-[#18181C] p-5 sm:p-8 shadow-xl shadow-black/10 dark:shadow-black/40">
+          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border border-zinc-950 bg-zinc-950/95 backdrop-blur-xl text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_32px_-12px_rgba(0,0,0,0.45)] dark:border-white/20 dark:bg-[#141418]/90 p-5 sm:p-7">
             <div>
               <div className="flex items-baseline justify-between gap-4">
                 <h3 className="text-base sm:text-lg font-semibold text-white">Pro</h3>
                 <span className="text-xs font-medium text-zinc-300">
-                  For creators & teams
+                  For solo publishers
                 </span>
               </div>
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
-                <span className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                  $8
+                <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                  ${PRO_MONTHLY_PRICE_USD}
                 </span>
                 <span className="text-sm text-zinc-400">/ month</span>
               </div>
 
               <p className="mt-2.5 text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                Custom branding, HD exports, and unlimited card styles for consistent publishing.
+                Save &amp; renew without spending credits, export at up to 4× resolution, and unlock custom branding.
               </p>
 
-              <ul className="mt-5 pt-5 sm:mt-7 sm:pt-6 space-y-2.5 sm:space-y-3 border-t border-white/15">
+              <ul className="mt-5 pt-5 sm:mt-6 sm:pt-6 space-y-2.5 border-t border-white/15">
                 {PRO_FEATURES.map((item) => (
                   <li
                     key={item}
@@ -131,10 +151,57 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
               onClick={() => onSelectPlan('pro')}
               className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-[#09090B] transition-colors duration-150 hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
             >
-              Get Pro — $8/mo
+              Get Pro — ${PRO_MONTHLY_PRICE_USD}/mo
+            </button>
+          </StaggerItem>
+
+          {/* Business Tier */}
+          <StaggerItem className="motion-interactive-card flex flex-col justify-between rounded-2xl border liquid-glass p-5 sm:p-7">
+            <div>
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Business
+                </h3>
+                <span className="text-xs text-zinc-500">Teams up to {BUSINESS_TEAM_MEMBER_LIMIT}</span>
+              </div>
+
+              <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
+                <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                  ${BUSINESS_MONTHLY_PRICE_USD}
+                </span>
+                <span className="text-sm text-zinc-500">/ month</span>
+              </div>
+
+              <p className="mt-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Shared workspaces, commercial Scratch Card controls, and 2,500-card storage for small teams.
+              </p>
+
+              <ul className="mt-5 pt-5 sm:mt-6 sm:pt-6 space-y-2.5 border-t border-zinc-200/80 dark:border-white/10">
+                {BUSINESS_FEATURES.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-start gap-2.5 text-xs sm:text-sm text-zinc-700 dark:text-zinc-300"
+                  >
+                    <Check className="h-4 w-4 text-zinc-700 dark:text-zinc-300 mt-0.5 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelectPlan('business')}
+              className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
+            >
+              Get Business — ${BUSINESS_MONTHLY_PRICE_USD}/mo
             </button>
           </StaggerItem>
         </StaggerContainer>
+
+        <p className="mx-auto mt-6 max-w-3xl text-center text-xs text-zinc-500 dark:text-zinc-400">
+          Editing, previewing, exporting within plan limits, sharing links, and opening scratch cards never deduct credits. If a paid plan is canceled, you keep a 30-day grace period to choose saved cards to keep or download extras before excess slots are cleaned up.
+        </p>
       </div>
     </section>
   );

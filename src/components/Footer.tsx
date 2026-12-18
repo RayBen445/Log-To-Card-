@@ -9,13 +9,13 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
   return (
-    <footer className="bg-white dark:bg-[#09090B] py-10 sm:py-14 lg:py-16">
+    <footer className="border-t border-zinc-200/80 bg-white dark:border-[#27272A] dark:bg-[#09090B] py-10 sm:py-14 lg:py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         {/* 4-Column SaaS Footer Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8 pb-8 sm:pb-12 border-b border-zinc-200 dark:border-[#27272A]">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8 pb-8 sm:pb-12 border-b border-zinc-200/80 dark:border-[#27272A]">
           {/* Column 1: Product */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
+            <h3 className="text-xs font-semibold tracking-wide text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
               Product
             </h3>
             <ul className="space-y-2 sm:space-y-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
@@ -58,9 +58,10 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
                 <button
                   type="button"
                   onClick={() => onOpenDoc('changelog')}
-                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
                 >
-                  Changelog
+                  <span>Changelog</span>
+                  <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">v2.12</span>
                 </button>
               </li>
             </ul>
@@ -68,7 +69,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
 
           {/* Column 2: Resources */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
+            <h3 className="text-xs font-semibold tracking-wide text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
               Resources
             </h3>
             <ul className="space-y-2 sm:space-y-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
@@ -104,7 +105,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
 
           {/* Column 3: Legal */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
+            <h3 className="text-xs font-semibold tracking-wide text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
               Legal
             </h3>
             <ul className="space-y-2 sm:space-y-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
@@ -140,7 +141,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
 
           {/* Column 4: Kontyra */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
+            <h3 className="text-xs font-semibold tracking-wide text-zinc-950 dark:text-[#FAFAFA] mb-3 sm:mb-4">
               Kontyra
             </h3>
             <ul className="space-y-2 sm:space-y-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
