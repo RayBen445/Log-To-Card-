@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bookmark,
   Check,
+  ChevronDown,
   Clock,
   CloudUpload,
   Copy,
@@ -205,6 +206,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [keepDraftIds, setKeepDraftIds] = useState<string[]>([]);
   const [savingKeepSelection, setSavingKeepSelection] = useState(false);
   const [exportingExcess, setExportingExcess] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
 
   const isPaid = plan === 'pro' || plan === 'business';
   const activeTeam = useMemo(
@@ -230,7 +232,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   );
   const excessCount = Math.max(0, personalCards.length - storageLimit);
   const downgradeGraceActive = Boolean(
-    !activeTeam && (creditSummary?.downgradeGraceExpiresAtMs || excessCount > 0)
+    !activeTeam && excessCount > 0 && creditSummary?.downgradeGraceExpiresAtMs
   );
 
   useEffect(() => {
@@ -766,60 +768,73 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
-      {/* Expanded Card Analytics */}
-      <div className="mt-5 rounded-2xl border liquid-glass p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200/80 pb-4 dark:border-white/10">
-          <div className="flex items-center gap-2">
+      {/* Collapsible Card Analytics & Engagement */}
+      <div className="mt-5 rounded-2xl border liquid-glass p-4 sm:p-5">
+        <button
+          type="button"
+          onClick={() => setAnalyticsOpen((prev) => !prev)}
+          className="w-full flex items-center justify-between text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-lg"
+          aria-expanded={analyticsOpen}
+        >
+          <div className="flex items-center gap-2.5">
             <BarChart3 className="h-4 w-4 text-zinc-500" />
             <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
               Card Analytics &amp; Engagement
             </h2>
+            {!analyticsOpen && (
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:inline">
+                · {counts.totalExports} exports · {counts.totalViews} views · Top: {counts.topThemeName}
+              </span>
+            )}
           </div>
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">
-            {isPaid
-              ? 'Full per-card export, likes, and remix rankings active'
-              : 'Summary metrics active · Full card rankings are included on Pro & Business'}
-          </span>
-        </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">
+              {analyticsOpen ? 'Hide details' : 'View analytics'}
+            </span>
+            <ChevronDown className={`h-4 w-4 text-zinc-500 transition-transform duration-200 ${analyticsOpen ? 'rotate-180' : ''}`} />
+          </div>
+        </button>
 
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          <div>
-            <div className="text-[11px] text-zinc-500">Total Exports</div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
-              {counts.totalExports}
+        {analyticsOpen && (
+          <div className="mt-4 pt-4 border-t border-zinc-200/80 dark:border-white/10">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+              <div>
+                <div className="text-[11px] text-zinc-500">Total Exports</div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                  {counts.totalExports}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-zinc-500">Explore Views</div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                  {counts.totalViews}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-zinc-500">Likes Received</div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                  {counts.totalLikes}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-zinc-500">Total Remixes</div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                  {counts.totalRemixes}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-zinc-500">Public Cards</div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
+                  {counts.publicCards}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-zinc-500">Top Theme</div>
+                <div className="mt-1 text-lg font-bold truncate text-zinc-950 dark:text-[#FAFAFA]">
+                  {counts.topThemeName}
+                </div>
+              </div>
             </div>
-          </div>
-          <div>
-            <div className="text-[11px] text-zinc-500">Explore Views</div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
-              {counts.totalViews}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] text-zinc-500">Likes Received</div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
-              {counts.totalLikes}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] text-zinc-500">Total Remixes</div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
-              {counts.totalRemixes}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] text-zinc-500">Public Cards</div>
-            <div className="mt-1 text-lg font-bold tabular-nums text-zinc-950 dark:text-[#FAFAFA]">
-              {counts.publicCards}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] text-zinc-500">Top Theme</div>
-            <div className="mt-1 text-lg font-bold truncate text-zinc-950 dark:text-[#FAFAFA]">
-              {counts.topThemeName}
-            </div>
-          </div>
-        </div>
 
         {/* Theme Distribution CSS Horizontal Bars */}
         {counts.themeDistribution.length > 0 && (
@@ -895,6 +910,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
           </div>
         )}
       </div>

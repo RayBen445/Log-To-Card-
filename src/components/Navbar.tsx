@@ -386,6 +386,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                     )}
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('pricing')}
+                    className={navBtnClass(currentPage === 'pricing')}
+                  >
+                    <ActiveNavPill active={currentPage === 'pricing'} />
+                    <Sparkles className="relative z-10 h-4 w-4 shrink-0 text-amber-500" />
+                    <span className="relative z-10 truncate">Pricing &amp; Plans</span>
+                  </button>
+
                   {(plan === 'pro' || plan === 'business') && (
                     <button
                       type="button"

@@ -40,6 +40,7 @@ import { DocsPage } from './pages/DocsPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MarketplacePage } from './pages/MarketplacePage';
+import { PricingPage } from './pages/PricingPage';
 import { ScratchCardPage } from './pages/ScratchCardPage';
 import { SharedCardPage } from './pages/SharedCardPage';
 import {
@@ -191,6 +192,10 @@ function MainApp() {
   const [showFeedbackNudge, setShowFeedbackNudge] = useState(false);
   const [showProAccessNotice, setShowProAccessNotice] = useState(false);
   const [upgradeTargetPlan, setUpgradeTargetPlan] = useState<'pro' | 'business'>('pro');
+  const [upgradeLimitContext, setUpgradeLimitContext] = useState<{
+    kind: 'storage' | 'credits' | 'general';
+    message?: string;
+  } | undefined>(undefined);
   const [billingVerifyBanner, setBillingVerifyBanner] = useState<{
     tone: 'success' | 'error';
     message: string;
@@ -216,9 +221,10 @@ function MainApp() {
     }
     setShowFeedbackNudge(true);
   }, []);
-  const handleRequestProAccess = useCallback((targetPlan: 'pro' | 'business' = 'pro') => {
+  const handleRequestProAccess = useCallback((targetPlan: 'pro' | 'business' = 'pro', limitCtx?: { kind: 'storage' | 'credits' | 'general'; message?: string }) => {
     setShowFeedbackNudge(false);
     setUpgradeTargetPlan(targetPlan);
+    setUpgradeLimitContext(limitCtx);
     setShowProAccessNotice(true);
   }, []);
 
@@ -1413,6 +1419,7 @@ function MainApp() {
               onNavigateSignUp={() => navigate('signup')}
               onNavigateSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
+              onUpgradePlan={handleRequestProAccess}
             />
           )}
 
@@ -1631,6 +1638,14 @@ function MainApp() {
             />
           )}
 
+          {route.page === 'pricing' && (
+            <PricingPage
+              currentPlan={activePlan}
+              onSelectPlan={(plan) => handleRequestProAccess(plan === 'starter' ? 'pro' : plan)}
+              onNavigateHome={() => navigate('studio')}
+            />
+          )}
+
           {route.page === 'credits' && (
             <CreditsPage
               serverToken={serverToken}
@@ -1639,6 +1654,7 @@ function MainApp() {
               onRefresh={refreshCreditSummary}
               onSummaryUpdate={applyCreditSummary}
               onNavigateSignIn={() => navigate('signin')}
+              onSelectPlan={(plan) => handleRequestProAccess(plan === 'starter' ? 'pro' : plan)}
             />
           )}
 
@@ -1794,10 +1810,13 @@ function MainApp() {
             <ProAccessNotice
               key="pro-access-notice"
               selectedPlan={upgradeTargetPlan}
+              modalMode={true}
+              limitContext={upgradeLimitContext}
               isSignedIn={isSignedIn}
               serverToken={serverToken}
               onNavigateSignIn={() => navigate('signin')}
               onNavigateAccount={() => navigate('account')}
+              onNavigateCredits={() => navigate('credits')}
               onDismiss={() => setShowProAccessNotice(false)}
             />
           )}

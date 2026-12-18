@@ -75,6 +75,7 @@ interface ScratchCardPageProps {
   onNavigateSignUp: () => void;
   onNavigateSignIn: () => void;
   onPromptFeedback?: () => void;
+  onUpgradePlan?: (plan: 'pro' | 'business', limitCtx?: { kind: 'storage' | 'credits' | 'general'; message?: string }) => void;
 }
 
 const FOIL_OPTIONS: {
@@ -423,6 +424,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   onNavigateSignUp,
   onNavigateSignIn,
   onPromptFeedback,
+  onUpgradePlan,
 }) => {
   // Viewer State (when scratchCardId is in URL)
   const [loadedCard, setLoadedCard] = useState<ScratchCardRecord | null>(null);
@@ -726,9 +728,11 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
         onPromptFeedback?.();
       }
     } catch (err) {
-      setCreateError(
-        err instanceof Error ? err.message : 'Unable to save scratch card right now.'
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to save scratch card right now.';
+      setCreateError(msg);
+      if (/credit|balance|limit|402|403|quota|storage/i.test(msg)) {
+        onUpgradePlan?.('pro', { kind: 'credits', message: msg });
+      }
     } finally {
       setCreating(false);
     }
