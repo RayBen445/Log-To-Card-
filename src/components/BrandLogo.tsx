@@ -85,6 +85,29 @@ export function getBrandMarkSvgMarkup(
   </svg>`;
 }
 
+export function getUnifiedLogoSvgMarkup(
+  color = '#09090B',
+  size = 512
+): string {
+  const uid = `unified-${Math.random().toString(36).slice(2, 7)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 28 28" fill="none">
+    <defs>
+      <mask id="m-${uid}">
+        <rect width="28" height="28" fill="white" />
+        <path d="M12.8 14.5V23.8" stroke="black" stroke-width="1.35" stroke-linecap="round" />
+      </mask>
+    </defs>
+    <rect x="3.25" y="3.25" width="21.5" height="21.5" rx="5.25" stroke="${color}" stroke-width="2.1" />
+    <path d="M12.8 14.2L7.7 10.4C6.9 9.8 6.8 8.7 7.5 8.0L10.3 5.5C11.1 4.8 12.2 4.9 12.8 5.7L14.1 7.4C12.7 9.3 12.3 11.7 12.8 14.2Z" fill="${color}" />
+    <path d="M13.3 14.8C13.4 10.8 15.2 7.6 18.1 5.7C18.9 5.2 19.9 5.3 20.6 6.0L22.0 7.4C22.7 8.1 22.7 9.2 21.9 9.8C18.6 12.0 15.8 13.6 13.3 14.8Z" fill="${color}" />
+    <g mask="url(#m-${uid})">
+      <rect x="7" y="15.3" width="14" height="2.2" rx="1.1" fill="${color}" />
+      <rect x="7" y="18.3" width="14" height="2.2" rx="1.1" fill="${color}" />
+      <rect x="7" y="21.3" width="14" height="2.2" rx="1.1" fill="${color}" />
+    </g>
+  </svg>`;
+}
+
 // Synchronized shared rotation state so every BrandLogo instance stays in step
 let sharedRotationIndex = 0;
 const rotationSubscribers = new Set<(idx: number) => void>();
@@ -288,6 +311,58 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
           />
         </>
       )}
+    </svg>
+  );
+};
+
+export const UnifiedBrandMark: React.FC<{
+  size?: number;
+  className?: string;
+}> = ({ size = 44, className = '' }) => {
+  const rawId = useId();
+  const maskId = `ltc-unified-${rawId.replace(/:/g, '')}`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 text-zinc-950 dark:text-white ${className}`}
+    >
+      <defs>
+        <mask id={maskId}>
+          <rect width="28" height="28" fill="white" />
+          <path
+            d="M12.8 14.5V23.8"
+            stroke="black"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+          />
+        </mask>
+      </defs>
+      <rect
+        x="3.25"
+        y="3.25"
+        width="21.5"
+        height="21.5"
+        rx="5.25"
+        stroke="currentColor"
+        strokeWidth="2.1"
+      />
+      <path
+        d="M12.8 14.2L7.7 10.4C6.9 9.8 6.8 8.7 7.5 8.0L10.3 5.5C11.1 4.8 12.2 4.9 12.8 5.7L14.1 7.4C12.7 9.3 12.3 11.7 12.8 14.2Z"
+        fill="currentColor"
+      />
+      <path
+        d="M13.3 14.8C13.4 10.8 15.2 7.6 18.1 5.7C18.9 5.2 19.9 5.3 20.6 6.0L22.0 7.4C22.7 8.1 22.7 9.2 21.9 9.8C18.6 12.0 15.8 13.6 13.3 14.8Z"
+        fill="currentColor"
+      />
+      <g mask={`url(#${maskId})`}>
+        <rect x="7" y="15.3" width="14" height="2.2" rx="1.1" fill="currentColor" />
+        <rect x="7" y="18.3" width="14" height="2.2" rx="1.1" fill="currentColor" />
+        <rect x="7" y="21.3" width="14" height="2.2" rx="1.1" fill="currentColor" />
+      </g>
     </svg>
   );
 };

@@ -705,3 +705,145 @@ test('Paystack billing status, HMAC SHA-512 webhook verification, rejection of f
     else process.env['PAYSTACK_BUSINESS_PLAN_CODE'] = prevBiz;
   }
 });
+
+test('Shared Kontyra Paystack checkout initializes with callback_url without plan codes and /api/billing/paystack/verify upgrades idempotently', async () => {
+  const prevSecret = process.env['PAYSTACK_SECRET_KEY'];
+  const prevPro = process.env['PAYSTACK_PRO_PLAN_CODE'];
+  const prevBiz = process.env['PAYSTACK_BUSINESS_PLAN_CODE'];
+  const originalFetch = globalThis.fetch;
+
+  process.env['PAYSTACK_SECRET_KEY'] = 'sk_test_kontyra_shared_key';
+  delete process.env['PAYSTACK_PRO_PLAN_CODE'];
+  delete process.env['PAYSTACK_BUSINESS_PLAN_CODE'];
+
+  const { client, cleanup } = await createTestServer();
+  try {
+    const statusRes = await client.request<{
+      paystackConfigured: boolean;
+      checkoutReady: boolean;
+      proPlanConfigured: boolean;
+      businessPlanConfigured: boolean;
+    }>('GET', '/api/billing/status');
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.data.paystackConfigured, true);
+    assert.equal(statusRes.data.checkoutReady, true);
+    assert.equal(statusRes.data.proPlanConfigured, false);
+    assert.equal(statusRes.data.businessPlanConfigured, false);
+
+    const subscriber = await signupUser(client, {
+      username: 'kontyra_payer',
+      fullName: 'Kontyra Payer',
+      email: 'payer@kontyra.test',
+    });
+    const otherUser = await signupUser(client, {
+      username: 'other_payer',
+      fullName: 'Other Payer',
+      email: 'other@kontyra.test',
+    });
+
+    let capturedInitPayload: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.paystack.co/transaction/initialize') {
+        capturedInitPayload = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            status: true,
+            data: {
+              authorization_url: 'https://checkout.paystack.com/test_auth_123',
+              access_code: 'AC_test_123',
+              reference: capturedInitPayload['reference'],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.startsWith('https://api.paystack.co/transaction/verify/')) {
+        const ref = decodeURIComponent(url.split('/').pop() || '');
+        return new Response(
+          JSON.stringify({
+            status: true,
+            data: {
+              status: 'success',
+              reference: ref,
+              amount: 999,
+              customer: { email: 'payer@kontyra.test', customer_code: 'CUS_KONTYRA_1' },
+              metadata: {
+                app: 'logtocard',
+                userId: subscriber.user.id,
+                targetPlan: 'pro',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const initRes = await client.request<{
+      authorizationUrl: string;
+      reference: string;
+      callbackUrl: string;
+    }>('POST', '/api/billing/paystack/initialize', {
+      token: subscriber.token,
+      body: { plan: 'pro' },
+    });
+    assert.equal(initRes.status, 200);
+    assert.equal(initRes.data.authorizationUrl, 'https://checkout.paystack.com/test_auth_123');
+    assert.ok(initRes.data.callbackUrl.endsWith('/account?billing=verify'));
+    assert.ok(capturedInitPayload);
+    assert.equal((capturedInitPayload as Record<string, unknown>)['plan'], undefined);
+    assert.equal(
+      (capturedInitPayload as Record<string, unknown>)['callback_url'],
+      initRes.data.callbackUrl
+    );
+
+    // Other user cannot hijack this payment reference
+    const hijack = await client.request('POST', '/api/billing/paystack/verify', {
+      token: otherUser.token,
+      body: { reference: initRes.data.reference },
+    });
+    assert.equal(hijack.status, 403);
+
+    // Owner verifies payment -> upgrades cleanly to Pro
+    const verified = await client.request<{
+      verified: boolean;
+      alreadyProcessed: boolean;
+      plan: string;
+      summary: { plan: string; costs: { createCard: number } };
+    }>('POST', '/api/billing/paystack/verify', {
+      token: subscriber.token,
+      body: { reference: initRes.data.reference },
+    });
+    assert.equal(verified.status, 200);
+    assert.equal(verified.data.verified, true);
+    assert.equal(verified.data.alreadyProcessed, false);
+    assert.equal(verified.data.plan, 'pro');
+    assert.equal(verified.data.summary.plan, 'pro');
+    assert.equal(verified.data.summary.costs.createCard, 0);
+
+    // Repeat verification is idempotent
+    const repeat = await client.request<{
+      verified: boolean;
+      alreadyProcessed: boolean;
+      plan: string;
+    }>('POST', '/api/billing/paystack/verify', {
+      token: subscriber.token,
+      body: { reference: initRes.data.reference },
+    });
+    assert.equal(repeat.status, 200);
+    assert.equal(repeat.data.alreadyProcessed, true);
+    assert.equal(repeat.data.plan, 'pro');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanup();
+    if (prevSecret === undefined) delete process.env['PAYSTACK_SECRET_KEY'];
+    else process.env['PAYSTACK_SECRET_KEY'] = prevSecret;
+    if (prevPro === undefined) delete process.env['PAYSTACK_PRO_PLAN_CODE'];
+    else process.env['PAYSTACK_PRO_PLAN_CODE'] = prevPro;
+    if (prevBiz === undefined) delete process.env['PAYSTACK_BUSINESS_PLAN_CODE'];
+    else process.env['PAYSTACK_BUSINESS_PLAN_CODE'] = prevBiz;
+  }
+});
+

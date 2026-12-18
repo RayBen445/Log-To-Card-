@@ -411,6 +411,7 @@ export async function apiUpdateDowngradeKeepSelection(
 export interface BillingStatusResponse {
   provider: 'unconfigured' | 'paystack' | string;
   paystackConfigured: boolean;
+  checkoutReady?: boolean;
   proPlanConfigured: boolean;
   businessPlanConfigured: boolean;
   publicKey?: string;
@@ -433,6 +434,7 @@ export async function apiInitializePaystackCheckout(
   authorizationUrl: string;
   accessCode?: string;
   reference: string;
+  callbackUrl?: string;
 }> {
   const res = await fetch('/api/billing/paystack/initialize', {
     method: 'POST',
@@ -441,6 +443,27 @@ export async function apiInitializePaystackCheckout(
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ plan }),
+  });
+  return parseCreditResponse(res);
+}
+
+export async function apiVerifyPaystackTransaction(
+  token: string,
+  reference: string
+): Promise<{
+  verified: boolean;
+  reference: string;
+  alreadyProcessed: boolean;
+  plan: WorkspacePlanTier;
+  summary: CreditSummary;
+}> {
+  const res = await fetch('/api/billing/paystack/verify', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ reference }),
   });
   return parseCreditResponse(res);
 }

@@ -64,12 +64,7 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
     ? `${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members`
     : `${PRO_SAVED_CARD_LIMIT} saved cards · personal Brand Kit & 4× PNG exports`;
 
-  const planConfigured = billing
-    ? isBusiness
-      ? billing.businessPlanConfigured
-      : billing.proPlanConfigured
-    : false;
-  const paystackReady = Boolean(billing?.paystackConfigured && planConfigured);
+  const paystackReady = Boolean(billing?.paystackConfigured || billing?.checkoutReady);
 
   const handleCheckout = async () => {
     if (!serverToken) return;
@@ -157,7 +152,7 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
           ) : (
             <div className="space-y-2">
               <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                Paystack billing endpoints are wired and waiting for your server Paystack secret key &amp; plan code in environment config. Your current plan and credits are unchanged.
+                Paystack checkout works directly with your shared Kontyra Paystack keys (no separate Paystack Payment Pages required) once PAYSTACK_SECRET_KEY is set in server environment secrets. Your current plan and credits are unchanged.
               </p>
               {onNavigateAccount && (
                 <button

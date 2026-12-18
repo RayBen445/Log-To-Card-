@@ -6757,7 +6757,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     res.json({ scratchedCount: outcome.scratchedCount });
   });
 
-  // --- Paystack Billing Readiness & Verified Webhook Routes ---
+  // --- Paystack Billing Readiness, Verification & Webhook Routes ---
   app.get('/api/billing/status', (_req: Request, res: Response) => {
     const secretConfigured = Boolean((process.env['PAYSTACK_SECRET_KEY'] || '').trim());
     const proPlanConfigured = Boolean((process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim());
@@ -6768,6 +6768,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     res.json({
       provider: secretConfigured ? 'paystack' : 'unconfigured',
       paystackConfigured: secretConfigured,
+      checkoutReady: secretConfigured,
       proPlanConfigured,
       businessPlanConfigured,
       publicKey: secretConfigured && publicKey ? publicKey : undefined,
@@ -6813,11 +6814,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : Math.round(PRO_MONTHLY_PRICE_USD * 100);
 
       const reference = `ltc_${targetPlan}_${req.authUser.id}_${crypto.randomBytes(6).toString('hex')}`;
+      const callbackUrl = getRedirectUri('/account?billing=verify', req);
       const payload: Record<string, unknown> = {
         email: req.authUser.email || `${req.authUser.username}@users.logtocard.app`,
         amount: amountSubunits,
         reference,
+        callback_url: callbackUrl,
         metadata: {
+          app: 'logtocard',
           userId: req.authUser.id,
           username: req.authUser.username,
           targetPlan,
@@ -6852,10 +6856,191 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           authorizationUrl: parsed.data.authorization_url,
           accessCode: parsed.data.access_code,
           reference: parsed.data.reference || reference,
+          callbackUrl,
         });
       } catch (err) {
         console.error('Paystack initialize error:', err);
         res.status(502).json({ error: 'Unable to reach Paystack checkout right now.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/billing/paystack/verify',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const secretKey = (process.env['PAYSTACK_SECRET_KEY'] || '').trim();
+      if (!secretKey) {
+        res.status(503).json({
+          error:
+            'Paystack billing is not configured on this server yet. Add PAYSTACK_SECRET_KEY in environment secrets.',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawRef = typeof body['reference'] === 'string' ? body['reference'].trim() : '';
+      if (!/^[a-zA-Z0-9._-]{4,128}$/.test(rawRef)) {
+        res.status(400).json({ error: 'Invalid Paystack transaction reference.' });
+        return;
+      }
+
+      try {
+        const paystackResp = await fetch(
+          `https://api.paystack.co/transaction/verify/${encodeURIComponent(rawRef)}`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+            },
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        const parsed = (await paystackResp.json()) as {
+          status?: boolean;
+          message?: string;
+          data?: {
+            status?: string;
+            reference?: string;
+            amount?: number;
+            customer?: { email?: string; customer_code?: string };
+            plan?: { plan_code?: string } | string | null;
+            plan_object?: { plan_code?: string };
+            metadata?: {
+              app?: string;
+              userId?: string;
+              targetPlan?: string;
+              creditAmount?: number;
+            };
+          };
+        };
+        const tx = parsed.data;
+        if (!paystackResp.ok || !parsed.status || !tx || tx.status !== 'success') {
+          res.status(400).json({
+            error: parsed.message || 'Paystack transaction has not been completed yet.',
+          });
+          return;
+        }
+        if (typeof tx.amount === 'number' && tx.amount <= 0) {
+          res.status(400).json({ error: 'Invalid Paystack transaction amount.' });
+          return;
+        }
+
+        const verifiedRef = (tx.reference || rawRef).trim();
+        const metaUserId = tx.metadata?.userId?.trim();
+        const txCustomerEmail = tx.customer?.email?.trim().toLowerCase();
+        const authEmail = req.authUser.email.trim().toLowerCase();
+
+        if (metaUserId && metaUserId !== req.authUser.id) {
+          res.status(403).json({
+            error: 'This payment reference belongs to a different account.',
+          });
+          return;
+        }
+        if (!metaUserId && (!txCustomerEmail || !authEmail || txCustomerEmail !== authEmail)) {
+          res.status(403).json({
+            error: 'Payment reference email does not match your signed-in account.',
+          });
+          return;
+        }
+
+        const proPlanCode = (process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim();
+        const businessPlanCode = (process.env['PAYSTACK_BUSINESS_PLAN_CODE'] || '').trim();
+        const rawPlanCode =
+          typeof tx.plan === 'string'
+            ? tx.plan.trim()
+            : (tx.plan?.plan_code || tx.plan_object?.plan_code || '').trim();
+        const metaTarget = tx.metadata?.targetPlan;
+
+        let resolvedTargetPlan: WorkspacePlanTier | null = null;
+        if (metaTarget === 'business' || (businessPlanCode && rawPlanCode === businessPlanCode)) {
+          resolvedTargetPlan = 'business';
+        } else if (metaTarget === 'pro' || (proPlanCode && rawPlanCode === proPlanCode)) {
+          resolvedTargetPlan = 'pro';
+        } else if (verifiedRef.startsWith('ltc_business_')) {
+          resolvedTargetPlan = 'business';
+        } else if (verifiedRef.startsWith('ltc_pro_')) {
+          resolvedTargetPlan = 'pro';
+        }
+
+        const rawCreditAmount =
+          typeof tx.metadata?.creditAmount === 'number' &&
+          Number.isInteger(tx.metadata.creditAmount) &&
+          tx.metadata.creditAmount > 0
+            ? tx.metadata.creditAmount
+            : null;
+
+        if (!resolvedTargetPlan && !rawCreditAmount) {
+          res.status(400).json({
+            error: 'Could not determine LogToCard plan or credit entitlement from this transaction.',
+          });
+          return;
+        }
+
+        const outcome = await withStoreLock((store) => {
+          const user = store.users.find((u) => u.id === req.authUser!.id);
+          if (!user) return null;
+
+          if (!Array.isArray(store.processedBillingEvents)) {
+            store.processedBillingEvents = [];
+          }
+          const verifyKey = `verify:${verifiedRef}`;
+          const webhookKey = `charge.success:${verifiedRef}`;
+          const alreadyProcessed =
+            store.processedBillingEvents.includes(verifyKey) ||
+            store.processedBillingEvents.includes(webhookKey);
+
+          const now = Date.now();
+          if (tx.customer?.customer_code) {
+            user.paystackCustomerCode = tx.customer.customer_code;
+          }
+
+          if (!alreadyProcessed) {
+            if (resolvedTargetPlan) {
+              applyUserPlanChange(store, user, resolvedTargetPlan, now);
+            } else if (rawCreditAmount) {
+              grantPurchasedCredits(store, {
+                userId: user.id,
+                amount: rawCreditAmount,
+                referenceId: verifiedRef,
+                description: `Paystack credit bundle (+${rawCreditAmount} credits)`,
+                idempotencyKey: `paystack_credit:${verifiedRef}`,
+                now,
+              });
+            }
+
+            store.processedBillingEvents.unshift(verifyKey, webhookKey);
+            if (store.processedBillingEvents.length > 5000) {
+              store.processedBillingEvents.length = 5000;
+            }
+          }
+
+          return {
+            alreadyProcessed,
+            plan: user.plan,
+            summary: getUserCreditSummary(store, user.id, now),
+          };
+        });
+
+        if (!outcome) {
+          res.status(404).json({ error: 'Account not found.' });
+          return;
+        }
+
+        res.json({
+          verified: true,
+          reference: verifiedRef,
+          alreadyProcessed: outcome.alreadyProcessed,
+          plan: outcome.plan,
+          summary: outcome.summary,
+        });
+      } catch (err) {
+        console.error('Paystack verify error:', err);
+        res.status(502).json({ error: 'Unable to verify Paystack payment right now.' });
       }
     }
   );

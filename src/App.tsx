@@ -85,6 +85,7 @@ import {
 } from './services/cardRepository';
 import {
   apiGetCreditSummary,
+  apiVerifyPaystackTransaction,
   createIdempotencyKey,
 } from './services/creditsApi';
 import {
@@ -190,6 +191,11 @@ function MainApp() {
   const [showFeedbackNudge, setShowFeedbackNudge] = useState(false);
   const [showProAccessNotice, setShowProAccessNotice] = useState(false);
   const [upgradeTargetPlan, setUpgradeTargetPlan] = useState<'pro' | 'business'>('pro');
+  const [billingVerifyBanner, setBillingVerifyBanner] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const verifiedPaystackRefsRef = useRef<Set<string>>(new Set());
 
   const promptForFeedback = useCallback(() => {
     setShowProAccessNotice(false);
@@ -485,6 +491,55 @@ function MainApp() {
   useEffect(() => {
     void refreshCreditSummary();
   }, [refreshCreditSummary]);
+
+  useEffect(() => {
+    if (route.page !== 'account' || !serverToken || !serverUser || typeof window === 'undefined') {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const ref = (params.get('reference') || params.get('trxref') || '').trim();
+    if (!ref || verifiedPaystackRefsRef.current.has(ref)) {
+      return;
+    }
+    verifiedPaystackRefsRef.current.add(ref);
+    let active = true;
+    void apiVerifyPaystackTransaction(serverToken, ref)
+      .then(async (result) => {
+        if (!active) return;
+        applyCreditSummary(result.summary);
+        try {
+          const updatedUser = await apiGetServerSession(serverToken);
+          if (active) setServerUser(updatedUser);
+        } catch {
+          // Summary already synced; ignore transient session fetch failure
+        }
+        window.history.replaceState({}, '', '/account');
+        const label =
+          result.plan === 'business'
+            ? 'Business'
+            : result.plan === 'pro'
+              ? 'Pro'
+              : 'updated';
+        setBillingVerifyBanner({
+          tone: 'success',
+          message: `Payment verified — your LogToCard ${label} plan is active.`,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        window.history.replaceState({}, '', '/account');
+        setBillingVerifyBanner({
+          tone: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Unable to verify Paystack payment reference.',
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [route.page, serverToken, serverUser?.id, applyCreditSummary]);
 
   // Load saved cards & folders from server or Firestore
   const fbUid = fbUser?.emailVerified ? fbUser.uid : null;
@@ -1624,7 +1679,29 @@ function MainApp() {
           )}
 
           {route.page === 'account' && (
-            <AccountPage
+            <>
+              {billingVerifyBanner && (
+                <div className="mx-auto mt-4 w-full max-w-4xl px-4 sm:px-6">
+                  <div
+                    role="status"
+                    className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+                      billingVerifyBanner.tone === 'success'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/30 dark:text-emerald-200'
+                        : 'border-red-300 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950/30 dark:text-red-200'
+                    }`}
+                  >
+                    <span>{billingVerifyBanner.message}</span>
+                    <button
+                      type="button"
+                      onClick={() => setBillingVerifyBanner(null)}
+                      className="shrink-0 rounded-md px-2 py-1 text-[11px] opacity-75 hover:opacity-100 cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+              <AccountPage
               isSignedIn={isSignedIn}
               isServerUser={Boolean(serverUser)}
               serverToken={serverToken}
@@ -1664,7 +1741,8 @@ function MainApp() {
               onSignOut={handleSignOut}
               creditSummary={creditSummary}
               loadingCredits={loadingCredits}
-            />
+              />
+            </>
           )}
 
           {route.page === 'docs' && (

@@ -3,9 +3,13 @@ import { ArrowLeft, Check, Download, Layers, Loader2 } from 'lucide-react';
 import {
   BrandMark,
   getBrandMarkSvgMarkup,
+  getUnifiedLogoSvgMarkup,
   LOGO_VARIANTS,
   LogoVariantInfo,
+  UnifiedBrandMark,
 } from '../components/BrandLogo';
+import unifiedLogoImg from '../assets/images/logtocard_unified_logo_1797591827567.jpg';
+import fourMarkGridImg from '../assets/images/logtocard_four_mark_grid_1797591828253.jpg';
 import { CHANGELOG_RELEASES, type ChangelogRelease } from '../data/changelogs';
 import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
 import { DocPageId } from '../types/routes';
@@ -122,12 +126,62 @@ export const DocsPage: React.FC<DocsPageProps> = ({
     }
   };
 
+  const handleDownloadUnifiedSvg = () => {
+    const svg = getUnifiedLogoSvgMarkup(logoInk, 512);
+    triggerBlobDownload(
+      new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+      'logtocard-unified-logo.svg'
+    );
+    setLogoStatus('Downloaded Unified LogToCard SVG.');
+  };
+
+  const handleDownloadUnifiedPng = async () => {
+    try {
+      const svg = getUnifiedLogoSvgMarkup(logoInk, 512);
+      const pngDataUrl = await svgMarkupToPngDataUrl(svg, 512);
+      const pngBytes = dataUrlToUint8Array(pngDataUrl);
+      triggerBlobDownload(
+        new Blob([pngBytes.slice().buffer], { type: 'image/png' }),
+        'logtocard-unified-logo-512px.png'
+      );
+      setLogoStatus('Downloaded Unified LogToCard 512px PNG.');
+    } catch (err) {
+      setLogoStatus(err instanceof Error ? err.message : 'Could not export unified PNG.');
+    }
+  };
+
+  const handleDownloadStudioAsset = async (
+    assetUrl: string,
+    filename: string,
+    label: string
+  ) => {
+    try {
+      const resp = await fetch(assetUrl);
+      if (!resp.ok) throw new Error('Unable to fetch logo asset.');
+      const blob = await resp.blob();
+      triggerBlobDownload(blob, filename);
+      setLogoStatus(`Downloaded ${label}.`);
+    } catch (err) {
+      setLogoStatus(err instanceof Error ? err.message : 'Could not download asset.');
+    }
+  };
+
   const handleDownloadAllLogosZip = async () => {
     setDownloadingAllLogos(true);
     setLogoStatus(null);
     try {
       const encoder = new TextEncoder();
       const entries: { filename: string; data: Uint8Array }[] = [];
+      const unifiedSvg = getUnifiedLogoSvgMarkup(logoInk, 512);
+      entries.push({
+        filename: '00-unified-logo.svg',
+        data: encoder.encode(unifiedSvg),
+      });
+      const unifiedPngUrl = await svgMarkupToPngDataUrl(unifiedSvg, 512);
+      entries.push({
+        filename: '00-unified-logo-512px.png',
+        data: dataUrlToUint8Array(unifiedPngUrl),
+      });
       for (let i = 0; i < LOGO_VARIANTS.length; i += 1) {
         const variant = LOGO_VARIANTS[i];
         const prefix = `${String(i + 1).padStart(2, '0')}-${variant.id}`;
@@ -143,8 +197,8 @@ export const DocsPage: React.FC<DocsPageProps> = ({
         });
       }
       const zipBlob = buildZipBlob(entries);
-      triggerBlobDownload(zipBlob, 'logtocard-4-logos.zip');
-      setLogoStatus('Downloaded all 4 logos (SVG + 512px PNG) in logtocard-4-logos.zip.');
+      triggerBlobDownload(zipBlob, 'logtocard-brand-kit.zip');
+      setLogoStatus('Downloaded unified logo + all 4 marks in logtocard-brand-kit.zip.');
     } catch (err) {
       setLogoStatus(err instanceof Error ? err.message : 'Could not package logo ZIP.');
     } finally {
@@ -442,11 +496,110 @@ export const DocsPage: React.FC<DocsPageProps> = ({
             <div className="space-y-8 max-w-2xl">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                  Brand Kit &amp; 4 Official Logos
+                  Brand Kit &amp; Unified LogToCard Logo
                 </h1>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Official LogToCard and Kontyra logo marks, monochrome tokens, and typography standards. Download all 4 rotating marks individually (SVG or 512px PNG) or together as a ZIP archive.
+                  Official unified LogToCard emblem uniting all 4 rotating marks (Frame, Monolith, Deck, and Fan) alongside downloadable monochrome SVGs, 512px PNGs, and a full ZIP package.
                 </p>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white/85 p-5 dark:border-[#27272A] dark:bg-[#09090B]/75">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                      Unified Master Logo
+                    </h2>
+                    <p className="text-xs text-zinc-500">
+                      Combines the rounded outer frame, fanned cards, and horizontal quote bars into one signature mark.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadUnifiedSvg}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Unified SVG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadUnifiedPng()}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Unified PNG (512px)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div
+                    className={`flex flex-col items-center justify-center rounded-xl border p-5 ${
+                      logoInk === '#FFFFFF'
+                        ? 'border-zinc-800 bg-[#09090B]'
+                        : 'border-zinc-200 bg-[#FAFAFA]'
+                    }`}
+                  >
+                    <UnifiedBrandMark
+                      size={76}
+                      className={logoInk === '#FFFFFF' ? '!text-white' : '!text-[#09090B]'}
+                    />
+                    <span className="mt-3 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                      Vector Master · /logo-unified.svg
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAFA] p-3 dark:border-[#27272A] dark:bg-[#121215]">
+                    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A]">
+                      <img
+                        src={unifiedLogoImg}
+                        alt="LogToCard unified monochrome emblem"
+                        referrerPolicy="no-referrer"
+                        className="aspect-square w-full object-contain"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleDownloadStudioAsset(
+                          unifiedLogoImg,
+                          'logtocard-unified-emblem.jpg',
+                          'Unified Studio Emblem'
+                        )
+                      }
+                      className="mt-2.5 inline-flex min-h-[30px] w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Emblem Artwork
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-[#FAFAFA] p-3 dark:border-[#27272A] dark:bg-[#121215]">
+                    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A]">
+                      <img
+                        src={fourMarkGridImg}
+                        alt="LogToCard polished 4-mark showcase grid"
+                        referrerPolicy="no-referrer"
+                        className="aspect-square w-full object-contain"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleDownloadStudioAsset(
+                          fourMarkGridImg,
+                          'logtocard-4-mark-sheet.jpg',
+                          '4-Mark Showcase Sheet'
+                        )
+                      }
+                      className="mt-2.5 inline-flex min-h-[30px] w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      4-Mark Sheet
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-4">
@@ -495,7 +648,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                       ) : (
                         <Layers className="h-3.5 w-3.5" />
                       )}
-                      {downloadingAllLogos ? 'Packaging ZIP…' : 'Download All 4 (ZIP)'}
+                      {downloadingAllLogos ? 'Packaging ZIP…' : 'Download All (ZIP)'}
                     </button>
                   </div>
                 </div>
