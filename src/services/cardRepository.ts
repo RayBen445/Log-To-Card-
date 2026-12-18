@@ -119,8 +119,6 @@ export interface CloseFriendRecommendationRecord {
   createdAtMs: number;
   otherUser: CloseFriendUser | null;
   recommendedBy: string;
-  canAccept: boolean;
-  accepted: boolean;
 }
 
 export interface CloseFriendOverview {
@@ -1119,20 +1117,6 @@ export async function apiGetCloseFriendStatus(
     { headers: { Authorization: `Bearer ${token}` } }
   );
   return parseApiResponse<CloseFriendStatus>(res);
-}
-
-export async function apiAcceptCloseFriendRecommendation(
-  token: string,
-  recommendationId: string
-): Promise<void> {
-  const res = await fetch(
-    `/api/close-friend-recommendations/${encodeURIComponent(recommendationId)}/accept`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    }
-  );
-  await parseApiResponse<{ accepted: boolean }>(res);
 }
 
 export async function apiRecommendCloseFriend(

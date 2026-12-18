@@ -17,19 +17,18 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     version: 'v2.11',
     dateLabel: 'December 17, 2026 (Latest)',
-    title: 'Scratch Card Customization, Image Layers & Community Features',
+    title: 'Image & Shape Layers, Multi-Format Exports, Close Friends & Creator Profiles',
     summary:
-      'Design scratch cards with custom titles, reveal copy, artwork, panel layouts, and foil finishes. The release also adds layered card editing, flexible exports, and expanded creator and community features.',
+      'Design scratch cards with custom titles, reveal copy, artwork, panel layouts, and foil finishes; add multi-layer image editing, vector shapes, selected-text styling, and PNG/JPG/WebP exports—plus Close Friends circles, public card comments, and upgraded creator profiles.',
     bullets: [
       'Added the Image Layers inspector with crop, transforms, filters, and scrim overlays, alongside Shape Elements and free-form Text Layers with selected-text styling, gradients, and outlines.',
       'Expanded Studio exports to support PNG, JPG, and WebP formats with adjustable quality and 1×–4× resolution scaling.',
-      'Added custom scratch cards with editable titles, reveal messages and instructions, background colors, image illustrations, rounded/circle/ticket panels (one to four), and brushed, sparkle, rainbow, or custom foil textures—with a preview before publishing.',
       'Introduced Close Friends and Early Access card visibility circles for trusted community members, plus threaded comments on public cards.',
       'Upgraded creator profiles with custom avatars, verified social links, up to three pinned featured cards, and Pro creator badges.',
       'Added categorized Shared Background Library browsing and expanded Owner Admin controls for Pro trials, announcements, and promo codes.',
     ],
     cardQuote:
-      'LogToCard v2.11 adds personalized scratch cards, Image & Shape Layers, multi-format exports, Close Friends, public comments, and richer creator profiles.',
+      'LogToCard v2.11 launches Image & Shape Layers, selected-text styling, PNG/JPG/WebP exports, Close Friends circles, public comments, and richer creator profiles.',
     cardTheme: 'pro-obsidian-brass',
     cardFont: 'fraunces',
     cardBadge: 'RELEASE v2.11',
