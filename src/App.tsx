@@ -264,13 +264,18 @@ function MainApp() {
         username?: string;
         scratchCardId?: string;
         shareCardId?: string;
+        exploreFilter?: 'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
       }
     ) => {
       let targetPath = '/';
       if (page === 'studio') targetPath = '/studio';
       else if (page === 'signin') targetPath = '/signin';
       else if (page === 'signup') targetPath = '/signup';
-      else if (page === 'explore') targetPath = '/explore';
+      else if (page === 'explore') {
+        targetPath = options?.exploreFilter
+          ? `/explore?tab=${options.exploreFilter}`
+          : '/explore';
+      }
       else if (page === 'marketplace') targetPath = '/marketplace';
       else if (page === 'scratch') {
         targetPath = options?.scratchCardId
@@ -1433,6 +1438,7 @@ function MainApp() {
               currentUserId={serverUser?.id || fbUid}
               serverToken={serverToken}
               isSignedIn={isSignedIn}
+              initialFilter={route.exploreFilter}
               onRemixCard={handleRemixCard}
               onOpenCreatorProfile={(username) =>
                 navigate('profile', { username })
@@ -1538,6 +1544,9 @@ function MainApp() {
               onDeleteCard={handleDeleteSavedCard}
               onTrackExport={handleTrackExport}
               onPromptFeedback={promptForFeedback}
+              onNavigateExplore={(filter) =>
+                navigate('explore', { exploreFilter: filter })
+              }
               serverToken={serverToken}
               creditSummary={creditSummary}
             />

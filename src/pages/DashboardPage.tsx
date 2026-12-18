@@ -79,6 +79,7 @@ interface DashboardPageProps {
   onDeleteCard: (card: SavedCardRecord) => Promise<void>;
   onTrackExport: (cardId: string) => void;
   onPromptFeedback?: () => void;
+  onNavigateExplore?: (filter?: 'bookmarks') => void;
   serverToken: string | null;
   creditSummary: CreditSummary | null;
 }
@@ -162,6 +163,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onDeleteCard,
   onTrackExport,
   onPromptFeedback,
+  onNavigateExplore,
   serverToken,
   creditSummary,
 }) => {
@@ -950,6 +952,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </button>
             ))}
           </div>
+
+          {onNavigateExplore && (
+            <button
+              type="button"
+              onClick={() => onNavigateExplore('bookmarks')}
+              title="View public cards you bookmarked"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 dark:hover:bg-zinc-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              <span>Bookmarked Cards</span>
+            </button>
+          )}
 
           {(filteredCards.length > 0 || selectedIds.size > 0) && (
             <div className="flex flex-wrap items-center gap-1.5">

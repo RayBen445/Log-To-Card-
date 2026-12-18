@@ -92,7 +92,7 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
         >
           {/* Floating Action Header */}
           <div
-            className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2.5 text-white shadow-xl"
+            className="mx-auto flex w-full max-w-5xl flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/90 p-3 text-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-w-0">
@@ -107,7 +107,7 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {permalinkPath && (
                 <button
                   type="button"
@@ -164,13 +164,13 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
           </div>
 
           {/* Centered Card Stage */}
-          <div className="my-auto flex w-full items-center justify-center py-6">
+          <div className="my-auto flex flex-1 w-full items-center justify-center py-4 min-h-0">
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 8 }}
               transition={{ duration: 0.22, ease: MOTION_EASE }}
-              className={`w-full ${maxWidthClass} ${isTall ? 'max-h-[80vh]' : ''}`}
+              className={`w-full ${maxWidthClass} my-auto max-h-[82vh] overflow-auto`}
               onClick={(e) => e.stopPropagation()}
             >
               <CardPreview card={card} pulseKey={0} />

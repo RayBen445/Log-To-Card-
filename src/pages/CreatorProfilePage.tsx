@@ -5,6 +5,7 @@ import {
   AtSign,
   Bookmark,
   Calendar,
+  Check,
   Download,
   ExternalLink,
   Globe2,
@@ -19,6 +20,7 @@ import {
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { ProBadge } from '../components/ProBadge';
+import { BrandMark } from '../components/BrandLogo';
 import {
   apiGetCreatorProfile,
   apiGetCloseFriendStatus,
@@ -298,6 +300,8 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   alt={`${creator.fullName} profile`}
                   className="h-full w-full object-cover"
                 />
+              ) : creator.username.toLowerCase() === 'logtocard' ? (
+                <BrandMark variant="seal" size={38} className="!text-white dark:!text-[#09090B]" />
               ) : (
                 creator.username.charAt(0).toUpperCase()
               )}
@@ -309,7 +313,16 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
                 <span className="inline-flex items-center gap-1.5 font-mono font-medium text-zinc-700 dark:text-zinc-300">
                   @{creator.username}
-                  {creator.isPro && <ProBadge />}
+                  {creator.username.toLowerCase() === 'logtocard' ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <ProBadge official />
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        Official Verified
+                      </span>
+                    </span>
+                  ) : (
+                    creator.isPro && <ProBadge />
+                  )}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
@@ -504,7 +517,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               return (
                 <article
                   key={card.id}
-                  className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215] min-w-0"
+                  className="rounded-2xl border border-zinc-200 bg-white p-4 flex flex-col justify-between gap-3.5 dark:border-[#27272A] dark:bg-[#121215] min-w-0 overflow-hidden"
                 >
                   <CardPreview
                     pulseKey={0}
@@ -543,15 +556,17 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-zinc-100 dark:border-[#27272A]">
-                    <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-y-2 gap-x-1.5 pt-2 border-t border-zinc-100 dark:border-[#27272A] min-w-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => void handleToggleLike(card)}
-                        className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-mono tabular-nums cursor-pointer ${
+                        title={isLiked ? 'Unlike' : 'Like'}
+                        aria-label={isLiked ? 'Unlike card' : 'Like card'}
+                        className={`inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border px-2 text-xs font-mono tabular-nums transition-colors cursor-pointer shrink-0 ${
                           isLiked
                             ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                            : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400'
+                            : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
                         }`}
                       >
                         <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
@@ -560,12 +575,13 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleToggleBookmark(card)}
-                        className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border cursor-pointer ${
+                        title={isBookmarked ? 'Bookmarked' : 'Bookmark'}
+                        aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark card'}
+                        className={`inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 ${
                           isBookmarked
                             ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                            : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400'
+                            : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
                         }`}
-                        aria-label="Bookmark card"
                       >
                         <Bookmark
                           className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`}
@@ -576,7 +592,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         onClick={() => setFullScreenCard(card)}
                         aria-label="Open card in full screen"
                         title="Full screen"
-                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                        className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer shrink-0"
                       >
                         <Maximize2 className="h-3.5 w-3.5" />
                       </button>
@@ -590,20 +606,20 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         }}
                         aria-label="Open dedicated card link"
                         title="Open card link"
-                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white"
+                        className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white shrink-0"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                       <button
                         type="button"
                         onClick={() => {
                           void apiTrackRemix(card.id);
                           onRemixCard(card);
                         }}
-                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white cursor-pointer"
+                        className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <Repeat2 className="h-3.5 w-3.5" />
                         Remix
@@ -612,10 +628,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         type="button"
                         disabled={downloadingId === card.id}
                         onClick={() => void handleDownload(card)}
-                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#09090B] px-2.5 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer disabled:opacity-60"
+                        className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg bg-[#09090B] px-2.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        PNG
+                        {downloadingId === card.id ? '...' : 'PNG'}
                       </button>
                     </div>
                   </div>

@@ -50,6 +50,7 @@ export interface ParsedRoute {
   shareCardId?: string;
   scratchCardId?: string;
   clipQuery?: ClipQueryParams;
+  exploreFilter?: 'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
 }
 
 const DOC_SLUGS: Record<string, DocPageId> = {
@@ -97,7 +98,13 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   const clipQuery = extractClipQuery(search);
 
   if (clean === '/studio') return { page: 'studio', docSection: 'docs', clipQuery };
-  if (clean === '/explore') return { page: 'explore', docSection: 'docs', clipQuery };
+  if (clean === '/explore') {
+    const params = new URLSearchParams(search);
+    const filter = (params.get('tab') || params.get('filter')) as any;
+    const valid = ['recent', 'releases', 'liked', 'remixed', 'bookmarks'];
+    const exploreFilter = filter && valid.includes(filter) ? filter : undefined;
+    return { page: 'explore', docSection: 'docs', exploreFilter, clipQuery };
+  }
   if (clean === '/marketplace') return { page: 'marketplace', docSection: 'docs', clipQuery };
   if (clean === '/scratch') return { page: 'scratch', docSection: 'docs', clipQuery };
   if (clean.startsWith('/scratch/') && clean.length > '/scratch/'.length) {
