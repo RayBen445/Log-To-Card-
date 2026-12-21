@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Inbox, Layers, Send, ShieldCheck } from 'lucide-react';
+import { Bell, Inbox, Layers, Send, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { OwnerModerationPanel } from '../components/OwnerModerationPanel';
 import { apiOwnerSendAnnouncement } from '../services/creditsApi';
 import { BackgroundLibraryAdminPage } from './BackgroundLibraryAdminPage';
 import { OwnerInboxPage } from './OwnerInboxPage';
 
-type AdminTab = 'inbox' | 'backgrounds' | 'announcements';
+type AdminTab = 'inbox' | 'moderation' | 'backgrounds' | 'announcements';
 
 interface AdminPageProps {
   isSignedIn: boolean;
@@ -121,7 +122,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             Admin
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-            Manage the founder inbox, redeem codes, credit settings, and background library in one place.
+            Manage safety reports, bans, appeals, the founder inbox, redeem codes, and background library in one place.
           </p>
         </div>
         <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 dark:border-[#27272A] dark:bg-[#09090B]">
@@ -141,6 +142,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {(
           [
             { id: 'inbox', label: 'Inbox & Management', Icon: Inbox },
+            { id: 'moderation', label: 'Reports & Moderation', Icon: ShieldAlert },
             { id: 'backgrounds', label: 'Background Library', Icon: Layers },
             { id: 'announcements', label: 'Announcements', Icon: Bell },
           ] as const
@@ -178,6 +180,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           onNavigateFeedback={onNavigateFeedback}
           onNavigateStudio={onNavigateStudio}
           onNavigateSignIn={onNavigateSignIn}
+        />
+      ) : activeTab === 'moderation' ? (
+        <OwnerModerationPanel
+          getToken={getToken}
+          onOpenCreatorProfile={onOpenCreatorProfile}
         />
       ) : activeTab === 'backgrounds' ? (
         <BackgroundLibraryAdminPage getToken={getToken} />

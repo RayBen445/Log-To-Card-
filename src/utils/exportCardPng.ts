@@ -677,9 +677,23 @@ async function renderCardWithRegions(
       ? opts.brandAccentColor
       : themeMeta.accentBarColor;
 
+  const padBonus =
+    layout.paddingScale === 'airy' ? 32 : layout.paddingScale === 'compact' ? -24 : 0;
+  const minSide = Math.min(width, height);
+  const basePad =
+    card.theme === 'glass-gradient'
+      ? Math.round(minSide * 0.115)
+      : Math.round(minSide * 0.095);
+  const minSafePad = layout.accentStyle === 'frame' ? 92 : 68;
+  const outerPad = Math.max(minSafePad, basePad + padBonus);
+  const contentWidth = width - outerPad * 2;
+
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, outerPad + 52, width, Math.max(120, height - (outerPad + 52) - (outerPad + 88)));
+  ctx.clip();
   ctx.font = `600 26px "JetBrains Mono", monospace`;
-  ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.045)' : 'rgba(255, 255, 255, 0.045)';
+  ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.036)' : 'rgba(255, 255, 255, 0.038)';
   ctx.translate(width / 2, height / 2);
   ctx.rotate(-Math.PI / 12);
   for (let y = -height; y <= height; y += 220) {
@@ -688,16 +702,6 @@ async function renderCardWithRegions(
     }
   }
   ctx.restore();
-
-  const padBonus =
-    layout.paddingScale === 'airy' ? 32 : layout.paddingScale === 'compact' ? -24 : 0;
-  const minSide = Math.min(width, height);
-  const basePad =
-    card.theme === 'glass-gradient'
-      ? Math.round(minSide * 0.115)
-      : Math.round(minSide * 0.095);
-  const outerPad = Math.max(68, basePad + padBonus);
-  const contentWidth = width - outerPad * 2;
   const fontFamily = getCanvasFontFamily(card.font, card.customFontFamily);
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
 
@@ -723,34 +727,44 @@ async function renderCardWithRegions(
         ? width - outerPad
         : outerPad;
 
-  // Header Logo, Accent & Mode Kicker
+  // Header Logo, Accent & Mode Kicker — aligned on one shared vertical center line
+  const logoSize = 48;
+  const headerCenterY = outerPad + 16;
   let headerCursorX = outerPad;
+  let hasHeaderLogo = false;
   const activeLogoUrl = card.imageMedia?.logoImageUrl || opts.brandLogoUrl || '';
   if (activeLogoUrl) {
     const logoImg = await loadImageForCanvas(activeLogoUrl);
-    if (logoImg) {
-      const logoSize = 48;
+    if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
+      hasHeaderLogo = true;
+      const logoX = headerCursorX;
+      const logoY = Math.round(headerCenterY - logoSize / 2);
       ctx.save();
-      roundRectPath(ctx, headerCursorX, outerPad - 12, logoSize, logoSize, 10);
+      roundRectPath(ctx, logoX, logoY, logoSize, logoSize, 12);
+      ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.06)' : 'rgba(9, 9, 11, 0.82)';
+      ctx.fill();
       ctx.clip();
-      ctx.drawImage(logoImg, headerCursorX, outerPad - 12, logoSize, logoSize);
+
+      const innerPad = 5;
+      const boxW = logoSize - innerPad * 2;
+      const boxH = logoSize - innerPad * 2;
+      const scale = Math.min(boxW / logoImg.naturalWidth, boxH / logoImg.naturalHeight);
+      const drawW = logoImg.naturalWidth * scale;
+      const drawH = logoImg.naturalHeight * scale;
+      const drawX = logoX + (logoSize - drawW) / 2;
+      const drawY = logoY + (logoSize - drawH) / 2;
+      ctx.drawImage(logoImg, drawX, drawY, drawW, drawH);
       ctx.restore();
+
+      ctx.save();
+      roundRectPath(ctx, logoX, logoY, logoSize, logoSize, 12);
+      ctx.strokeStyle = isLight ? 'rgba(24, 22, 19, 0.16)' : 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
       headerCursorX += logoSize + 18;
     }
-  }
-
-  if (layout.accentStyle === 'bar') {
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(headerCursorX, outerPad + 8, 44, 5);
-    headerCursorX += 60;
-  } else if (layout.accentStyle === 'quotes') {
-    ctx.save();
-    ctx.font = `700 64px "Playfair Display", Georgia, serif`;
-    ctx.fillStyle = accentColor;
-    ctx.textAlign = 'left';
-    ctx.fillText('“', headerCursorX, outerPad + 36);
-    ctx.restore();
-    headerCursorX += 42;
   }
 
   const mode = card.mode || 'quote';
@@ -772,29 +786,66 @@ async function renderCardWithRegions(
             })}`
           : '';
 
-  if (modeTopKicker) {
+  if (layout.accentStyle === 'bar') {
+    if (hasHeaderLogo) {
+      if (modeTopKicker) {
+        ctx.save();
+        ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.22)' : 'rgba(255, 255, 255, 0.24)';
+        ctx.fillRect(headerCursorX - 2, headerCenterY - 10, 2, 20);
+        ctx.restore();
+        headerCursorX += 14;
+      }
+    } else {
+      ctx.save();
+      ctx.fillStyle = accentColor;
+      if (card.theme === 'bold-monochrome') {
+        ctx.fillRect(headerCursorX, headerCenterY - 2.5, 44, 5);
+      } else {
+        roundRectPath(ctx, headerCursorX, headerCenterY - 2.5, 44, 5, 2.5);
+        ctx.fill();
+      }
+      ctx.restore();
+      headerCursorX += 60;
+    }
+  } else if (layout.accentStyle === 'quotes') {
     ctx.save();
-    ctx.font = `600 20px "JetBrains Mono", monospace`;
+    ctx.font = `700 64px "Playfair Display", Georgia, serif`;
     ctx.fillStyle = accentColor;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(modeTopKicker.toUpperCase(), headerCursorX, outerPad + 10);
+    ctx.fillText('“', headerCursorX, headerCenterY + 12);
     ctx.restore();
+    headerCursorX += 42;
   }
 
   const customBrandLabel = (opts.customWatermark || opts.brandName || '').trim().slice(0, 48);
+  let brandLabelWidth = 0;
   if (customBrandLabel) {
     ctx.save();
     ctx.font = `500 20px "JetBrains Mono", monospace`;
     ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.58)' : 'rgba(255, 255, 255, 0.6)';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'right';
-    ctx.fillText(customBrandLabel.toUpperCase(), width - outerPad, outerPad + 10);
+    const maxBrandW = Math.max(180, Math.round(contentWidth * 0.45));
+    const upperBrand = customBrandLabel.toUpperCase();
+    brandLabelWidth = Math.min(maxBrandW, ctx.measureText(upperBrand).width) + 20;
+    ctx.fillText(upperBrand, width - outerPad, headerCenterY, maxBrandW);
+    ctx.restore();
+  }
+
+  if (modeTopKicker) {
+    ctx.save();
+    ctx.font = `600 20px "JetBrains Mono", monospace`;
+    ctx.fillStyle = accentColor;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const maxKickerW = Math.max(120, width - outerPad - brandLabelWidth - headerCursorX);
+    ctx.fillText(modeTopKicker.toUpperCase(), headerCursorX, headerCenterY, maxKickerW);
     ctx.restore();
   }
 
   const footerHeight = 84;
-  const topSpace = outerPad + 64;
+  const topSpace = outerPad + 68;
   const bottomSpace = height - outerPad - footerHeight;
   const totalTextHeight = lines.length * lineHeight;
 

@@ -97,6 +97,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   const [closeFriendBusy, setCloseFriendBusy] = useState(false);
   const [closeFriendMessage, setCloseFriendMessage] = useState<string | null>(null);
   const [candidateUsername, setCandidateUsername] = useState('');
+  const [coverImageFailed, setCoverImageFailed] = useState(false);
 
   const sortedCards = useMemo(() => {
     if (!profile) return [];
@@ -123,6 +124,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
     let active = true;
     setLoading(true);
     setError(null);
+    setCoverImageFailed(false);
     void apiGetCreatorProfile(username)
       .then((res) => {
         if (active) setProfile(res);
@@ -323,6 +325,33 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   }
 
   const { creator, cards, scratchCards = [] } = profile;
+  if (creator.accountStatus === 'suspended' || creator.accountStatus === 'banned') {
+    return (
+      <section className="mx-auto w-full max-w-2xl px-4 py-12">
+        <button
+          type="button"
+          onClick={onBackExplore}
+          className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to Explore
+        </button>
+        <div className="rounded-3xl border border-zinc-200 bg-white p-8 text-center dark:border-[#27272A] dark:bg-[#121215]">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h1 className="text-xl font-bold text-zinc-950 dark:text-[#FAFAFA]">
+            @{creator.username} is {creator.accountStatus === 'banned' ? 'banned' : 'suspended'}
+          </h1>
+          <p className="mx-auto mt-2 max-w-md text-sm text-zinc-500">
+            {creator.accountStatus === 'banned'
+              ? 'This account has been permanently banned and its profile is no longer available.'
+              : 'This account is currently suspended pending administrator review.'}
+          </p>
+        </div>
+      </section>
+    );
+  }
   const featuredCardIds = creator.featuredCardIds || [];
   const totalExports = cards.reduce((total, card) => total + (card.exportCount || 0), 0);
   const socialLinks = [
@@ -350,20 +379,23 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
 
       <div className="overflow-hidden rounded-3xl border liquid-glass">
         <div
-          className={`relative bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:from-[#16161B] dark:via-[#222229] dark:to-zinc-800 ${
-            creator.coverPhotoUrl ? 'h-32 sm:h-40' : 'h-24'
+          className={`relative isolate overflow-hidden bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:from-[#16161B] dark:via-[#222229] dark:to-zinc-800 ${
+            creator.coverPhotoUrl && !coverImageFailed ? 'h-32 sm:h-44' : 'h-24'
           }`}
         >
-          {creator.coverPhotoUrl ? (
+          {creator.coverPhotoUrl && !coverImageFailed ? (
             <>
               <img
                 src={creator.coverPhotoUrl}
                 alt={`${creator.fullName} cover banner`}
+                decoding="async"
+                onError={() => setCoverImageFailed(true)}
                 className="h-full w-full object-cover"
+                style={{ transform: 'translateZ(0)' }}
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent"
               />
             </>
           ) : (
@@ -371,50 +403,55 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
           )}
         </div>
         <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="flex min-w-0 items-start gap-4">
-            <div className="relative z-10 -mt-12 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-zinc-950 text-2xl font-bold text-white shadow-sm dark:border-[#121215] dark:bg-white dark:text-[#09090B]">
-              {creator.profilePhotoUrl ? (
-                <img
-                  src={creator.profilePhotoUrl}
-                  alt={`${creator.fullName} profile`}
-                  className="h-full w-full object-cover"
-                />
-              ) : creator.username.toLowerCase() === 'logtocard' ? (
-                <BrandMark variant="seal" size={38} className="!text-white dark:!text-[#09090B]" />
-              ) : (
-                creator.username.charAt(0).toUpperCase()
-              )}
-            </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                {creator.fullName}
-              </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                <span className="inline-flex items-center gap-1.5 font-mono font-medium text-zinc-700 dark:text-zinc-300">
-                  @{creator.username}
-                  {creator.username.toLowerCase() === 'logtocard' ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <ProBadge official />
-                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        Official Verified
-                      </span>
-                    </span>
-                  ) : (
-                    creator.isPro && <ProBadge />
-                  )}
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="h-3 w-3" />
-                  Joined {new Date(creator.joinedAt).toLocaleDateString()}
-                </span>
+          <div className="min-w-0 space-y-3.5">
+            <div className="flex min-w-0 items-end gap-4 sm:items-start">
+              <div className="relative z-10 -mt-12 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-zinc-950 text-2xl font-bold text-white shadow-sm dark:border-[#121215] dark:bg-white dark:text-[#09090B]">
+                {creator.profilePhotoUrl ? (
+                  <img
+                    src={creator.profilePhotoUrl}
+                    alt={`${creator.fullName} profile`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : creator.username.toLowerCase() === 'logtocard' ? (
+                  <BrandMark variant="seal" size={38} className="!text-white dark:!text-[#09090B]" />
+                ) : (
+                  creator.username.charAt(0).toUpperCase()
+                )}
               </div>
+              <div className="min-w-0 flex-1 pt-0.5">
+                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA] truncate">
+                  {creator.fullName}
+                </h1>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                  <span className="inline-flex items-center gap-1.5 font-mono font-medium text-zinc-700 dark:text-zinc-300">
+                    @{creator.username}
+                    {creator.username.toLowerCase() === 'logtocard' ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <ProBadge official />
+                        <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          Official Verified
+                        </span>
+                      </span>
+                    ) : (
+                      creator.isPro && <ProBadge />
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="h-3 w-3" />
+                    Joined {new Date(creator.joinedAt).toLocaleDateString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-3 sm:pl-24">
               {creator.bio && (
-                <p className="mt-2.5 text-sm text-zinc-600 dark:text-zinc-400 max-w-xl">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-xl">
                   {creator.bio}
                 </p>
               )}
               {socialLinks.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2">
                   {socialLinks.map(({ href, label, Icon }) => (
                     <a
                       key={label}
@@ -429,7 +466,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   ))}
                 </div>
               )}
-              <div className="mt-4 flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 {isSignedIn && serverToken && closeFriendStatus ? (
                   closeFriendStatus.isOwnProfile ? null : closeFriendStatus.isCloseFriend ? (
                     <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
@@ -445,7 +482,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         type="button"
                         disabled={closeFriendBusy}
                         onClick={() => void handleDirectAddFriend()}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
                       >
                         <UserPlus className="h-3.5 w-3.5" />
                         Add as Close Friend
@@ -453,6 +490,15 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     </>
                   ) : (
                     <>
+                      <button
+                        type="button"
+                        disabled={closeFriendBusy}
+                        onClick={() => void handleDirectAddFriend()}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Add as Close Friend
+                      </button>
                       <button
                         type="button"
                         disabled={closeFriendBusy || !closeFriendStatus.canRequest}
@@ -466,7 +512,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         }
                         className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
                           closeFriendStatus.canRequest
-                            ? 'bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer'
+                            ? 'border border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white cursor-pointer'
                             : 'border border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed dark:border-[#27272A] dark:bg-[#18181B] dark:text-zinc-500'
                         }`}
                       >
@@ -476,15 +522,6 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                           <Lock className="h-3.5 w-3.5" />
                         )}
                         Request Close Friend
-                      </button>
-                      <button
-                        type="button"
-                        disabled={closeFriendBusy}
-                        onClick={() => void handleDirectAddFriend()}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Add as Close Friend
                       </button>
                       {!closeFriendStatus.canRequest && (
                         <span className="w-full text-[11px] text-zinc-500">
@@ -506,8 +543,23 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       )}
                     </>
                   )
-                ) : !isSignedIn ? (
+                ) : (
                   <>
+                    <button
+                      type="button"
+                      disabled={closeFriendBusy}
+                      onClick={() => {
+                        if (!isSignedIn || !serverToken) {
+                          onRequireSignIn();
+                        } else {
+                          void handleDirectAddFriend();
+                        }
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Add as Close Friend
+                    </button>
                     <button
                       type="button"
                       disabled
@@ -516,16 +568,18 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       <Lock className="h-3.5 w-3.5" />
                       Request Close Friend
                     </button>
-                    <button
-                      type="button"
-                      onClick={onRequireSignIn}
-                      className="text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
-                    >
-                      Sign in · requires {creator.closeFriendRemixThreshold} remix
-                      {creator.closeFriendRemixThreshold === 1 ? '' : 'es'}
-                    </button>
+                    {!isSignedIn && (
+                      <button
+                        type="button"
+                        onClick={onRequireSignIn}
+                        className="w-full text-left text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                      >
+                        Sign in to add or request · request requires {creator.closeFriendRemixThreshold} remix
+                        {creator.closeFriendRemixThreshold === 1 ? '' : 'es'}
+                      </button>
+                    )}
                   </>
-                ) : null}
+                )}
 
                 {!(isSignedIn && closeFriendStatus?.isOwnProfile) && (
                   <button
@@ -682,21 +736,6 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     </span>
                   </span>
                 </a>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setReportTarget({
-                      targetType: 'user',
-                      targetId: friend.username,
-                      targetLabel: `@${friend.username}`,
-                    })
-                  }
-                  aria-label={`Report @${friend.username}`}
-                  title={`Report @${friend.username}`}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                </button>
               </div>
             ))}
           </div>

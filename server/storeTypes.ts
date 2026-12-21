@@ -89,6 +89,13 @@ export interface StoredUser {
   downgradeGraceWarningsSent?: number[];
   paystackCustomerCode?: string;
   paystackSubscriptionCode?: string;
+  accountStatus?: 'active' | 'suspended' | 'banned';
+  moderationReason?: string;
+  moderatedAtMs?: number;
+  moderatedByUserId?: string;
+  suspendedUntilMs?: number | null;
+  autoSuspended?: boolean;
+  reportsResetAtMs?: number;
 }
 
 export interface StoredCardModeMeta {
@@ -482,6 +489,7 @@ export interface StoredSafetyReport {
   id: string;
   targetType: 'user' | 'card' | 'scratch_card';
   targetId: string;
+  targetUserId?: string;
   targetLabel: string;
   reason: 'spam' | 'harassment' | 'impersonation' | 'inappropriate' | 'copyright' | 'other';
   details: string;
@@ -490,6 +498,21 @@ export interface StoredSafetyReport {
   status: 'open' | 'reviewed' | 'resolved' | 'dismissed';
   createdAtMs: number;
   reviewedAtMs?: number;
+}
+
+export interface StoredAppeal {
+  id: string;
+  userId: string;
+  username: string;
+  email: string;
+  accountStatusAtAppeal: 'suspended' | 'banned';
+  reasonAtAppeal: string;
+  message: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAtMs: number;
+  reviewedAtMs?: number;
+  reviewedByUserId?: string;
 }
 
 export interface StoreData {
@@ -503,6 +526,7 @@ export interface StoreData {
   feedback: StoredFeedback[];
   ownerMessages: StoredOwnerMessage[];
   reports?: StoredSafetyReport[];
+  appeals?: StoredAppeal[];
   customChangelogs: StoredChangelogRelease[];
   creditLedger: StoredCreditTransaction[];
   redeemCodes: StoredRedeemCode[];

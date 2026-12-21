@@ -30,14 +30,19 @@ export async function readImageAsResizedDataUrl(
           reject(new Error('Canvas context unavailable.'));
           return;
         }
+        const outputMime =
+          rasterOutput === 'png' || file.type === 'image/png'
+            ? 'image/png'
+            : 'image/jpeg';
+        if (outputMime === 'image/jpeg') {
+          context.fillStyle = '#09090B';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+        }
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
         resolve(
-          rasterOutput === 'png'
+          outputMime === 'image/png'
             ? canvas.toDataURL('image/png')
-            : canvas.toDataURL(
-                file.type === 'image/png' ? 'image/png' : 'image/jpeg',
-                0.88
-              )
+            : canvas.toDataURL('image/jpeg', 0.88)
         );
       };
       image.onerror = () => reject(new Error('Could not decode image file.'));

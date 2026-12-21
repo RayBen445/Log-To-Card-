@@ -1307,4 +1307,202 @@ test('Close Friends supports remix-only unlock, direct add, public roster privac
   }
 });
 
+test('15 unique reports auto-suspend account with appeal flow and admin ban/suspend controls', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'owneradmin',
+      fullName: 'Owner Admin',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const target = await signupUser(client, {
+      username: 'spammer',
+      fullName: 'Target User',
+      email: 'spammer@example.com',
+    });
+
+    // Submit 14 unique signed-in reports — user should remain active
+    for (let i = 1; i <= 14; i += 1) {
+      const reporter = await signupUser(client, {
+        username: `reporter${i}`,
+        fullName: `Reporter ${i}`,
+        email: `reporter${i}@example.com`,
+      });
+      const rpt = await client.request<{
+        id: string;
+        autoSuspended: boolean;
+        reportCount: number;
+      }>('POST', '/api/reports', {
+        token: reporter.token,
+        body: {
+          targetType: 'user',
+          targetId: target.user.username,
+          reason: 'spam',
+          details: `Report number ${i}`,
+        },
+      });
+      assert.equal(rpt.status, 201);
+      assert.equal(rpt.data.autoSuspended, false);
+      assert.equal(rpt.data.reportCount, i);
+    }
+
+    const meAt14 = await client.request<{ user: { accountStatus: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: target.token }
+    );
+    assert.equal(meAt14.status, 200);
+    assert.equal(meAt14.data.user.accountStatus, 'active');
+
+    // 15th unique reporter triggers automatic suspension
+    const reporter15 = await signupUser(client, {
+      username: 'reporter15',
+      fullName: 'Reporter 15',
+      email: 'reporter15@example.com',
+    });
+    const rpt15 = await client.request<{
+      id: string;
+      autoSuspended: boolean;
+      reportCount: number;
+    }>('POST', '/api/reports', {
+      token: reporter15.token,
+      body: {
+        targetType: 'user',
+        targetId: target.user.username,
+        reason: 'harassment',
+        details: 'Threshold report 15',
+      },
+    });
+    assert.equal(rpt15.status, 201);
+    assert.equal(rpt15.data.autoSuspended, true);
+    assert.equal(rpt15.data.reportCount, 15);
+
+    // Public profile reflects suspended state and hides content
+    const suspendedProfile = await client.request<{
+      creator: { accountStatus: string; closeFriends: unknown[] };
+      cards: unknown[];
+    }>('GET', `/api/creators/${target.user.username}`);
+    assert.equal(suspendedProfile.status, 200);
+    assert.equal(suspendedProfile.data.creator.accountStatus, 'suspended');
+    assert.equal(suspendedProfile.data.cards.length, 0);
+
+    // Suspended user is blocked from reporting and normal protected endpoints
+    const blockedReport = await client.request('POST', '/api/reports', {
+      token: target.token,
+      body: { targetType: 'user', targetId: 'reporter1', reason: 'spam', details: 'retaliation' },
+    });
+    assert.equal(blockedReport.status, 403);
+
+    const blockedCards = await client.request('GET', '/api/cards', {
+      token: target.token,
+    });
+    assert.equal(blockedCards.status, 403);
+
+    // Suspended user can still check /api/auth/me and submit an appeal
+    const meSuspended = await client.request<{
+      user: { accountStatus: string; autoSuspended: boolean };
+    }>('GET', '/api/auth/me', { token: target.token });
+    assert.equal(meSuspended.status, 200);
+    assert.equal(meSuspended.data.user.accountStatus, 'suspended');
+    assert.equal(meSuspended.data.user.autoSuspended, true);
+
+    const appealRes = await client.request<{ appeal: { id: string; status: string } }>(
+      'POST',
+      '/api/appeals',
+      {
+        token: target.token,
+        body: { message: 'These reports were coordinated unfairly. Please review my account.' },
+      }
+    );
+    assert.equal(appealRes.status, 201);
+    assert.equal(appealRes.data.appeal.status, 'pending');
+
+    const dupAppeal = await client.request('POST', '/api/appeals', {
+      token: target.token,
+      body: { message: 'Submitting another duplicate appeal message.' },
+    });
+    assert.equal(dupAppeal.status, 409);
+
+    // Admin dashboard receives enriched reports and pending appeal
+    const adminReports = await client.request<{
+      reports: Array<{ targetUsername?: string; targetActiveReportCount?: number }>;
+      autoSuspendThreshold: number;
+    }>('GET', '/api/owner/reports', { token: owner.token });
+    assert.equal(adminReports.status, 200);
+    assert.equal(adminReports.data.autoSuspendThreshold, 15);
+    assert.equal(adminReports.data.reports[0]?.targetActiveReportCount, 15);
+
+    const adminAppeals = await client.request<{
+      appeals: Array<{ id: string; status: string }>;
+    }>('GET', '/api/owner/appeals', { token: owner.token });
+    assert.equal(adminAppeals.status, 200);
+    assert.equal(adminAppeals.data.appeals[0]?.id, appealRes.data.appeal.id);
+
+    // Owner cannot suspend/ban own admin account
+    const selfBan = await client.request(
+      'PATCH',
+      `/api/owner/users/${owner.user.id}/moderation`,
+      { token: owner.token, body: { action: 'ban', reason: 'oops' } }
+    );
+    assert.equal(selfBan.status, 400);
+
+    // Admin approves appeal -> reinstates account and resets active report counter
+    const approveRes = await client.request<{ appeal: { status: string } }>(
+      'PATCH',
+      `/api/owner/appeals/${appealRes.data.appeal.id}`,
+      { token: owner.token, body: { decision: 'approved', adminNote: 'Reviewed and cleared.' } }
+    );
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.data.appeal.status, 'approved');
+
+    const meReinstated = await client.request<{ user: { accountStatus: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: target.token }
+    );
+    assert.equal(meReinstated.data.user.accountStatus, 'active');
+
+    // Admin manually bans and then reviews rejected appeal
+    const banRes = await client.request<{ user: { accountStatus: string } }>(
+      'PATCH',
+      `/api/owner/users/${target.user.id}/moderation`,
+      { token: owner.token, body: { action: 'ban', reason: 'Severe violation' } }
+    );
+    assert.equal(banRes.status, 200);
+    assert.equal(banRes.data.user.accountStatus, 'banned');
+
+    const blockedWhileBanned = await client.request('GET', '/api/cards', {
+      token: target.token,
+    });
+    assert.equal(blockedWhileBanned.status, 403);
+
+    const rejectAppealRes = await client.request<{ appeal: { id: string } }>(
+      'POST',
+      '/api/appeals',
+      {
+        token: target.token,
+        body: { message: 'Requesting reconsideration after the ban decision.' },
+      }
+    );
+    assert.equal(rejectAppealRes.status, 201);
+
+    const rejectDecision = await client.request<{ appeal: { status: string } }>(
+      'PATCH',
+      `/api/owner/appeals/${rejectAppealRes.data.appeal.id}`,
+      { token: owner.token, body: { decision: 'rejected', adminNote: 'Violation confirmed.' } }
+    );
+    assert.equal(rejectDecision.status, 200);
+    assert.equal(rejectDecision.data.appeal.status, 'rejected');
+
+    const stillBanned = await client.request<{ user: { accountStatus: string } }>(
+      'GET',
+      '/api/auth/me',
+      { token: target.token }
+    );
+    assert.equal(stillBanned.data.user.accountStatus, 'banned');
+  } finally {
+    await cleanup();
+  }
+});
+
 

@@ -99,6 +99,7 @@ import type {
   StoredLogoVariant,
   StoredMarketplaceTemplate,
   StoredOwnerMessage,
+  StoredAppeal,
   StoredRetentionCleanupJob,
   StoredSafetyReport,
   StoredScratchCard,
@@ -778,6 +779,7 @@ function normalizeStore(parsed: Partial<StoreData> | null | undefined): StoreDat
     feedback: Array.isArray(parsed?.feedback) ? parsed.feedback : [],
     ownerMessages: Array.isArray(parsed?.ownerMessages) ? parsed.ownerMessages : [],
     reports: Array.isArray(parsed?.reports) ? parsed.reports : [],
+    appeals: Array.isArray(parsed?.appeals) ? parsed.appeals : [],
     customChangelogs: Array.isArray(parsed?.customChangelogs) ? parsed.customChangelogs : [],
     creditLedger: Array.isArray(parsed?.creditLedger) ? parsed.creditLedger : [],
     redeemCodes: Array.isArray(parsed?.redeemCodes) ? parsed.redeemCodes : [],
@@ -1123,6 +1125,59 @@ function isOwnerAccount(user?: StoredUser | null): boolean {
   return isOwnerUser(user);
 }
 
+const AUTO_SUSPEND_REPORT_THRESHOLD = 15;
+const RESTRICTED_ACCOUNT_ALLOWED_PATHS = new Set([
+  '/api/auth/me',
+  '/api/appeals',
+  '/api/appeals/me',
+  '/api/auth/kontyra/logout',
+]);
+
+function getEffectiveAccountStatus(
+  user?: StoredUser | null,
+  now = Date.now()
+): 'active' | 'suspended' | 'banned' {
+  if (!user || isOwnerAccount(user)) return 'active';
+  if (user.accountStatus === 'banned') return 'banned';
+  if (user.accountStatus === 'suspended') {
+    if (
+      typeof user.suspendedUntilMs === 'number' &&
+      user.suspendedUntilMs > 0 &&
+      now >= user.suspendedUntilMs
+    ) {
+      return 'active';
+    }
+    return 'suspended';
+  }
+  return 'active';
+}
+
+function getRequestPathname(req: Request): string {
+  const raw = (req.originalUrl || req.url || req.path || '').split('?')[0];
+  return raw.length > 1 && raw.endsWith('/') ? raw.slice(0, -1) : raw;
+}
+
+function countActiveReportsForUser(store: StoreData, targetUser: StoredUser): number {
+  const reports = store.reports || [];
+  const resetAt = targetUser.reportsResetAtMs || 0;
+  const targetHandle = targetUser.username.toLowerCase();
+  const seenReporters = new Set<string>();
+  for (const r of reports) {
+    if (r.status === 'dismissed') continue;
+    if (r.createdAtMs <= resetAt) continue;
+    const matchesUser =
+      r.targetUserId === targetUser.id ||
+      (r.targetType === 'user' && r.targetId.replace(/^@/, '').toLowerCase() === targetHandle);
+    if (!matchesUser) continue;
+    // Deduplicate by signed-in reporter so one user cannot mass-report to trigger auto-suspension.
+    // Guest reports remain visible in the admin inbox for manual review.
+    if (r.reporterUserId) {
+      seenReporters.add(`u:${r.reporterUserId}`);
+    }
+  }
+  return seenReporters.size;
+}
+
 function toPublicUser(
   user: StoredUser,
   proStorageLimit = 500,
@@ -1180,6 +1235,14 @@ function toPublicUser(
     totalCreditsSpent:
       typeof user.totalCreditsSpent === 'number' ? user.totalCreditsSpent : 0,
     isOwner: isOwnerAccount(user),
+    accountStatus: getEffectiveAccountStatus(user, now),
+    moderationReason:
+      getEffectiveAccountStatus(user, now) !== 'active' ? user.moderationReason || '' : '',
+    moderatedAtMs: user.moderatedAtMs,
+    suspendedUntilMs:
+      getEffectiveAccountStatus(user, now) === 'suspended' ? (user.suspendedUntilMs ?? null) : null,
+    autoSuspended:
+      getEffectiveAccountStatus(user, now) === 'suspended' && user.autoSuspended === true,
     createdAt: user.createdAt,
   };
 }
@@ -1247,6 +1310,24 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
         return;
       }
 
+      const effectiveStatus = getEffectiveAccountStatus(user, Date.now());
+      if (effectiveStatus !== 'active') {
+        const pathname = getRequestPathname(req);
+        if (!RESTRICTED_ACCOUNT_ALLOWED_PATHS.has(pathname)) {
+          res.status(403).json({
+            error:
+              effectiveStatus === 'banned'
+                ? `Your account has been permanently banned.${user.moderationReason ? ` Reason: ${user.moderationReason}` : ''} You may submit an appeal for review.`
+                : `Your account is currently suspended.${user.moderationReason ? ` Reason: ${user.moderationReason}` : ''} You may submit an appeal for review.`,
+            accountStatus: effectiveStatus,
+            moderationReason: user.moderationReason || '',
+            suspendedUntilMs: user.suspendedUntilMs ?? null,
+            autoSuspended: user.autoSuspended === true,
+          });
+          return;
+        }
+      }
+
       req.authUser = user;
       req.authIdentity = { uid: user.id, kind: 'server' };
       next();
@@ -1277,6 +1358,23 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
           store.users.find((u) => u.id === serverPayload.uid) ||
           (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
         if (user) {
+          const effectiveStatus = getEffectiveAccountStatus(user, Date.now());
+          if (effectiveStatus !== 'active') {
+            const pathname = getRequestPathname(req);
+            if (!RESTRICTED_ACCOUNT_ALLOWED_PATHS.has(pathname)) {
+              res.status(403).json({
+                error:
+                  effectiveStatus === 'banned'
+                    ? `Your account has been permanently banned.${user.moderationReason ? ` Reason: ${user.moderationReason}` : ''}`
+                    : `Your account is currently suspended.${user.moderationReason ? ` Reason: ${user.moderationReason}` : ''}`,
+                accountStatus: effectiveStatus,
+                moderationReason: user.moderationReason || '',
+                suspendedUntilMs: user.suspendedUntilMs ?? null,
+                autoSuspended: user.autoSuspended === true,
+              });
+              return;
+            }
+          }
           ensureUserCreditsInitialized(store, user);
           const cfg = normalizePlatformConfig(store.platformConfig);
           req.authUser = {
@@ -5669,6 +5767,38 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
 
     const now = Date.now();
+    const effectiveAccountStatus = getEffectiveAccountStatus(user, now);
+    if (effectiveAccountStatus !== 'active') {
+      res.json({
+        creator: {
+          username: user.username,
+          fullName: user.fullName,
+          isPro: false,
+          bio: '',
+          profilePhotoUrl: '',
+          coverPhotoUrl: '',
+          socialLinks: {},
+          joinedAt: user.createdAt,
+          publicCount: 0,
+          publicScratchCount: 0,
+          totalLikes: 0,
+          totalViews: 0,
+          totalRemixes: 0,
+          featuredCardIds: [],
+          closeFriendRequestsEnabled: false,
+          closeFriendRemixThreshold: DEFAULT_CLOSE_FRIEND_REMIX_THRESHOLD,
+          closeFriendRequireRecommendation: false,
+          closeFriendsPublic: false,
+          closeFriendsCount: 0,
+          closeFriends: [],
+          accountStatus: effectiveAccountStatus,
+        },
+        cards: [],
+        scratchCards: [],
+      });
+      return;
+    }
+
     const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
     const isCreatorPro = isPaidPlan(getEffectiveUserPlan(user, now, globalTrialExpiry));
     const publicCards = store.cards
@@ -5732,6 +5862,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         closeFriendsPublic,
         closeFriendsCount: allCloseFriends.length,
         closeFriends: closeFriendsPublic ? allCloseFriends : [],
+        accountStatus: 'active',
       },
       cards: publicCards,
       scratchCards: publicScratchCards,
@@ -6304,6 +6435,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       if (!Array.isArray(store.reports)) store.reports = [];
       let normalizedTargetId = rawTargetId;
       let targetLabel = rawTargetId;
+      let targetUserId: string | undefined;
+
+      if (reporterUserId) {
+        const reporterRecord = store.users.find((u) => u.id === reporterUserId);
+        if (reporterRecord) {
+          if (getEffectiveAccountStatus(reporterRecord, Date.now()) !== 'active') {
+            return {
+              errorStatus: 403,
+              error: 'Restricted accounts cannot submit reports.',
+            } as const;
+          }
+          if (reporterRecord.username) reporterUsername = reporterRecord.username;
+        }
+      }
 
       if (targetType === 'user') {
         const cleanHandle = rawTargetId.replace(/^@/, '').toLowerCase();
@@ -6317,6 +6462,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 400, error: 'You cannot report your own account.' } as const;
         }
         normalizedTargetId = targetUser.username;
+        targetUserId = targetUser.id;
         targetLabel = `@${targetUser.username}`;
       } else if (targetType === 'card') {
         const targetCard = store.cards.find((c) => c.id === rawTargetId && !c.archived);
@@ -6324,6 +6470,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Reported card was not found.' } as const;
         }
         normalizedTargetId = targetCard.id;
+        targetUserId = targetCard.ownerId;
         targetLabel = `Card ${targetCard.id} by @${targetCard.ownerUsername || 'creator'}`;
       } else if (targetType === 'scratch_card') {
         const targetScratch = (store.scratchCards || []).find((s) => s.id === rawTargetId);
@@ -6331,13 +6478,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Reported scratch card was not found.' } as const;
         }
         normalizedTargetId = targetScratch.id;
+        if (targetScratch.ownerId) targetUserId = targetScratch.ownerId;
         targetLabel = `Scratch card ${targetScratch.id}`;
       }
 
       const now = Date.now();
       if (reporterUserId) {
-        const reporterRecord = store.users.find((u) => u.id === reporterUserId);
-        if (reporterRecord?.username) reporterUsername = reporterRecord.username;
         const recentDuplicate = store.reports.find(
           (item) =>
             item.reporterUserId === reporterUserId &&
@@ -6357,6 +6503,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         id: `rpt_${crypto.randomBytes(8).toString('hex')}`,
         targetType: targetType as StoredSafetyReport['targetType'],
         targetId: normalizedTargetId,
+        ...(targetUserId ? { targetUserId } : {}),
         targetLabel,
         reason: reason as StoredSafetyReport['reason'],
         details,
@@ -6366,6 +6513,54 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         createdAtMs: now,
       };
       store.reports.unshift(report);
+
+      let autoSuspended = false;
+      let activeReportCount = 0;
+      const targetUser = targetUserId
+        ? store.users.find((u) => u.id === targetUserId)
+        : undefined;
+
+      if (targetUser) {
+        activeReportCount = countActiveReportsForUser(store, targetUser);
+        if (
+          !isOwnerAccount(targetUser) &&
+          getEffectiveAccountStatus(targetUser, now) === 'active' &&
+          activeReportCount >= AUTO_SUSPEND_REPORT_THRESHOLD
+        ) {
+          targetUser.accountStatus = 'suspended';
+          targetUser.autoSuspended = true;
+          targetUser.moderatedAtMs = now;
+          targetUser.suspendedUntilMs = null;
+          targetUser.moderationReason = `Automatically suspended after reaching ${AUTO_SUSPEND_REPORT_THRESHOLD} community reports. You may submit an appeal for administrator review.`;
+          autoSuspended = true;
+
+          store.notifications.unshift({
+            id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+            userId: targetUser.id,
+            type: 'system',
+            title: 'Account automatically suspended',
+            message: targetUser.moderationReason,
+            read: false,
+            referenceId: report.id,
+            createdAtMs: now,
+          });
+
+          store.ownerMessages.unshift({
+            id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+            recipientEmail: OWNER_FEEDBACK_EMAIL,
+            source: 'direct',
+            category: 'Moderation',
+            title: `Auto-suspended @${targetUser.username} (${activeReportCount} reports)`,
+            body: [
+              `Account @${targetUser.username} reached ${activeReportCount} unique community reports and was automatically suspended.`,
+              `Review open reports and any submitted appeal inside Admin → Moderation.`,
+            ].join('\n'),
+            senderUsername: 'system',
+            status: 'unread',
+            createdAtMs: now,
+          });
+        }
+      }
 
       const inboxMessage: StoredOwnerMessage = {
         id: `msg_${crypto.randomBytes(8).toString('hex')}`,
@@ -6377,15 +6572,24 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           `Target: ${targetLabel} (${targetType})`,
           `Reason: ${reason}`,
           `Reported by: ${reporterUsername ? `@${reporterUsername}` : 'Guest visitor'}`,
+          targetUser ? `Active unique reports on @${targetUser.username}: ${activeReportCount}/${AUTO_SUSPEND_REPORT_THRESHOLD}` : null,
+          autoSuspended ? `Action taken: Auto-suspended pending review.` : null,
           details ? `Details: ${details}` : 'Details: None provided.',
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
         ...(reporterUserId ? { senderUserId: reporterUserId } : {}),
         senderUsername: reporterUsername || 'guest',
         status: 'unread',
         createdAtMs: now,
       };
       store.ownerMessages.unshift(inboxMessage);
-      return { id: report.id, status: report.status } as const;
+      return {
+        id: report.id,
+        status: report.status,
+        autoSuspended,
+        reportCount: activeReportCount,
+      } as const;
     });
 
     if ('error' in result) {
@@ -6395,15 +6599,134 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     res.status(201).json(result);
   });
 
+  // --- User Appeals API (Allowed even for suspended / banned accounts) ---
+  app.get(
+    '/api/appeals/me',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const store = await readStoreAsync();
+      const appeals = (store.appeals || [])
+        .filter((a) => a.userId === req.authUser?.id)
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      res.json({ appeals });
+    }
+  );
+
+  app.post(
+    '/api/appeals',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const rawMessage = (req.body as Record<string, unknown> | undefined)?.['message'];
+      const message = typeof rawMessage === 'string' ? rawMessage.trim().slice(0, 1200) : '';
+      if (message.length < 10) {
+        res.status(400).json({
+          error: 'Please explain your appeal in at least 10 characters.',
+        });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        if (!Array.isArray(store.appeals)) store.appeals = [];
+        const user = store.users.find((u) => u.id === userId);
+        if (!user) return { errorStatus: 404, error: 'Account not found.' } as const;
+        const status = getEffectiveAccountStatus(user, Date.now());
+        if (status === 'active') {
+          return {
+            errorStatus: 400,
+            error: 'Your account is active and does not need an appeal.',
+          } as const;
+        }
+        const existingPending = store.appeals.find(
+          (a) => a.userId === user.id && a.status === 'pending'
+        );
+        if (existingPending) {
+          return {
+            errorStatus: 409,
+            error: 'You already have a pending appeal waiting for administrator review.',
+          } as const;
+        }
+
+        const now = Date.now();
+        const appeal: StoredAppeal = {
+          id: `apl_${crypto.randomBytes(8).toString('hex')}`,
+          userId: user.id,
+          username: user.username,
+          email: user.email,
+          accountStatusAtAppeal: status,
+          reasonAtAppeal: user.moderationReason || '',
+          message,
+          status: 'pending',
+          createdAtMs: now,
+        };
+        store.appeals.unshift(appeal);
+
+        store.ownerMessages.unshift({
+          id: `msg_${crypto.randomBytes(8).toString('hex')}`,
+          recipientEmail: OWNER_FEEDBACK_EMAIL,
+          source: 'direct',
+          category: 'Appeal',
+          title: `Appeal request from @${user.username} (${status})`,
+          body: [
+            `Account: @${user.username} (${user.email})`,
+            `Current status: ${status}`,
+            user.moderationReason ? `Restriction reason: ${user.moderationReason}` : null,
+            `Appeal message: ${message}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          senderUserId: user.id,
+          senderUsername: user.username,
+          senderEmail: user.email,
+          status: 'unread',
+          createdAtMs: now,
+        });
+
+        return { appeal } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
+    }
+  );
+
+  // --- Admin Reports, Users & Appeals Moderation API ---
   app.get(
     '/api/owner/reports',
     (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
-      const reports = [...(store.reports || [])].sort(
-        (a, b) => b.createdAtMs - a.createdAtMs
-      );
-      res.json({ reports });
+      const now = Date.now();
+      const reports = [...(store.reports || [])]
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .map((report) => {
+          const targetUser = report.targetUserId
+            ? store.users.find((u) => u.id === report.targetUserId)
+            : report.targetType === 'user'
+              ? store.users.find(
+                  (u) => u.username.toLowerCase() === report.targetId.replace(/^@/, '').toLowerCase()
+                )
+              : undefined;
+          return {
+            ...report,
+            targetUserId: targetUser?.id || report.targetUserId,
+            targetUsername: targetUser?.username,
+            targetAccountStatus: targetUser ? getEffectiveAccountStatus(targetUser, now) : undefined,
+            targetActiveReportCount: targetUser ? countActiveReportsForUser(store, targetUser) : undefined,
+          };
+        });
+      res.json({ reports, autoSuspendThreshold: AUTO_SUSPEND_REPORT_THRESHOLD });
     }
   );
 
@@ -6430,6 +6753,293 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       res.json({ report: updated });
+    }
+  );
+
+  app.get(
+    '/api/owner/users',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const query = String(req.query['q'] || '').trim().toLowerCase();
+      const store = await readStoreAsync();
+      const now = Date.now();
+      const users = store.users
+        .filter((u) => {
+          if (u.id === OFFICIAL_CHANGELOG_USER_ID) return false;
+          if (!query) return true;
+          return (
+            u.username.toLowerCase().includes(query) ||
+            u.fullName.toLowerCase().includes(query) ||
+            u.email.toLowerCase().includes(query)
+          );
+        })
+        .map((u) => {
+          const accountStatus = getEffectiveAccountStatus(u, now);
+          const openReportCount = countActiveReportsForUser(store, u);
+          const pendingAppealsCount = (store.appeals || []).filter(
+            (a) => a.userId === u.id && a.status === 'pending'
+          ).length;
+          const publicCardCount = store.cards.filter(
+            (c) => c.ownerId === u.id && !c.archived && c.visibility === 'public'
+          ).length;
+          return {
+            id: u.id,
+            username: u.username,
+            fullName: u.fullName,
+            email: u.email,
+            profilePhotoUrl: u.profilePhotoUrl || '',
+            plan: u.plan,
+            isOwner: isOwnerAccount(u),
+            accountStatus,
+            moderationReason: accountStatus !== 'active' ? u.moderationReason || '' : '',
+            moderatedAtMs: u.moderatedAtMs,
+            suspendedUntilMs: accountStatus === 'suspended' ? (u.suspendedUntilMs ?? null) : null,
+            autoSuspended: accountStatus === 'suspended' && u.autoSuspended === true,
+            openReportCount,
+            pendingAppealsCount,
+            publicCardCount,
+            createdAt: u.createdAt,
+          };
+        })
+        .sort((a, b) => {
+          if (a.accountStatus !== b.accountStatus) {
+            const rank = { suspended: 0, banned: 1, active: 2 } as const;
+            return rank[a.accountStatus] - rank[b.accountStatus];
+          }
+          if (b.openReportCount !== a.openReportCount) return b.openReportCount - a.openReportCount;
+          return b.createdAt - a.createdAt;
+        });
+      res.json({ users, autoSuspendThreshold: AUTO_SUSPEND_REPORT_THRESHOLD });
+    }
+  );
+
+  app.patch(
+    '/api/owner/users/:userId/moderation',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const adminUserId = req.authUser.id;
+      const targetParam = String(req.params['userId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const action = typeof body['action'] === 'string' ? body['action'].trim().toLowerCase() : '';
+      const reason =
+        typeof body['reason'] === 'string' ? body['reason'].trim().slice(0, 400) : '';
+      const durationRaw = body['durationDays'];
+      const durationDays =
+        typeof durationRaw === 'number' && Number.isFinite(durationRaw) && durationRaw > 0
+          ? Math.min(365, Math.floor(durationRaw))
+          : null;
+      const resetReports = body['resetReports'] !== false;
+
+      if (action !== 'suspend' && action !== 'ban' && action !== 'reinstate') {
+        res.status(400).json({ error: 'Action must be suspend, ban, or reinstate.' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const cleanHandle = targetParam.replace(/^@/, '').toLowerCase();
+        const user = store.users.find(
+          (u) => u.id === targetParam || u.username.toLowerCase() === cleanHandle
+        );
+        if (!user) return { errorStatus: 404, error: 'User account not found.' } as const;
+        if (isOwnerAccount(user) && action !== 'reinstate') {
+          return {
+            errorStatus: 400,
+            error: 'The administrator account cannot be suspended or banned.',
+          } as const;
+        }
+        const now = Date.now();
+        if (action === 'suspend') {
+          user.accountStatus = 'suspended';
+          user.autoSuspended = false;
+          user.moderationReason =
+            reason || 'Suspended by an administrator pending review.';
+          user.moderatedAtMs = now;
+          user.moderatedByUserId = adminUserId;
+          user.suspendedUntilMs = durationDays
+            ? now + durationDays * 24 * 60 * 60 * 1000
+            : null;
+          store.notifications.unshift({
+            id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+            userId: user.id,
+            type: 'system',
+            title: 'Account suspended',
+            message: user.moderationReason,
+            read: false,
+            createdAtMs: now,
+          });
+        } else if (action === 'ban') {
+          user.accountStatus = 'banned';
+          user.autoSuspended = false;
+          user.moderationReason =
+            reason || 'Permanently banned by an administrator for violating community guidelines.';
+          user.moderatedAtMs = now;
+          user.moderatedByUserId = adminUserId;
+          user.suspendedUntilMs = null;
+          store.notifications.unshift({
+            id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+            userId: user.id,
+            type: 'system',
+            title: 'Account banned',
+            message: user.moderationReason,
+            read: false,
+            createdAtMs: now,
+          });
+        } else {
+          user.accountStatus = 'active';
+          user.autoSuspended = false;
+          user.moderationReason = '';
+          user.suspendedUntilMs = null;
+          user.moderatedAtMs = now;
+          user.moderatedByUserId = adminUserId;
+          if (resetReports) {
+            user.reportsResetAtMs = now;
+            for (const r of store.reports || []) {
+              const matches =
+                r.targetUserId === user.id ||
+                (r.targetType === 'user' &&
+                  r.targetId.replace(/^@/, '').toLowerCase() === user.username.toLowerCase());
+              if (matches && r.status === 'open') {
+                r.status = 'resolved';
+                r.reviewedAtMs = now;
+              }
+            }
+          }
+          store.notifications.unshift({
+            id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+            userId: user.id,
+            type: 'system',
+            title: 'Account reinstated',
+            message: 'Your account has been restored by an administrator.',
+            read: false,
+            createdAtMs: now,
+          });
+        }
+        return {
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+            email: user.email,
+            accountStatus: getEffectiveAccountStatus(user, now),
+            moderationReason: user.moderationReason || '',
+            suspendedUntilMs: user.suspendedUntilMs ?? null,
+            autoSuspended: false,
+            openReportCount: countActiveReportsForUser(store, user),
+          },
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/owner/appeals',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
+      const store = await readStoreAsync();
+      const appeals = [...(store.appeals || [])].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs
+      );
+      res.json({ appeals });
+    }
+  );
+
+  app.patch(
+    '/api/owner/appeals/:id',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const adminUserId = req.authUser.id;
+      const id = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const decision =
+        typeof body['decision'] === 'string' ? body['decision'].trim().toLowerCase() : '';
+      const adminNote =
+        typeof body['adminNote'] === 'string' ? body['adminNote'].trim().slice(0, 400) : '';
+      if (decision !== 'approved' && decision !== 'rejected') {
+        res.status(400).json({ error: 'Decision must be approved or rejected.' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const appeal = (store.appeals || []).find((a) => a.id === id);
+        if (!appeal) return { errorStatus: 404, error: 'Appeal not found.' } as const;
+        if (appeal.status !== 'pending') {
+          return { errorStatus: 409, error: 'This appeal has already been reviewed.' } as const;
+        }
+        const now = Date.now();
+        appeal.status = decision;
+        appeal.adminNote = adminNote || undefined;
+        appeal.reviewedAtMs = now;
+        appeal.reviewedByUserId = adminUserId;
+
+        const targetUser = store.users.find((u) => u.id === appeal.userId);
+        if (targetUser) {
+          if (decision === 'approved') {
+            targetUser.accountStatus = 'active';
+            targetUser.autoSuspended = false;
+            targetUser.moderationReason = '';
+            targetUser.suspendedUntilMs = null;
+            targetUser.moderatedAtMs = now;
+            targetUser.moderatedByUserId = adminUserId;
+            targetUser.reportsResetAtMs = now;
+            for (const r of store.reports || []) {
+              const matches =
+                r.targetUserId === targetUser.id ||
+                (r.targetType === 'user' &&
+                  r.targetId.replace(/^@/, '').toLowerCase() === targetUser.username.toLowerCase());
+              if (matches && r.status === 'open') {
+                r.status = 'resolved';
+                r.reviewedAtMs = now;
+              }
+            }
+            store.notifications.unshift({
+              id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+              userId: targetUser.id,
+              type: 'system',
+              title: 'Appeal approved',
+              message: adminNote
+                ? `Your account has been reinstated. Note: ${adminNote}`
+                : 'Your appeal was approved and your account has been reinstated.',
+              read: false,
+              referenceId: appeal.id,
+              createdAtMs: now,
+            });
+          } else {
+            store.notifications.unshift({
+              id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+              userId: targetUser.id,
+              type: 'system',
+              title: 'Appeal declined',
+              message: adminNote
+                ? `Your appeal was declined. Note: ${adminNote}`
+                : 'Your appeal was declined after administrator review.',
+              read: false,
+              referenceId: appeal.id,
+              createdAtMs: now,
+            });
+          }
+        }
+        return { appeal } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
     }
   );
 

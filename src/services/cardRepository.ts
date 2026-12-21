@@ -184,6 +184,7 @@ export interface CreatorProfileData {
     totalLikes: number;
     totalViews: number;
     totalRemixes: number;
+    accountStatus?: 'active' | 'suspended' | 'banned';
   };
   cards: ServerCard[];
   scratchCards?: PublicScratchCardRecord[];
@@ -225,7 +226,64 @@ export interface ServerUser {
   totalCreditsReceived?: number;
   totalCreditsSpent?: number;
   isOwner?: boolean;
+  accountStatus?: 'active' | 'suspended' | 'banned';
+  moderationReason?: string;
+  moderatedAtMs?: number;
+  suspendedUntilMs?: number | null;
+  autoSuspended?: boolean;
   createdAt?: number;
+}
+
+export interface SafetyReportRecord {
+  id: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  targetUserId?: string;
+  targetUsername?: string;
+  targetLabel: string;
+  reason: ReportReason;
+  details: string;
+  reporterUserId?: string;
+  reporterUsername?: string;
+  status: 'open' | 'reviewed' | 'resolved' | 'dismissed';
+  createdAtMs: number;
+  reviewedAtMs?: number;
+  targetAccountStatus?: 'active' | 'suspended' | 'banned';
+  targetActiveReportCount?: number;
+}
+
+export interface AppealRecord {
+  id: string;
+  userId: string;
+  username: string;
+  email: string;
+  accountStatusAtAppeal: 'suspended' | 'banned';
+  reasonAtAppeal: string;
+  message: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAtMs: number;
+  reviewedAtMs?: number;
+  reviewedByUserId?: string;
+}
+
+export interface AdminManagedUser {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  profilePhotoUrl?: string;
+  plan: WorkspacePlanTier;
+  isOwner: boolean;
+  accountStatus: 'active' | 'suspended' | 'banned';
+  moderationReason: string;
+  moderatedAtMs?: number;
+  suspendedUntilMs: number | null;
+  autoSuspended: boolean;
+  openReportCount: number;
+  pendingAppealsCount: number;
+  publicCardCount: number;
+  createdAt: number;
 }
 
 export interface StorageStatus {
@@ -1200,7 +1258,7 @@ export async function apiSubmitReport(
     details: string;
   },
   token?: string | null
-): Promise<{ id: string }> {
+): Promise<{ id: string; autoSuspended?: boolean; reportCount?: number }> {
   const res = await fetch('/api/reports', {
     method: 'POST',
     headers: {
@@ -1209,7 +1267,118 @@ export async function apiSubmitReport(
     },
     body: JSON.stringify(input),
   });
-  return parseApiResponse<{ id: string }>(res);
+  return parseApiResponse<{ id: string; autoSuspended?: boolean; reportCount?: number }>(res);
+}
+
+export async function apiGetMyAppeals(token: string): Promise<AppealRecord[]> {
+  const res = await fetch('/api/appeals/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ appeals: AppealRecord[] }>(res);
+  return data.appeals;
+}
+
+export async function apiSubmitAppeal(
+  token: string,
+  message: string
+): Promise<AppealRecord> {
+  const res = await fetch('/api/appeals', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ message }),
+  });
+  const data = await parseApiResponse<{ appeal: AppealRecord }>(res);
+  return data.appeal;
+}
+
+export async function apiOwnerGetReports(
+  token: string
+): Promise<{ reports: SafetyReportRecord[]; autoSuspendThreshold: number }> {
+  const res = await fetch('/api/owner/reports', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseApiResponse<{ reports: SafetyReportRecord[]; autoSuspendThreshold: number }>(res);
+}
+
+export async function apiOwnerUpdateReportStatus(
+  token: string,
+  reportId: string,
+  status: SafetyReportRecord['status']
+): Promise<SafetyReportRecord> {
+  const res = await fetch(`/api/owner/reports/${encodeURIComponent(reportId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status }),
+  });
+  const data = await parseApiResponse<{ report: SafetyReportRecord }>(res);
+  return data.report;
+}
+
+export async function apiOwnerGetUsers(
+  token: string,
+  query?: string
+): Promise<{ users: AdminManagedUser[]; autoSuspendThreshold: number }> {
+  const suffix = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+  const res = await fetch(`/api/owner/users${suffix}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseApiResponse<{ users: AdminManagedUser[]; autoSuspendThreshold: number }>(res);
+}
+
+export async function apiOwnerModerateUser(
+  token: string,
+  userId: string,
+  payload: {
+    action: 'suspend' | 'ban' | 'reinstate';
+    reason?: string;
+    durationDays?: number | null;
+    resetReports?: boolean;
+  }
+): Promise<{ user: Partial<AdminManagedUser> & { id: string; accountStatus: 'active' | 'suspended' | 'banned' } }> {
+  const res = await fetch(
+    `/api/owner/users/${encodeURIComponent(userId)}/moderation`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerGetAppeals(token: string): Promise<AppealRecord[]> {
+  const res = await fetch('/api/owner/appeals', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ appeals: AppealRecord[] }>(res);
+  return data.appeals;
+}
+
+export async function apiOwnerReviewAppeal(
+  token: string,
+  appealId: string,
+  decision: 'approved' | 'rejected',
+  adminNote?: string
+): Promise<AppealRecord> {
+  const res = await fetch(`/api/owner/appeals/${encodeURIComponent(appealId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ decision, adminNote }),
+  });
+  const data = await parseApiResponse<{ appeal: AppealRecord }>(res);
+  return data.appeal;
 }
 
 export async function apiGetCloseFriendStatus(

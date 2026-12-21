@@ -23,6 +23,7 @@ import { LandingCtaBanner, LandingHeroSection } from './components/LandingHeroSe
 import { Navbar } from './components/Navbar';
 import { PlanTier, PricingSection } from './components/PricingSection';
 import { QuickClipModal } from './components/QuickClipModal';
+import { RestrictedAccountGate } from './components/RestrictedAccountGate';
 import { StylesAndFeaturesSection } from './components/StylesAndFeaturesSection';
 import { WallOfCardsSection } from './components/WallOfCardsSection';
 import { WorkflowSection } from './components/WorkflowSection';
@@ -1353,6 +1354,24 @@ function MainApp() {
           embedType={route.embedType || 'card'}
           embedId={route.embedId}
           embedTheme={route.embedTheme}
+        />
+      </MotionConfig>
+    );
+  }
+
+  if (
+    serverToken &&
+    serverUser &&
+    (serverUser.accountStatus === 'suspended' || serverUser.accountStatus === 'banned') &&
+    !isOwner
+  ) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <RestrictedAccountGate
+          user={serverUser}
+          token={serverToken}
+          onRefreshAccount={refreshOwnerAccount}
+          onSignOut={handleSignOut}
         />
       </MotionConfig>
     );

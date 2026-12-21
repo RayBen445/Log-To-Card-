@@ -332,7 +332,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
 
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none flex flex-wrap items-center justify-center gap-8 -rotate-12 scale-125 opacity-[0.055]"
+          className="pointer-events-none absolute inset-x-0 top-14 bottom-16 z-0 overflow-hidden select-none flex flex-wrap items-center justify-center gap-8 -rotate-12 scale-110 opacity-[0.04]"
         >
           {Array.from({ length: 16 }).map((_, i) => (
             <span
@@ -367,21 +367,39 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                     : justifyBarClass
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {activeLogoUrl && (
-                  <img
-                    src={activeLogoUrl}
-                    alt="Card logo"
-                    crossOrigin="anonymous"
-                    className="h-6 w-6 sm:h-7 sm:w-7 rounded-md object-cover border border-white/20 shrink-0"
-                  />
+                  <span
+                    className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border p-1 ${
+                      isLight
+                        ? 'border-zinc-900/15 bg-zinc-900/[0.06]'
+                        : 'border-white/20 bg-zinc-950/80'
+                    }`}
+                  >
+                    <img
+                      src={activeLogoUrl}
+                      alt="Card logo"
+                      crossOrigin="anonymous"
+                      className="h-full w-full object-contain"
+                    />
+                  </span>
                 )}
-                {layout.accentStyle === 'bar' && (
-                  <div
-                    className={`h-1 w-8 shrink-0 ${isBoldMono ? '' : 'rounded-full'}`}
-                    style={{ backgroundColor: accentColor }}
-                  />
-                )}
+                {layout.accentStyle === 'bar' &&
+                  (activeLogoUrl ? (
+                    modeTopKicker ? (
+                      <span
+                        aria-hidden="true"
+                        className={`h-3.5 w-px shrink-0 ${
+                          isLight ? 'bg-zinc-900/20' : 'bg-white/25'
+                        }`}
+                      />
+                    ) : null
+                  ) : (
+                    <div
+                      className={`h-1 w-8 shrink-0 ${isBoldMono ? '' : 'rounded-full'}`}
+                      style={{ backgroundColor: accentColor }}
+                    />
+                  ))}
                 {layout.accentStyle === 'quotes' && (
                   <span
                     aria-hidden="true"
