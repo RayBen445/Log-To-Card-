@@ -1505,4 +1505,115 @@ test('15 unique reports auto-suspend account with appeal flow and admin ban/susp
   }
 });
 
+test('delegated admin role management, person report wording, and cover focus position', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'primary_owner',
+      fullName: 'Primary Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const alice = await signupUser(client, {
+      username: 'alice_mod',
+      fullName: 'Alice Moderator',
+      email: 'alice@example.com',
+    });
+    const bob = await signupUser(client, {
+      username: 'bob_user',
+      fullName: 'Bob User',
+      email: 'bob@example.com',
+    });
+
+    // Cover focus position persists and is exposed on public profile
+    const coverPatch = await client.request<{ user: { coverPhotoPosition: string } }>(
+      'PATCH',
+      '/api/account',
+      { token: alice.token, body: { coverPhotoPosition: 'top' } }
+    );
+    assert.equal(coverPatch.status, 200);
+    assert.equal(coverPatch.data.user.coverPhotoPosition, 'top');
+
+    const profileRes = await client.request<{
+      creator: { coverPhotoPosition: string };
+    }>('GET', `/api/creators/${alice.user.username}`);
+    assert.equal(profileRes.status, 200);
+    assert.equal(profileRes.data.creator.coverPhotoPosition, 'top');
+
+    // Duplicate user report says "person", not "item"
+    const firstReport = await client.request('POST', '/api/reports', {
+      token: alice.token,
+      body: { targetType: 'user', targetId: bob.user.username, reason: 'spam' },
+    });
+    assert.equal(firstReport.status, 201);
+    const dupReport = await client.request<{ error: string }>('POST', '/api/reports', {
+      token: alice.token,
+      body: { targetType: 'user', targetId: bob.user.username, reason: 'spam' },
+    });
+    assert.equal(dupReport.status, 429);
+    assert.match(dupReport.data.error, /for this person in the last 24 hours/i);
+
+    // Non-admin cannot promote or access admin routes
+    const deniedList = await client.request('GET', '/api/owner/users', { token: alice.token });
+    assert.equal(deniedList.status, 403);
+    const deniedPromote = await client.request(
+      'PATCH',
+      `/api/owner/users/${bob.user.id}/role`,
+      { token: alice.token, body: { isAdmin: true } }
+    );
+    assert.equal(deniedPromote.status, 403);
+
+    // Owner promotes Alice by @username
+    const promoteRes = await client.request<{
+      user: { isOwner: boolean; isPrimaryOwner: boolean; isAdmin: boolean };
+    }>('PATCH', `/api/owner/users/@${alice.user.username}/role`, {
+      token: owner.token,
+      body: { isAdmin: true },
+    });
+    assert.equal(promoteRes.status, 200);
+    assert.equal(promoteRes.data.user.isOwner, true);
+    assert.equal(promoteRes.data.user.isPrimaryOwner, false);
+    assert.equal(promoteRes.data.user.isAdmin, true);
+
+    // Delegated admin can access /api/owner/users
+    const aliceUsers = await client.request<{
+      users: Array<{ username: string; isPrimaryOwner: boolean; isAdmin: boolean }>;
+    }>('GET', '/api/owner/users', { token: alice.token });
+    assert.equal(aliceUsers.status, 200);
+    assert.equal(
+      aliceUsers.data.users.find((u) => u.username === owner.user.username)?.isPrimaryOwner,
+      true
+    );
+
+    // Delegated admin cannot demote primary owner or themselves
+    const demoteOwner = await client.request(
+      'PATCH',
+      `/api/owner/users/${owner.user.id}/role`,
+      { token: alice.token, body: { isAdmin: false } }
+    );
+    assert.equal(demoteOwner.status, 400);
+
+    const demoteSelf = await client.request(
+      'PATCH',
+      `/api/owner/users/${alice.user.id}/role`,
+      { token: alice.token, body: { isAdmin: false } }
+    );
+    assert.equal(demoteSelf.status, 400);
+
+    // Owner removes Alice's admin access -> immediately revoked
+    const revokeRes = await client.request<{ user: { isOwner: boolean; isAdmin: boolean } }>(
+      'PATCH',
+      `/api/owner/users/${alice.user.id}/role`,
+      { token: owner.token, body: { isAdmin: false } }
+    );
+    assert.equal(revokeRes.status, 200);
+    assert.equal(revokeRes.data.user.isOwner, false);
+    assert.equal(revokeRes.data.user.isAdmin, false);
+
+    const deniedAgain = await client.request('GET', '/api/owner/users', { token: alice.token });
+    assert.equal(deniedAgain.status, 403);
+  } finally {
+    await cleanup();
+  }
+});
+
 

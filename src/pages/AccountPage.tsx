@@ -69,6 +69,7 @@ interface AccountPageProps {
   bio?: string;
   profilePhotoUrl?: string;
   coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
   providerLabel: string | null;
@@ -92,6 +93,7 @@ interface AccountPageProps {
     bio?: string;
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     plan: PlanTier;
@@ -101,6 +103,7 @@ interface AccountPageProps {
   onQuickSaveProfileMedia?: (patch: {
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
   }) => Promise<void>;
   onChangePassword: (payload: {
     currentPassword?: string;
@@ -124,6 +127,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   bio: initialBio = '',
   profilePhotoUrl: initialProfilePhotoUrl = '',
   coverPhotoUrl: initialCoverPhotoUrl = '',
+  coverPhotoPosition: initialCoverPhotoPosition = 'center',
   socialLinks: initialSocialLinks = EMPTY_SOCIAL_LINKS,
   featuredCardIds: initialFeaturedCardIds = EMPTY_FEATURED_CARD_IDS,
   providerLabel,
@@ -153,6 +157,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [bio, setBio] = useState(initialBio);
   const [profilePhotoUrl, setProfilePhotoUrl] = useState(initialProfilePhotoUrl);
   const [coverPhotoUrl, setCoverPhotoUrl] = useState(initialCoverPhotoUrl);
+  const [coverPhotoPosition, setCoverPhotoPosition] = useState<'top' | 'center' | 'bottom'>(
+    initialCoverPhotoPosition
+  );
   const [socialLinks, setSocialLinks] = useState<CreatorSocialLinks>(initialSocialLinks);
   const [featuredCardIds, setFeaturedCardIds] = useState<string[]>(initialFeaturedCardIds);
   const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
@@ -218,6 +225,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setCoverPhotoUrl(initialCoverPhotoUrl);
     setCoverPreviewFailed(false);
   }, [initialCoverPhotoUrl]);
+
+  useEffect(() => {
+    setCoverPhotoPosition(initialCoverPhotoPosition);
+  }, [initialCoverPhotoPosition]);
 
   useEffect(() => {
     if (!selectedTeamId && teams.length > 0) {
@@ -352,6 +363,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         bio: bio.trim(),
         profilePhotoUrl: profilePhotoUrl.trim(),
         coverPhotoUrl: coverPhotoUrl.trim(),
+        coverPhotoPosition,
         socialLinks,
         featuredCardIds,
         plan,
@@ -455,6 +467,28 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     } catch (err) {
       setCoverPhotoError(
         err instanceof Error ? err.message : 'Could not remove cover image.'
+      );
+    } finally {
+      setCoverPhotoBusy(false);
+    }
+  };
+
+  const handleCoverPositionChange = async (nextPosition: 'top' | 'center' | 'bottom') => {
+    const previous = coverPhotoPosition;
+    setCoverPhotoPosition(nextPosition);
+    setCoverPhotoError(null);
+    setCoverPhotoSaved(null);
+    if (!onQuickSaveProfileMedia || !serverToken) return;
+    setCoverPhotoBusy(true);
+    try {
+      await onQuickSaveProfileMedia({ coverPhotoPosition: nextPosition });
+      setCoverPhotoSaved(
+        `Cover framing set to ${nextPosition.charAt(0).toUpperCase()}${nextPosition.slice(1)}.`
+      );
+    } catch (err) {
+      setCoverPhotoPosition(previous);
+      setCoverPhotoError(
+        err instanceof Error ? err.message : 'Could not update cover framing.'
       );
     } finally {
       setCoverPhotoBusy(false);
@@ -813,23 +847,56 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     Profile Cover Image
                   </span>
                   <div className="space-y-2.5">
-                    <div className="relative isolate h-24 w-full overflow-hidden rounded-xl border border-zinc-200 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:border-[#27272A]">
+                    <div className="relative h-28 w-full overflow-hidden rounded-xl border border-zinc-200 bg-gradient-to-br from-[#09090B] via-[#18181B] to-[#27272A] dark:border-[#27272A]">
                       {coverPhotoUrl && !coverPreviewFailed ? (
-                        <img
-                          src={coverPhotoUrl}
-                          alt="Profile cover preview"
-                          decoding="async"
-                          onError={() => setCoverPreviewFailed(true)}
-                          className="h-full w-full object-cover"
-                          style={{ transform: 'translateZ(0)' }}
-                        />
+                        <>
+                          <img
+                            src={coverPhotoUrl}
+                            alt="Profile cover preview"
+                            referrerPolicy="no-referrer"
+                            onError={() => setCoverPreviewFailed(true)}
+                            className={`pointer-events-none absolute inset-0 block h-full w-full object-cover ${
+                              coverPhotoPosition === 'top'
+                                ? 'object-top'
+                                : coverPhotoPosition === 'bottom'
+                                  ? 'object-bottom'
+                                  : 'object-center'
+                            }`}
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B]/90 via-[#09090B]/55 to-[#09090B]/25"
+                          />
+                        </>
                       ) : (
-                        <div className="flex h-full items-center justify-center text-[11px] font-medium text-zinc-400">
-                          {coverPreviewFailed
-                            ? 'Stored cover image could not load — upload a new banner'
-                            : 'Default studio header gradient'}
-                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 studio-hairline-grid opacity-30"
+                        />
                       )}
+                      <div className="relative z-10 flex h-full items-end gap-3 p-3.5">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/15 text-sm font-bold text-white ring-2 ring-white/25">
+                          {profilePhotoUrl ? (
+                            <img
+                              src={profilePhotoUrl}
+                              alt="Avatar preview"
+                              referrerPolicy="no-referrer"
+                              className="block h-full w-full object-cover"
+                            />
+                          ) : (
+                            (username || fullName || 'C').charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate font-display text-sm font-bold text-white">
+                            {fullName || 'Your Name'}
+                          </div>
+                          <div className="truncate font-mono text-[11px] text-white/75">
+                            {username ? `@${username}` : '@username'}
+                            {coverPreviewFailed && ' · Stored cover could not load'}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                       <input
@@ -857,15 +924,38 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                             : 'Upload cover banner'}
                       </button>
                       {coverPhotoUrl && (
-                        <button
-                          type="button"
-                          disabled={coverPhotoBusy}
-                          onClick={() => void handleRemoveCoverPhoto()}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white disabled:opacity-50 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Remove
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={coverPhotoBusy}
+                            onClick={() => void handleRemoveCoverPhoto()}
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Remove
+                          </button>
+                          <div
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]"
+                            role="group"
+                            aria-label="Cover image vertical focus"
+                          >
+                            {(['top', 'center', 'bottom'] as const).map((pos) => (
+                              <button
+                                key={pos}
+                                type="button"
+                                disabled={coverPhotoBusy}
+                                onClick={() => void handleCoverPositionChange(pos)}
+                                className={`min-h-8 rounded-md px-2.5 text-[11px] font-medium capitalize transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                                  coverPhotoPosition === pos
+                                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                                }`}
+                              >
+                                {pos}
+                              </button>
+                            ))}
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>

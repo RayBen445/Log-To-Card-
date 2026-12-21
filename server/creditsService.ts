@@ -34,8 +34,14 @@ const OWNER_EMAIL = (
 
 export const DEFAULT_RETENTION_WARNING_DAYS = [7, 3, 1];
 
-export function isOwnerUser(user?: Pick<StoredUser, 'email'> | null): boolean {
+export function isPrimaryOwnerUser(user?: Pick<StoredUser, 'email'> | null): boolean {
   return Boolean(user?.email && user.email.trim().toLowerCase() === OWNER_EMAIL);
+}
+
+export function isOwnerUser(
+  user?: Pick<StoredUser, 'email' | 'isAdmin'> | null
+): boolean {
+  return isPrimaryOwnerUser(user) || Boolean(user?.isAdmin);
 }
 
 export function isPaidPlan(plan?: string | null): boolean {

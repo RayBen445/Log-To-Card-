@@ -408,9 +408,10 @@ export async function readCardAsset(
         return { buffer: Buffer.from(bytes), contentType };
       }
     } catch {
-      // Fallback local
+      // Fallback to REST/local
     }
-  } else if (apiToken) {
+  }
+  if (apiToken) {
     try {
       const resp = await fetch(buildRestObjectUrl(accountId, bucketName, key), {
         headers: { Authorization: `Bearer ${apiToken}` },

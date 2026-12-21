@@ -8,8 +8,11 @@ import {
   RefreshCw,
   Scale,
   Search,
+  Shield,
   ShieldAlert,
   UserCheck,
+  UserMinus,
+  UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -21,12 +24,14 @@ import {
   apiOwnerGetUsers,
   apiOwnerModerateUser,
   apiOwnerReviewAppeal,
+  apiOwnerSetUserRole,
   apiOwnerUpdateReportStatus,
   SafetyReportRecord,
 } from '../services/cardRepository';
 
 interface OwnerModerationPanelProps {
   getToken: () => Promise<string | null>;
+  currentUserId?: string | null;
   onOpenCreatorProfile: (username: string) => void;
 }
 
@@ -34,6 +39,7 @@ type ModerationSection = 'reports' | 'appeals' | 'users';
 
 export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   getToken,
+  currentUserId,
   onOpenCreatorProfile,
 }) => {
   const [section, setSection] = useState<ModerationSection>('reports');
@@ -48,6 +54,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [reportFilter, setReportFilter] = useState<'all' | 'open' | 'reviewed' | 'resolved' | 'dismissed'>('open');
   const [userSearch, setUserSearch] = useState('');
+  const [newAdminIdentifier, setNewAdminIdentifier] = useState('');
   const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
 
   // Moderation action drawer/modal state
@@ -214,6 +221,34 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not review appeal.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSetAdminRole = async (
+    identifier: string,
+    grantAdmin: boolean,
+    displayLabel?: string
+  ) => {
+    const clean = identifier.trim();
+    if (!clean) return;
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`role:${clean}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerSetUserRole(token, clean, grantAdmin);
+      setNotice(
+        grantAdmin
+          ? `Granted admin access to @${res.user.username}.`
+          : `Removed admin access from @${displayLabel || res.user.username}.`
+      );
+      if (grantAdmin) setNewAdminIdentifier('');
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update admin access.');
     } finally {
       setBusyKey(null);
     }
@@ -639,15 +674,49 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
         )
       ) : (
         <div className="space-y-4">
-          <div className="relative max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-            <input
-              type="search"
-              value={userSearch}
-              onChange={(event) => setUserSearch(event.target.value)}
-              placeholder="Search users by name, @username, or email..."
-              className="min-h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
-            />
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+            <div className="relative max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="search"
+                value={userSearch}
+                onChange={(event) => setUserSearch(event.target.value)}
+                placeholder="Search users by name, @username, or email..."
+                className="min-h-9 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
+              />
+            </div>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleSetAdminRole(newAdminIdentifier, true);
+              }}
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2 dark:border-[#27272A] dark:bg-[#0E0E11]"
+            >
+              <span className="inline-flex items-center gap-1.5 pl-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                <Shield className="h-3.5 w-3.5" />
+                Add admin
+              </span>
+              <input
+                type="text"
+                value={newAdminIdentifier}
+                onChange={(event) => setNewAdminIdentifier(event.target.value)}
+                placeholder="@username or email"
+                aria-label="Username or email to grant admin access"
+                className="min-h-9 w-52 max-w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={
+                  !newAdminIdentifier.trim() ||
+                  busyKey === `role:${newAdminIdentifier.trim()}`
+                }
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Make Admin
+              </button>
+            </form>
           </div>
 
           <div className="space-y-2.5">
@@ -668,11 +737,15 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                         {user.fullName}
                       </button>
                       <span className="font-mono text-xs text-zinc-500">@{user.username}</span>
-                      {user.isOwner && (
+                      {user.isPrimaryOwner ? (
                         <span className="rounded bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-white dark:bg-white dark:text-[#09090B]">
+                          Owner
+                        </span>
+                      ) : user.isOwner ? (
+                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-white dark:bg-zinc-200 dark:text-[#09090B]">
                           Admin
                         </span>
-                      )}
+                      ) : null}
                       {user.accountStatus !== 'active' && (
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
@@ -708,10 +781,29 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                     )}
                   </div>
 
-                  {!user.isOwner && (
+                  {!user.isPrimaryOwner && user.id !== currentUserId && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {user.accountStatus === 'active' ? (
+                      {user.isOwner ? (
+                        <button
+                          type="button"
+                          disabled={busyKey === `role:${user.id}`}
+                          onClick={() => void handleSetAdminRole(user.id, false, user.username)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                        >
+                          <UserMinus className="h-3.5 w-3.5" />
+                          Remove Admin
+                        </button>
+                      ) : user.accountStatus === 'active' ? (
                         <>
+                          <button
+                            type="button"
+                            disabled={busyKey === `role:${user.id}`}
+                            onClick={() => void handleSetAdminRole(user.id, true, user.username)}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                          >
+                            <UserPlus className="h-3.5 w-3.5" />
+                            Make Admin
+                          </button>
                           <button
                             type="button"
                             disabled={isBusy}

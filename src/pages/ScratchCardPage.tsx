@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import QRCode from 'qrcode';
+import {
+  deriveScanSafeQrPalette,
+  generateBrandedQrDataUrl,
+} from '../utils/brandedQrCode';
 import {
   ArrowLeft,
   Check,
@@ -323,15 +326,21 @@ function formatTimeRemaining(expiresAtMs: number | null, nowMs: number): string 
   return `${Math.max(1, minutes)}m left`;
 }
 
-async function generateQrDataUrl(url: string): Promise<string> {
-  return QRCode.toDataURL(url, {
-    width: 440,
-    margin: 2,
-    color: {
-      dark: '#09090B',
-      light: '#FFFFFF',
-    },
-    errorCorrectionLevel: 'M',
+async function generateQrDataUrl(
+  url: string,
+  options?: { logoVariant?: LogoVariant; accentHex?: string }
+): Promise<string> {
+  const palette = options?.accentHex
+    ? deriveScanSafeQrPalette(options.accentHex, '#FFFFFF')
+    : { fgColor: '#09090B', eyeColor: '#09090B' };
+  return generateBrandedQrDataUrl(url, {
+    size: 460,
+    fgColor: palette.fgColor,
+    fgColorEnd: palette.eyeColor,
+    bgColor: '#FFFFFF',
+    eyeColor: palette.eyeColor,
+    quietZoneModules: 2,
+    logoVariant: options?.logoVariant || 'fan',
   });
 }
 
@@ -426,7 +435,10 @@ async function exportScratchQrPosterPng(params: {
   ctx.roundRect(qrX, qrY, qrBoxSize, qrBoxSize, 24);
   ctx.fill();
 
-  const qrDataUrl = await generateQrDataUrl(params.url);
+  const qrDataUrl = await generateQrDataUrl(params.url, {
+    logoVariant: params.logoVariant,
+    accentHex: accent,
+  });
   await new Promise<void>((resolve) => {
     const qrImg = new Image();
     qrImg.onload = () => {
@@ -650,13 +662,20 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     return `${window.location.origin}/scratch/${encodeURIComponent(activeShareRecord.id)}`;
   }, [activeShareRecord]);
 
+  const activeShareAccent =
+    FOIL_OPTIONS.find((opt) => opt.id === activeShareRecord?.foilStyle)?.posterAccent ||
+    '#09090B';
+
   useEffect(() => {
     if (!activeShareUrl) {
       setQrDataUrl('');
       return;
     }
     let active = true;
-    void generateQrDataUrl(activeShareUrl)
+    void generateQrDataUrl(activeShareUrl, {
+      logoVariant: activeShareRecord?.logoVariant || 'fan',
+      accentHex: activeShareAccent,
+    })
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
@@ -666,7 +685,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     return () => {
       active = false;
     };
-  }, [activeShareUrl]);
+  }, [activeShareUrl, activeShareRecord?.logoVariant, activeShareAccent]);
 
   const handleViewerReveal = useCallback(() => {
     setViewerRevealed(true);
@@ -852,7 +871,11 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     }
   };
 
-  const handleToggleHistoryQr = async (id: string) => {
+  const handleToggleHistoryQr = async (
+    id: string,
+    foilStyle?: ScratchFoilStyle,
+    logoVariant?: LogoVariant
+  ) => {
     if (expandedQrId === id) {
       setExpandedQrId(null);
       return;
@@ -860,7 +883,12 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setExpandedQrId(id);
     if (!historyQrUrls[id]) {
       try {
-        const dataUrl = await generateQrDataUrl(getShareUrlForId(id));
+        const accentHex =
+          FOIL_OPTIONS.find((opt) => opt.id === foilStyle)?.posterAccent || '#09090B';
+        const dataUrl = await generateQrDataUrl(getShareUrlForId(id), {
+          logoVariant: logoVariant || 'fan',
+          accentHex,
+        });
         setHistoryQrUrls((prev) => ({ ...prev, [id]: dataUrl }));
       } catch {
         // Ignore QR generation error
@@ -1517,7 +1545,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => void handleToggleHistoryQr(card.id)}
+                          onClick={() =>
+                            void handleToggleHistoryQr(
+                              card.id,
+                              card.foilStyle,
+                              card.logoVariant
+                            )
+                          }
                           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                         >
                           <QrCode className="h-3.5 w-3.5" />

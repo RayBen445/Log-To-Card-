@@ -18,6 +18,7 @@ import {
   Maximize2,
   Repeat2,
   Send,
+  Share2,
   Sparkles,
   UserPlus,
   Users,
@@ -27,6 +28,7 @@ import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
 import { ProBadge } from '../components/ProBadge';
 import { ReportModal } from '../components/ReportModal';
+import { ShareCreatorCardModal } from '../components/ShareCreatorCardModal';
 import { BrandMark } from '../components/BrandLogo';
 import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 import {
@@ -51,6 +53,7 @@ import { exportCardToPng } from '../utils/exportCardPng';
 interface CreatorProfilePageProps {
   username: string;
   currentUserId?: string | null;
+  currentUsername?: string | null;
   serverToken?: string | null;
   isSignedIn: boolean;
   onBackExplore: () => void;
@@ -65,6 +68,7 @@ interface CreatorProfilePageProps {
 export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   username,
   currentUserId,
+  currentUsername,
   serverToken,
   isSignedIn,
   onBackExplore,
@@ -98,6 +102,8 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   const [closeFriendMessage, setCloseFriendMessage] = useState<string | null>(null);
   const [candidateUsername, setCandidateUsername] = useState('');
   const [coverImageFailed, setCoverImageFailed] = useState(false);
+  const [activeTab, setActiveTab] = useState<'cards' | 'scratch' | 'friends'>('cards');
+  const [shareOpen, setShareOpen] = useState(false);
 
   const sortedCards = useMemo(() => {
     if (!profile) return [];
@@ -125,6 +131,12 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
     setLoading(true);
     setError(null);
     setCoverImageFailed(false);
+    setCloseFriendMessage(null);
+    setCandidateUsername('');
+    setRevealedScratchIds({});
+    setSortBy('recent');
+    setActiveTab('cards');
+    setShareOpen(false);
     void apiGetCreatorProfile(username)
       .then((res) => {
         if (active) setProfile(res);
@@ -142,6 +154,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
       active = false;
     };
   }, [username]);
+
+  useEffect(() => {
+    setCoverImageFailed(false);
+  }, [profile?.creator.coverPhotoUrl]);
 
   useEffect(() => {
     let active = true;
@@ -353,6 +369,24 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
     );
   }
   const featuredCardIds = creator.featuredCardIds || [];
+  const featuredCards = sortedCards.filter((c) => featuredCardIds.includes(c.id));
+  const nonFeaturedCards = sortedCards.filter((c) => !featuredCardIds.includes(c.id));
+  const coverPosClass =
+    creator.coverPhotoPosition === 'top'
+      ? 'object-top'
+      : creator.coverPhotoPosition === 'bottom'
+        ? 'object-bottom'
+        : 'object-center';
+  const profileUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/@${encodeURIComponent(creator.username)}`
+      : `/@${encodeURIComponent(creator.username)}`;
+  const isOwnProfile = Boolean(
+    closeFriendStatus?.isOwnProfile ||
+      (isSignedIn &&
+        currentUsername &&
+        creator.username.toLowerCase() === currentUsername.toLowerCase())
+  );
   const totalExports = cards.reduce((total, card) => total + (card.exportCount || 0), 0);
   const socialLinks = [
     creator.socialLinks?.website
@@ -366,6 +400,156 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
       : null,
   ].filter((link) => link !== null);
 
+  const renderCardTile = (card: ServerCard, spotlight = false) => {
+    const isFeatured = featuredCardIds.includes(card.id);
+    const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
+    const likedBy = card.likedBy || [];
+    const bookmarkedBy = card.bookmarkedBy || [];
+    const isLiked = Boolean(currentUserId && likedBy.includes(currentUserId));
+    const isBookmarked = Boolean(currentUserId && bookmarkedBy.includes(currentUserId));
+
+    return (
+      <article
+        key={card.id}
+        className={`motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5 min-w-0 overflow-hidden ${
+          spotlight ? 'sm:p-5 ring-1 ring-zinc-950/10 dark:ring-white/15' : ''
+        }`}
+      >
+        <CardPreview
+          pulseKey={0}
+          interactiveLinks
+          attributionHref={`/@${encodeURIComponent(creator.username)}`}
+          card={{
+            quote: card.quote,
+            author: card.author,
+            theme: card.theme,
+            font: card.font,
+            customFontFamily: card.customFontFamily,
+            aspectRatio: card.aspectRatio,
+            customDimensions: card.customDimensions,
+            mode: card.mode,
+            modeMeta: card.modeMeta,
+            imageMedia: card.imageMedia,
+            textLayers: card.textLayers,
+            shapes: card.shapes,
+            showWatermark: true,
+            customWatermark: card.customWatermark,
+            layout: card.layout,
+          }}
+        />
+
+        <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
+          <span className="flex min-w-0 items-center gap-2">
+            {isFeatured && (
+              <span className="shrink-0 font-semibold text-zinc-950 dark:text-white">
+                Featured ·
+              </span>
+            )}
+            <span className="truncate font-medium">
+              {theme.shortName} · {card.aspectRatio}
+            </span>
+          </span>
+          <span className="font-mono tabular-nums">
+            {card.exportCount || 0} exports
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-y-2 gap-x-1.5 pt-2 border-t border-zinc-100 dark:border-[#27272A] min-w-0">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleToggleLike(card)}
+              title={isLiked ? 'Unlike' : 'Like'}
+              aria-label={isLiked ? 'Unlike card' : 'Like card'}
+              className={`inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border px-2 text-xs font-mono tabular-nums transition-colors cursor-pointer shrink-0 ${
+                isLiked
+                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                  : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
+              {likedBy.length}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleBookmark(card)}
+              title={isBookmarked ? 'Bookmarked' : 'Bookmark'}
+              aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark card'}
+              className={`inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                isBookmarked
+                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                  : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+              }`}
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setFullScreenCard(card)}
+              aria-label="Open card in full screen"
+              title="Full screen"
+              className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer shrink-0"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setEmbedTarget({
+                  type: 'card',
+                  id: card.id,
+                  title: card.quote.slice(0, 80),
+                })
+              }
+              aria-label="Embed card"
+              title="Embed on website"
+              className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer shrink-0"
+            >
+              <Code2 className="h-3.5 w-3.5" />
+            </button>
+            <a
+              href={`/c/${encodeURIComponent(card.id)}`}
+              onClick={(e) => {
+                if (onOpenCardPermalink) {
+                  e.preventDefault();
+                  onOpenCardPermalink(card.id);
+                }
+              }}
+              aria-label="Open dedicated card link"
+              title="Open card link"
+              className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white shrink-0"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <button
+              type="button"
+              onClick={() => {
+                void apiTrackRemix(card.id);
+                onRemixCard(card);
+              }}
+              className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Repeat2 className="h-3.5 w-3.5" />
+              Remix
+            </button>
+            <button
+              type="button"
+              disabled={downloadingId === card.id}
+              onClick={() => void handleDownload(card)}
+              className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg bg-[#09090B] px-2.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {downloadingId === card.id ? '...' : 'PNG'}
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
   return (
     <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
       <button
@@ -377,112 +561,133 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         Back to Explore
       </button>
 
-      <div className="overflow-hidden rounded-3xl border liquid-glass">
-        <div
-          className={`relative isolate overflow-hidden bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:from-[#16161B] dark:via-[#222229] dark:to-zinc-800 ${
-            creator.coverPhotoUrl && !coverImageFailed ? 'h-32 sm:h-44' : 'h-24'
-          }`}
-        >
+      <div className="overflow-hidden rounded-3xl border border-zinc-200/90 bg-white shadow-sm dark:border-white/10 dark:bg-[#121215]">
+        {/* Full-bleed cover backdrop hero with foreground profile */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#09090B] via-[#18181B] to-[#27272A]">
           {creator.coverPhotoUrl && !coverImageFailed ? (
             <>
               <img
                 src={creator.coverPhotoUrl}
-                alt={`${creator.fullName} cover banner`}
-                decoding="async"
+                alt={`${creator.fullName} cover background`}
+                referrerPolicy="no-referrer"
                 onError={() => setCoverImageFailed(true)}
-                className="h-full w-full object-cover"
-                style={{ transform: 'translateZ(0)' }}
+                className={`pointer-events-none absolute inset-0 block h-full w-full object-cover ${coverPosClass}`}
               />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B]/92 via-[#09090B]/60 to-[#09090B]/30"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#09090B]/70 via-[#09090B]/25 to-transparent"
               />
             </>
           ) : (
-            <div aria-hidden="true" className="absolute inset-0 studio-hairline-grid opacity-30" />
+            <>
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 studio-hairline-grid opacity-30" />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090B]/80 via-transparent to-white/[0.03]"
+              />
+            </>
           )}
-        </div>
-        <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="min-w-0 space-y-3.5">
-            <div className="flex min-w-0 items-end gap-4 sm:items-start">
-              <div className="relative z-10 -mt-12 flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-3xl border-4 border-white bg-zinc-950 text-2xl font-bold text-white shadow-sm dark:border-[#121215] dark:bg-white dark:text-[#09090B]">
-                {creator.profilePhotoUrl ? (
-                  <img
-                    src={creator.profilePhotoUrl}
-                    alt={`${creator.fullName} profile`}
-                    className="h-full w-full object-cover"
-                  />
-                ) : creator.username.toLowerCase() === 'logtocard' ? (
-                  <BrandMark variant="seal" size={38} className="!text-white dark:!text-[#09090B]" />
-                ) : (
-                  creator.username.charAt(0).toUpperCase()
-                )}
-              </div>
-              <div className="min-w-0 flex-1 pt-0.5">
-                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA] truncate">
-                  {creator.fullName}
-                </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                  <span className="inline-flex items-center gap-1.5 font-mono font-medium text-zinc-700 dark:text-zinc-300">
-                    @{creator.username}
-                    {creator.username.toLowerCase() === 'logtocard' ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <ProBadge official />
-                        <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                          Official Verified
-                        </span>
-                      </span>
-                    ) : (
-                      creator.isPro && <ProBadge />
-                    )}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="h-3 w-3" />
-                    Joined {new Date(creator.joinedAt).toLocaleDateString()}
-                  </span>
+
+          <div className="relative z-10 flex min-h-[250px] flex-col justify-end gap-5 p-5 sm:min-h-[300px] sm:p-8 lg:p-10">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end sm:gap-5">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/10 text-2xl font-bold text-white ring-2 ring-white/25 shadow-lg sm:h-24 sm:w-24 sm:text-3xl">
+                  {creator.profilePhotoUrl ? (
+                    <img
+                      src={creator.profilePhotoUrl}
+                      alt={`${creator.fullName} profile`}
+                      referrerPolicy="no-referrer"
+                      className="block h-full w-full object-cover"
+                    />
+                  ) : creator.username.toLowerCase() === 'logtocard' ? (
+                    <BrandMark variant="seal" size={42} className="!text-white" />
+                  ) : (
+                    creator.username.charAt(0).toUpperCase()
+                  )}
                 </div>
+
+                <div className="min-w-0 space-y-2">
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-white text-balance sm:text-3xl">
+                    {creator.fullName}
+                  </h1>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/75">
+                    <span className="inline-flex items-center gap-1.5 font-mono font-medium text-white">
+                      @{creator.username}
+                      {creator.username.toLowerCase() === 'logtocard' ? (
+                        <span className="inline-flex items-center gap-1">
+                          <ProBadge official />
+                          <span className="font-sans text-[11px] font-semibold text-emerald-300">
+                            Official Verified
+                          </span>
+                        </span>
+                      ) : (
+                        creator.isPro && <ProBadge />
+                      )}
+                    </span>
+                    <span aria-hidden="true" className="text-white/40">
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Calendar className="h-3 w-3 text-white/60" />
+                      Joined {new Date(creator.joinedAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                  {creator.bio && (
+                    <p className="max-w-2xl text-sm leading-relaxed text-white/85">
+                      {creator.bio}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+                {socialLinks.map(({ href, label, Icon }) => (
+                  <a
+                    key={label}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/20 bg-black/35 px-3 text-xs font-medium text-white/90 transition-colors hover:border-white/40 hover:bg-black/55 hover:text-white whitespace-nowrap shrink-0"
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </a>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 text-xs font-semibold text-white transition-colors hover:bg-white/25 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share
+                </button>
               </div>
             </div>
 
-            <div className="min-w-0 space-y-3 sm:pl-24">
-              {creator.bio && (
-                <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-xl">
-                  {creator.bio}
-                </p>
-              )}
-              {socialLinks.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {socialLinks.map(({ href, label, Icon }) => (
-                    <a
-                      key={label}
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200/80 liquid-glass-bar px-3 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:border-white/10 dark:text-zinc-300 dark:hover:text-white"
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {label}
-                    </a>
-                  ))}
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {isSignedIn && serverToken && closeFriendStatus ? (
-                  closeFriendStatus.isOwnProfile ? null : closeFriendStatus.isCloseFriend ? (
-                    <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            {(!isOwnProfile ||
+              (isSignedIn && serverToken && closeFriendStatus?.canRecommend) ||
+              Boolean(closeFriendMessage)) && (
+              <div className="flex flex-wrap items-center gap-2.5 border-t border-white/15 pt-4">
+                {isOwnProfile ? null : isSignedIn && serverToken && closeFriendStatus ? (
+                  closeFriendStatus.isCloseFriend ? (
+                    <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3.5 text-xs font-semibold text-emerald-100 whitespace-nowrap shrink-0">
                       <Check className="h-3.5 w-3.5" />
                       Close Friend
                     </span>
                   ) : closeFriendStatus.requestStatus === 'pending' ? (
                     <>
-                      <span className="inline-flex min-h-9 items-center rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300">
+                      <span className="inline-flex min-h-10 items-center rounded-lg border border-white/20 bg-black/30 px-3.5 text-xs font-medium text-white/85 whitespace-nowrap shrink-0">
                         Request pending
                       </span>
                       <button
                         type="button"
                         disabled={closeFriendBusy}
                         onClick={() => void handleDirectAddFriend()}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <UserPlus className="h-3.5 w-3.5" />
                         Add as Close Friend
@@ -494,7 +699,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         type="button"
                         disabled={closeFriendBusy}
                         onClick={() => void handleDirectAddFriend()}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <UserPlus className="h-3.5 w-3.5" />
                         Add as Close Friend
@@ -510,10 +715,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                               ? 'Not accepting Close Friend requests'
                               : `Remix ${closeFriendStatus.remixThreshold} card${closeFriendStatus.remixThreshold === 1 ? '' : 's'} to unlock (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold})`
                         }
-                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                        className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                           closeFriendStatus.canRequest
-                            ? 'border border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white cursor-pointer'
-                            : 'border border-zinc-200 bg-zinc-100 text-zinc-400 cursor-not-allowed dark:border-[#27272A] dark:bg-[#18181B] dark:text-zinc-500'
+                            ? 'border border-white/30 bg-black/35 text-white hover:bg-black/55 cursor-pointer'
+                            : 'border border-white/15 bg-black/25 text-white/50 cursor-not-allowed'
                         }`}
                       >
                         {closeFriendStatus.canRequest ? (
@@ -523,24 +728,6 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         )}
                         Request Close Friend
                       </button>
-                      {!closeFriendStatus.canRequest && (
-                        <span className="w-full text-[11px] text-zinc-500">
-                          {!closeFriendStatus.requestsEnabled
-                            ? 'This creator is not accepting Close Friend requests.'
-                            : closeFriendStatus.retryAfterMs > 0
-                              ? `You can request again in ${Math.ceil(
-                                  closeFriendStatus.retryAfterMs / (24 * 60 * 60 * 1000)
-                                )} days.`
-                              : closeFriendStatus.requestStatus === 'declined'
-                                ? 'Your previous request was declined.'
-                                : closeFriendStatus.remixCount < closeFriendStatus.remixThreshold
-                                  ? `Remix ${closeFriendStatus.remixThreshold} of @${creator.username}'s card${closeFriendStatus.remixThreshold === 1 ? '' : 's'} to unlock the request button (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold}).`
-                                  : closeFriendStatus.requireRecommendation &&
-                                      !closeFriendStatus.recommendationAvailable
-                                    ? `Verification met (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold}). Ask @${creator.username} or one of their Close Friends for a recommendation to unlock.`
-                                    : null}
-                        </span>
-                      )}
                     </>
                   )
                 ) : (
@@ -555,7 +742,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                           void handleDirectAddFriend();
                         }
                       }}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       Add as Close Friend
@@ -563,25 +750,15 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     <button
                       type="button"
                       disabled
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-100 px-3 text-xs font-semibold text-zinc-400 cursor-not-allowed dark:border-[#27272A] dark:bg-[#18181B] dark:text-zinc-500"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/15 bg-black/25 px-4 text-xs font-semibold text-white/50 cursor-not-allowed whitespace-nowrap shrink-0"
                     >
                       <Lock className="h-3.5 w-3.5" />
                       Request Close Friend
                     </button>
-                    {!isSignedIn && (
-                      <button
-                        type="button"
-                        onClick={onRequireSignIn}
-                        className="w-full text-left text-[11px] font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white cursor-pointer"
-                      >
-                        Sign in to add or request · request requires {creator.closeFriendRemixThreshold} remix
-                        {creator.closeFriendRemixThreshold === 1 ? '' : 'es'}
-                      </button>
-                    )}
                   </>
                 )}
 
-                {!(isSignedIn && closeFriendStatus?.isOwnProfile) && (
+                {!isOwnProfile && (
                   <button
                     type="button"
                     onClick={() =>
@@ -591,7 +768,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         targetLabel: `@${creator.username}`,
                       })
                     }
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200/80 px-2.5 text-xs font-medium text-zinc-500 hover:border-red-500/30 hover:text-red-600 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-red-400 cursor-pointer"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/20 bg-black/35 px-3 text-xs font-medium text-white/80 transition-colors hover:border-red-400/50 hover:bg-red-500/20 hover:text-red-100 cursor-pointer whitespace-nowrap shrink-0"
                     title={`Report @${creator.username}`}
                   >
                     <Flag className="h-3.5 w-3.5" />
@@ -602,7 +779,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                 {isSignedIn && serverToken && closeFriendStatus?.canRecommend && (
                   <form
                     onSubmit={(event) => void handleRecommendCandidate(event)}
-                    className="flex min-w-0 flex-wrap gap-2"
+                    className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto"
                   >
                     <input
                       type="text"
@@ -611,101 +788,373 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       onChange={(event) => setCandidateUsername(event.target.value)}
                       placeholder="Username to recommend"
                       aria-label="Username to recommend"
-                      className="min-h-9 w-44 max-w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                      className="min-h-10 w-44 max-w-full rounded-lg border border-white/25 bg-black/45 px-3 text-xs text-white placeholder:text-white/55 focus:border-white/60 focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={closeFriendBusy || !candidateUsername.trim()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50 cursor-pointer"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/25 bg-black/35 px-3 text-xs font-medium text-white transition-colors hover:bg-black/55 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Send className="h-3 w-3" />
+                      <Send className="h-3.5 w-3.5" />
                       Recommend
                     </button>
                   </form>
                 )}
+
+                {!isOwnProfile &&
+                  isSignedIn &&
+                  serverToken &&
+                  closeFriendStatus &&
+                  !closeFriendStatus.isCloseFriend &&
+                  closeFriendStatus.requestStatus !== 'pending' &&
+                  !closeFriendStatus.canRequest && (
+                    <span className="w-full text-[11px] text-white/75">
+                      {!closeFriendStatus.requestsEnabled
+                        ? 'This creator is not accepting Close Friend requests.'
+                        : closeFriendStatus.retryAfterMs > 0
+                          ? `You can request again in ${Math.ceil(
+                              closeFriendStatus.retryAfterMs / (24 * 60 * 60 * 1000)
+                            )} days.`
+                          : closeFriendStatus.requestStatus === 'declined'
+                            ? 'Your previous request was declined.'
+                            : closeFriendStatus.remixCount < closeFriendStatus.remixThreshold
+                              ? `Remix ${closeFriendStatus.remixThreshold} of @${creator.username}'s card${closeFriendStatus.remixThreshold === 1 ? '' : 's'} to unlock the request button (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold}).`
+                              : closeFriendStatus.requireRecommendation &&
+                                  !closeFriendStatus.recommendationAvailable
+                                ? `Verification met (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold}). Ask @${creator.username} or one of their Close Friends for a recommendation to unlock.`
+                                : null}
+                    </span>
+                  )}
+
+                {!isOwnProfile && !isSignedIn && (
+                  <button
+                    type="button"
+                    onClick={onRequireSignIn}
+                    className="w-full text-left text-[11px] font-medium text-white/80 underline underline-offset-2 hover:text-white cursor-pointer"
+                  >
+                    Sign in to add or request · request requires {creator.closeFriendRemixThreshold} remix
+                    {creator.closeFriendRemixThreshold === 1 ? '' : 'es'}
+                  </button>
+                )}
+
                 {closeFriendMessage && (
-                  <span role="status" className="w-full text-xs text-zinc-500">
+                  <span role="status" className="w-full text-xs text-white/90">
                     {closeFriendMessage}
                   </span>
                 )}
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Full-width metrics strip below the cover hero */}
+        <div className="grid grid-cols-3 gap-x-4 gap-y-4 border-t border-zinc-200/80 bg-zinc-50/70 px-5 py-4 sm:grid-cols-6 sm:px-8 dark:border-white/10 dark:bg-[#0E0E11]">
+          <div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Public Cards</div>
+            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+              {creator.publicCount}
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-2 lg:border-l lg:border-zinc-200 lg:pl-6 dark:lg:border-[#27272A]">
-            <div>
-              <div className="text-[11px] text-zinc-500">Public Cards</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-                {creator.publicCount}
-              </div>
+          <div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Close Friends</div>
+            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+              {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
             </div>
-            <div>
-              <div className="text-[11px] text-zinc-500">Close Friends</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-                {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
-              </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Likes</div>
+            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+              {creator.totalLikes}
             </div>
-            <div>
-              <div className="text-[11px] text-zinc-500">Likes</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-                {creator.totalLikes}
-              </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Views</div>
+            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+              {creator.totalViews}
             </div>
-            <div>
-              <div className="text-[11px] text-zinc-500">Views</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-                {creator.totalViews}
-              </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Remixes</div>
+            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+              {creator.totalRemixes}
             </div>
-            <div>
-              <div className="text-[11px] text-zinc-500">Remixes</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-                {creator.totalRemixes}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-zinc-500">Exports</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-                {totalExports}
-              </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Exports</div>
+            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+              {totalExports}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Public Close Friends List */}
-      <div className="mt-6 rounded-2xl border liquid-glass p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-zinc-500" />
-            <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Close Friends
-            </h2>
-            <span className="font-mono text-xs tabular-nums text-zinc-500">
-              ({creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0})
+      {/* Profile Tabs */}
+      <div
+        role="tablist"
+        aria-label="Profile sections"
+        className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 dark:border-[#27272A]"
+      >
+        <div className="flex items-center gap-1 overflow-x-auto">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cards'}
+            onClick={() => setActiveTab('cards')}
+            className={`relative inline-flex min-h-11 items-center gap-1.5 px-3.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 -mb-px ${
+              activeTab === 'cards'
+                ? 'border-zinc-950 text-zinc-950 dark:border-white dark:text-white'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+            }`}
+          >
+            Cards
+            <span className="font-mono text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
+              {cards.length}
             </span>
-          </div>
-          {creator.closeFriendsPublic === false && (
-            <span className="text-[11px] text-zinc-500">Private list</span>
-          )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'scratch'}
+            onClick={() => setActiveTab('scratch')}
+            className={`relative inline-flex min-h-11 items-center gap-1.5 px-3.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 -mb-px ${
+              activeTab === 'scratch'
+                ? 'border-zinc-950 text-zinc-950 dark:border-white dark:text-white'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+            }`}
+          >
+            Scratch Cards
+            <span className="font-mono text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
+              {scratchCards.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'friends'}
+            onClick={() => setActiveTab('friends')}
+            className={`relative inline-flex min-h-11 items-center gap-1.5 px-3.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 -mb-px ${
+              activeTab === 'friends'
+                ? 'border-zinc-950 text-zinc-950 dark:border-white dark:text-white'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+            }`}
+          >
+            Close Friends
+            <span className="font-mono text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
+              {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
+            </span>
+          </button>
         </div>
 
-        {creator.closeFriendsPublic === false ? (
-          <p className="mt-2.5 text-xs text-zinc-500">
-            @{creator.username} keeps their Close Friends list private.
-          </p>
-        ) : !creator.closeFriends || creator.closeFriends.length === 0 ? (
-          <p className="mt-2.5 text-xs text-zinc-500">
-            No Close Friends listed yet.
-          </p>
-        ) : (
-          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {creator.closeFriends.map((friend) => (
-              <div
-                key={friend.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white/70 p-2.5 dark:border-[#27272A] dark:bg-[#09090B]/60"
-              >
+        {activeTab === 'cards' && cards.length > 0 && (
+          <label className="mb-1.5 flex items-center gap-2 text-xs text-zinc-500">
+            <ArrowUpDown className="h-3.5 w-3.5" />
+            Sort
+            <select
+              aria-label="Sort public cards"
+              value={sortBy}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                if (
+                  value === 'recent' ||
+                  value === 'likes' ||
+                  value === 'views' ||
+                  value === 'remixes'
+                ) {
+                  setSortBy(value);
+                }
+              }}
+              className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200"
+            >
+              <option value="recent">Recent</option>
+              <option value="likes">Most liked</option>
+              <option value="views">Most viewed</option>
+              <option value="remixes">Most remixed</option>
+            </select>
+          </label>
+        )}
+      </div>
+
+      {/* Cards Tab */}
+      {activeTab === 'cards' && (
+        <div className="mt-6 space-y-8">
+          {cards.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-200 p-10 text-center text-sm text-zinc-500 dark:border-[#27272A]">
+              @{creator.username} has not shared any public cards yet.
+            </div>
+          ) : (
+            <>
+              {featuredCards.length > 0 && (
+                <div>
+                  <div className="mb-3 flex items-baseline justify-between gap-2">
+                    <h2 className="font-display text-base font-bold text-zinc-950 dark:text-white">
+                      Featured Spotlight
+                    </h2>
+                    <span className="text-xs text-zinc-500">
+                      Pinned by @{creator.username}
+                    </span>
+                  </div>
+                  <div
+                    className={`grid grid-cols-1 gap-5 ${
+                      featuredCards.length === 1
+                        ? 'lg:grid-cols-1 max-w-2xl'
+                        : featuredCards.length === 2
+                          ? 'md:grid-cols-2'
+                          : 'md:grid-cols-2'
+                    }`}
+                  >
+                    {featuredCards.map((card, index) => (
+                      <div
+                        key={card.id}
+                        className={
+                          featuredCards.length === 3 && index === 0 ? 'md:col-span-2' : ''
+                        }
+                      >
+                        {renderCardTile(card, true)}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {nonFeaturedCards.length > 0 && (
+                <div>
+                  {featuredCards.length > 0 && (
+                    <h2 className="mb-3 font-display text-base font-bold text-zinc-950 dark:text-white">
+                      All Public Cards
+                    </h2>
+                  )}
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                    {nonFeaturedCards.map((card) => renderCardTile(card, false))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Scratch Cards Tab */}
+      {activeTab === 'scratch' && (
+        <div className="mt-6">
+          {scratchCards.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-200 p-10 text-center text-sm text-zinc-500 dark:border-[#27272A]">
+              @{creator.username} has not shared any public scratch cards yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {scratchCards.map((scratch: PublicScratchCardRecord) => {
+                const theme = CARD_THEMES[scratch.theme] || CARD_THEMES['midnight-dark'];
+                const isRevealed = Boolean(revealedScratchIds[scratch.id]);
+                const cleanBadge = scratch.headerBadge?.trim() || '';
+                return (
+                  <article
+                    key={scratch.id}
+                    className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5 min-w-0 overflow-hidden"
+                  >
+                    <ScratchCardCanvas
+                      card={{
+                        quote: scratch.revealMessage,
+                        author: scratch.attribution,
+                        theme: scratch.theme,
+                        font: scratch.font,
+                        aspectRatio: scratch.aspectRatio,
+                        showWatermark: true,
+                        mode: cleanBadge ? 'announcement' : 'quote',
+                        modeMeta: cleanBadge ? { badge: cleanBadge } : undefined,
+                        layout: resolveCardLayout(scratch.layout),
+                      }}
+                      coverPrompt={scratch.coverPrompt}
+                      foilStyle={scratch.foilStyle}
+                      logoVariant={scratch.logoVariant}
+                      revealed={isRevealed}
+                      onReveal={() => {
+                        setRevealedScratchIds((prev) => ({ ...prev, [scratch.id]: true }));
+                        if (!trackedScratchRevealsRef.current.has(scratch.id)) {
+                          trackedScratchRevealsRef.current.add(scratch.id);
+                          void apiTrackScratchReveal(scratch.id);
+                        }
+                      }}
+                      allowReset
+                      onReset={() =>
+                        setRevealedScratchIds((prev) => ({ ...prev, [scratch.id]: false }))
+                      }
+                    />
+                    <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
+                      <span className="truncate font-medium">
+                        Scratch · {theme.shortName}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {scratch.scratchedCount || 0} reveals
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-zinc-100 dark:border-[#27272A]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEmbedTarget({
+                            type: 'scratch',
+                            id: scratch.id,
+                            title: scratch.coverPrompt,
+                          })
+                        }
+                        className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-300 dark:hover:text-white cursor-pointer"
+                      >
+                        <Code2 className="h-3.5 w-3.5" />
+                        Embed
+                      </button>
+                      <a
+                        href={`/scratch/${encodeURIComponent(scratch.id)}`}
+                        onClick={(e) => {
+                          if (onOpenScratchCard) {
+                            e.preventDefault();
+                            onOpenScratchCard(scratch.id);
+                          }
+                        }}
+                        className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg bg-[#09090B] px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open
+                      </a>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Close Friends Tab */}
+      {activeTab === 'friends' && (
+        <div className="mt-6 rounded-2xl border liquid-glass p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-zinc-500" />
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                Close Friends
+              </h2>
+              <span className="font-mono text-xs tabular-nums text-zinc-500">
+                {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
+              </span>
+            </div>
+            {creator.closeFriendsPublic === false && (
+              <span className="text-xs text-zinc-500">Private list</span>
+            )}
+          </div>
+
+          {creator.closeFriendsPublic === false ? (
+            <p className="mt-3 text-xs text-zinc-500">
+              @{creator.username} keeps their Close Friends list private.
+            </p>
+          ) : !creator.closeFriends || creator.closeFriends.length === 0 ? (
+            <p className="mt-3 text-xs text-zinc-500">
+              No Close Friends listed yet.
+            </p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {creator.closeFriends.map((friend) => (
                 <a
+                  key={friend.id}
                   href={`/@${encodeURIComponent(friend.username)}`}
                   onClick={(event) => {
                     if (onOpenCreatorProfile) {
@@ -713,13 +1162,14 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       onOpenCreatorProfile(friend.username);
                     }
                   }}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 hover:opacity-85"
+                  className="flex min-w-0 items-center gap-3 rounded-xl border border-zinc-200/80 bg-white/70 p-3 transition-colors hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B]/60 dark:hover:border-zinc-600"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-zinc-950 text-xs font-bold text-white dark:bg-white dark:text-[#09090B]">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-zinc-950 text-xs font-bold text-white dark:bg-white dark:text-[#09090B]">
                     {friend.profilePhotoUrl ? (
                       <img
                         src={friend.profilePhotoUrl}
                         alt={friend.fullName}
+                        referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -736,311 +1186,18 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     </span>
                   </span>
                 </a>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Public Cards Grid */}
-      <div className="mt-6">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-zinc-950 dark:text-white">
-                @{creator.username}&apos;s cards
-              </h2>
-              {featuredCardIds.length > 0 && (
-                <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                  · Featured first
-                </span>
-              )}
+              ))}
             </div>
-            <p className="mt-1 text-xs text-zinc-500">
-              Browse public work and see what the community is engaging with.
-            </p>
-          </div>
-          {cards.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-zinc-500">
-              <ArrowUpDown className="h-3.5 w-3.5" />
-              Sort
-              <select
-                aria-label="Sort public cards"
-                value={sortBy}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  if (
-                    value === 'recent' ||
-                    value === 'likes' ||
-                    value === 'views' ||
-                    value === 'remixes'
-                  ) {
-                    setSortBy(value);
-                  }
-                }}
-                className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200"
-              >
-                <option value="recent">Recent</option>
-                <option value="likes">Most liked</option>
-                <option value="views">Most viewed</option>
-                <option value="remixes">Most remixed</option>
-              </select>
-            </label>
           )}
         </div>
-        {cards.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-zinc-200 p-10 text-center text-sm text-zinc-500 dark:border-[#27272A]">
-            @{creator.username} has not shared any public cards yet.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {sortedCards.map((card) => {
-              const isFeatured = featuredCardIds.includes(card.id);
-              const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
-              const likedBy = card.likedBy || [];
-              const bookmarkedBy = card.bookmarkedBy || [];
-              const isLiked = Boolean(currentUserId && likedBy.includes(currentUserId));
-              const isBookmarked = Boolean(
-                currentUserId && bookmarkedBy.includes(currentUserId)
-              );
-
-              return (
-                <article
-                  key={card.id}
-                  className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5 min-w-0 overflow-hidden"
-                >
-                  <CardPreview
-                    pulseKey={0}
-                    interactiveLinks
-                    attributionHref={`/@${encodeURIComponent(creator.username)}`}
-                    card={{
-                      quote: card.quote,
-                      author: card.author,
-                      theme: card.theme,
-                      font: card.font,
-                      customFontFamily: card.customFontFamily,
-                      aspectRatio: card.aspectRatio,
-                      customDimensions: card.customDimensions,
-                      mode: card.mode,
-                      modeMeta: card.modeMeta,
-                      imageMedia: card.imageMedia,
-                      textLayers: card.textLayers,
-                      shapes: card.shapes,
-                      showWatermark: true,
-                      customWatermark: card.customWatermark,
-                      layout: card.layout,
-                    }}
-                  />
-
-                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-                    <span className="flex min-w-0 items-center gap-2">
-                      {isFeatured && (
-                        <span className="shrink-0 rounded-md bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-white dark:bg-white dark:text-[#09090B]">
-                          Featured
-                        </span>
-                      )}
-                      <span className="truncate font-medium">
-                        {theme.shortName} · {card.aspectRatio}
-                      </span>
-                    </span>
-                    <span className="font-mono tabular-nums">
-                      {card.exportCount || 0} exports
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-y-2 gap-x-1.5 pt-2 border-t border-zinc-100 dark:border-[#27272A] min-w-0">
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleLike(card)}
-                        title={isLiked ? 'Unlike' : 'Like'}
-                        aria-label={isLiked ? 'Unlike card' : 'Like card'}
-                        className={`inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border px-2 text-xs font-mono tabular-nums transition-colors cursor-pointer shrink-0 ${
-                          isLiked
-                            ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                            : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
-                        }`}
-                      >
-                        <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
-                        {likedBy.length}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleBookmark(card)}
-                        title={isBookmarked ? 'Bookmarked' : 'Bookmark'}
-                        aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark card'}
-                        className={`inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                          isBookmarked
-                            ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                            : 'border-zinc-200 text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
-                        }`}
-                      >
-                        <Bookmark
-                          className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`}
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFullScreenCard(card)}
-                        aria-label="Open card in full screen"
-                        title="Full screen"
-                        className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer shrink-0"
-                      >
-                        <Maximize2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEmbedTarget({
-                            type: 'card',
-                            id: card.id,
-                            title: card.quote.slice(0, 80),
-                          })
-                        }
-                        aria-label="Embed card"
-                        title="Embed on website"
-                        className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer shrink-0"
-                      >
-                        <Code2 className="h-3.5 w-3.5" />
-                      </button>
-                      <a
-                        href={`/c/${encodeURIComponent(card.id)}`}
-                        onClick={(e) => {
-                          if (onOpenCardPermalink) {
-                            e.preventDefault();
-                            onOpenCardPermalink(card.id);
-                          }
-                        }}
-                        aria-label="Open dedicated card link"
-                        title="Open card link"
-                        className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white shrink-0"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void apiTrackRemix(card.id);
-                          onRemixCard(card);
-                        }}
-                        className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <Repeat2 className="h-3.5 w-3.5" />
-                        Remix
-                      </button>
-                      <button
-                        type="button"
-                        disabled={downloadingId === card.id}
-                        onClick={() => void handleDownload(card)}
-                        className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg bg-[#09090B] px-2.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {downloadingId === card.id ? '...' : 'PNG'}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {scratchCards.length > 0 && (
-        <div className="mt-10">
-          <div className="mb-4 flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-amber-500" />
-            <h2 className="text-lg font-semibold text-zinc-950 dark:text-white">
-              Public Scratch Cards
-            </h2>
-            <span className="text-xs font-mono text-zinc-500">
-              ({scratchCards.length})
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {scratchCards.map((scratch: PublicScratchCardRecord) => {
-              const theme = CARD_THEMES[scratch.theme] || CARD_THEMES['midnight-dark'];
-              const isRevealed = Boolean(revealedScratchIds[scratch.id]);
-              const cleanBadge = scratch.headerBadge?.trim() || '';
-              return (
-                <article
-                  key={scratch.id}
-                  className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5 min-w-0 overflow-hidden"
-                >
-                  <ScratchCardCanvas
-                    card={{
-                      quote: scratch.revealMessage,
-                      author: scratch.attribution,
-                      theme: scratch.theme,
-                      font: scratch.font,
-                      aspectRatio: scratch.aspectRatio,
-                      showWatermark: true,
-                      mode: cleanBadge ? 'announcement' : 'quote',
-                      modeMeta: cleanBadge ? { badge: cleanBadge } : undefined,
-                      layout: resolveCardLayout(scratch.layout),
-                    }}
-                    coverPrompt={scratch.coverPrompt}
-                    foilStyle={scratch.foilStyle}
-                    logoVariant={scratch.logoVariant}
-                    revealed={isRevealed}
-                    onReveal={() => {
-                      setRevealedScratchIds((prev) => ({ ...prev, [scratch.id]: true }));
-                      if (!trackedScratchRevealsRef.current.has(scratch.id)) {
-                        trackedScratchRevealsRef.current.add(scratch.id);
-                        void apiTrackScratchReveal(scratch.id);
-                      }
-                    }}
-                    allowReset
-                    onReset={() =>
-                      setRevealedScratchIds((prev) => ({ ...prev, [scratch.id]: false }))
-                    }
-                  />
-                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-                    <span className="truncate font-medium">
-                      Scratch · {theme.shortName}
-                    </span>
-                    <span className="font-mono tabular-nums">
-                      {scratch.scratchedCount || 0} reveals
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-zinc-100 dark:border-[#27272A]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEmbedTarget({
-                          type: 'scratch',
-                          id: scratch.id,
-                          title: scratch.coverPrompt,
-                        })
-                      }
-                      className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 px-2.5 text-xs font-medium text-zinc-700 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-300 dark:hover:text-white cursor-pointer"
-                    >
-                      <Code2 className="h-3.5 w-3.5" />
-                      Embed
-                    </button>
-                    <a
-                      href={`/scratch/${encodeURIComponent(scratch.id)}`}
-                      onClick={(e) => {
-                        if (onOpenScratchCard) {
-                          e.preventDefault();
-                          onOpenScratchCard(scratch.id);
-                        }
-                      }}
-                      className="inline-flex h-8 min-h-[32px] items-center gap-1 rounded-lg bg-[#09090B] px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 transition-colors"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Open
-                    </a>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </div>
       )}
+
+      <ShareCreatorCardModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        creator={creator}
+        profileUrl={profileUrl}
+      />
 
       <CardFullScreenModal
         open={Boolean(fullScreenCard)}

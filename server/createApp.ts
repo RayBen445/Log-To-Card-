@@ -63,6 +63,7 @@ import {
   getUserCreditSummary,
   grantPurchasedCredits,
   isOwnerUser,
+  isPrimaryOwnerUser,
   isPaidPlan,
   normalizePlatformConfig,
   OFFICIAL_SYSTEM_USER_ID,
@@ -1204,6 +1205,10 @@ function toPublicUser(
     bio: user.bio || '',
     profilePhotoUrl: user.profilePhotoUrl || '',
     coverPhotoUrl: user.coverPhotoUrl || '',
+    coverPhotoPosition:
+      user.coverPhotoPosition === 'top' || user.coverPhotoPosition === 'bottom'
+        ? user.coverPhotoPosition
+        : 'center',
     socialLinks: user.socialLinks || {},
     featuredCardIds: user.featuredCardIds || [],
     provider: user.provider,
@@ -1235,6 +1240,8 @@ function toPublicUser(
     totalCreditsSpent:
       typeof user.totalCreditsSpent === 'number' ? user.totalCreditsSpent : 0,
     isOwner: isOwnerAccount(user),
+    isPrimaryOwner: isPrimaryOwnerUser(user),
+    isAdmin: user.isAdmin === true,
     accountStatus: getEffectiveAccountStatus(user, now),
     moderationReason:
       getEffectiveAccountStatus(user, now) !== 'active' ? user.moderationReason || '' : '',
@@ -1474,9 +1481,10 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
           store.users.find((u) => u.id === serverPayload.uid) ||
           (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
         if (user) {
-          if (!isOwnerAccount(user)) {
+          const isPrimary = isPrimaryOwnerUser(user);
+          if (!isOwnerAccount(user) || (!isPrimary && getEffectiveAccountStatus(user) !== 'active')) {
             res.status(403).json({
-              error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
+              error: 'Administrator access is required.',
             });
             return;
           }
@@ -1490,15 +1498,18 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
       // 2. Check verified Firebase ID token for Google sign-in
       const verified = await verifyFirebaseIdToken(token);
       if (verified) {
-        if (!verified.emailVerified || verified.email !== OWNER_FEEDBACK_EMAIL) {
+        const isPrimaryEmail = verified.emailVerified && verified.email === OWNER_FEEDBACK_EMAIL;
+        if (!verified.emailVerified) {
           res.status(403).json({
-            error: `Owner inbox access is restricted to ${OWNER_FEEDBACK_EMAIL}.`,
+            error: 'Verified email is required for administrator access.',
           });
           return;
         }
-        const ownerUser = await storeManager.withStoreLock((store) => {
-          let existing = store.users.find((u) => u.email === OWNER_FEEDBACK_EMAIL);
-          if (!existing) {
+        const adminCheck = await storeManager.withStoreLock((store) => {
+          let existing = store.users.find(
+            (u) => u.email.trim().toLowerCase() === verified.email.trim().toLowerCase()
+          );
+          if (isPrimaryEmail && !existing) {
             existing = {
               id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
               username: normalizeUsernameCandidate(
@@ -1515,10 +1526,23 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
             };
             store.users.push(existing);
           }
+          if (
+            !existing ||
+            !isOwnerAccount(existing) ||
+            (!isPrimaryEmail && getEffectiveAccountStatus(existing) !== 'active')
+          ) {
+            return null;
+          }
           ensureUserCreditsInitialized(store, existing);
           return existing;
         });
-        req.authUser = ownerUser;
+        if (!adminCheck) {
+          res.status(403).json({
+            error: 'Administrator access is required.',
+          });
+          return;
+        }
+        req.authUser = adminCheck;
         req.authIdentity = { uid: verified.uid, kind: 'firebase' };
         next();
         return;
@@ -2822,6 +2846,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             error: 'Cover image must use a secure HTTPS or LogToCard asset URL.',
           } as const;
         }
+        let nextCoverPhotoPosition: 'top' | 'center' | 'bottom' =
+          current.coverPhotoPosition === 'top' || current.coverPhotoPosition === 'bottom'
+            ? current.coverPhotoPosition
+            : 'center';
+        if (Object.hasOwn(body, 'coverPhotoPosition')) {
+          const rawPos = body['coverPhotoPosition'];
+          if (rawPos !== 'top' && rawPos !== 'center' && rawPos !== 'bottom') {
+            return {
+              errorStatus: 400,
+              error: 'Cover focus position must be top, center, or bottom.',
+            } as const;
+          }
+          nextCoverPhotoPosition = rawPos;
+        }
 
         const socialLinksInput =
           typeof body['socialLinks'] === 'object' &&
@@ -2915,6 +2953,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           bio: nextBio,
           profilePhotoUrl: nextProfilePhotoUrl,
           coverPhotoUrl: nextCoverPhotoUrl,
+          coverPhotoPosition: nextCoverPhotoPosition,
           socialLinks,
           featuredCardIds,
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
@@ -5777,6 +5816,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           bio: '',
           profilePhotoUrl: '',
           coverPhotoUrl: '',
+          coverPhotoPosition: 'center',
           socialLinks: {},
           joinedAt: user.createdAt,
           publicCount: 0,
@@ -5840,6 +5880,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         coverPhotoUrl: user.coverPhotoUrl || '',
+        coverPhotoPosition:
+          user.coverPhotoPosition === 'top' || user.coverPhotoPosition === 'bottom'
+            ? user.coverPhotoPosition
+            : 'center',
         socialLinks: user.socialLinks || {},
         joinedAt: user.createdAt,
         publicCount: publicCards.length,
@@ -6492,9 +6536,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             now - item.createdAtMs < REPORT_DUPLICATE_WINDOW_MS
         );
         if (recentDuplicate) {
+          const targetNoun =
+            targetType === 'user'
+              ? 'person'
+              : targetType === 'scratch_card'
+                ? 'scratch card'
+                : 'card';
           return {
             errorStatus: 429,
-            error: 'You already submitted a report for this item in the last 24 hours.',
+            error: `You already submitted a report for this ${targetNoun} in the last 24 hours.`,
           } as const;
         }
       }
@@ -6790,6 +6840,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             profilePhotoUrl: u.profilePhotoUrl || '',
             plan: u.plan,
             isOwner: isOwnerAccount(u),
+            isPrimaryOwner: isPrimaryOwnerUser(u),
+            isAdmin: u.isAdmin === true,
             accountStatus,
             moderationReason: accountStatus !== 'active' ? u.moderationReason || '' : '',
             moderatedAtMs: u.moderatedAtMs,
@@ -6929,6 +6981,118 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             suspendedUntilMs: user.suspendedUntilMs ?? null,
             autoSuspended: false,
             openReportCount: countActiveReportsForUser(store, user),
+          },
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.patch(
+    '/api/owner/users/:userId/role',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const targetParam = String(req.params['userId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (typeof body['isAdmin'] !== 'boolean') {
+        res.status(400).json({ error: 'isAdmin must be true or false.' });
+        return;
+      }
+      const grantAdmin = body['isAdmin'];
+
+      const result = await withStoreLock((store) => {
+        const cleanQuery = targetParam.replace(/^@/, '').toLowerCase();
+        const user = store.users.find(
+          (u) =>
+            u.id === targetParam ||
+            u.username.toLowerCase() === cleanQuery ||
+            u.email.trim().toLowerCase() === cleanQuery
+        );
+        if (!user) {
+          return { errorStatus: 404, error: 'User account not found.' } as const;
+        }
+        if (user.id === OFFICIAL_CHANGELOG_USER_ID) {
+          return { errorStatus: 400, error: 'System accounts cannot be made admin.' } as const;
+        }
+        if (isPrimaryOwnerUser(user) && !grantAdmin) {
+          return {
+            errorStatus: 400,
+            error: 'The primary owner account cannot be removed as admin.',
+          } as const;
+        }
+        if (user.id === actor.id && !grantAdmin) {
+          return {
+            errorStatus: 400,
+            error: 'You cannot remove your own admin access.',
+          } as const;
+        }
+        const now = Date.now();
+        if (grantAdmin && getEffectiveAccountStatus(user, now) !== 'active') {
+          return {
+            errorStatus: 400,
+            error: 'Reinstate this account before granting admin access.',
+          } as const;
+        }
+
+        user.isAdmin = grantAdmin;
+        if (grantAdmin) {
+          user.adminGrantedAtMs = now;
+          user.adminGrantedByUserId = actor.id;
+        } else {
+          user.adminGrantedAtMs = undefined;
+          user.adminGrantedByUserId = undefined;
+        }
+
+        store.notifications.unshift({
+          id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+          userId: user.id,
+          type: 'system',
+          title: grantAdmin ? 'Admin access granted' : 'Admin access removed',
+          message: grantAdmin
+            ? `@${actor.username} granted you administrator access to LogToCard.`
+            : `@${actor.username} removed your administrator access.`,
+          read: false,
+          createdAtMs: now,
+        });
+
+        store.ownerMessages.unshift({
+          id: `omsg_${crypto.randomBytes(8).toString('hex')}`,
+          recipientEmail: OWNER_FEEDBACK_EMAIL,
+          source: 'direct',
+          category: 'admin_role',
+          title: grantAdmin
+            ? `Admin added: @${user.username}`
+            : `Admin removed: @${user.username}`,
+          body: `@${actor.username} (${actor.email}) ${
+            grantAdmin ? 'granted admin access to' : 'removed admin access from'
+          } @${user.username} (${user.email}).`,
+          senderUserId: actor.id,
+          senderUsername: actor.username,
+          senderEmail: actor.email,
+          status: 'unread',
+          createdAtMs: now,
+        });
+
+        return {
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+            email: user.email,
+            isOwner: isOwnerAccount(user),
+            isPrimaryOwner: isPrimaryOwnerUser(user),
+            isAdmin: user.isAdmin === true,
+            accountStatus: getEffectiveAccountStatus(user, now),
           },
         } as const;
       });

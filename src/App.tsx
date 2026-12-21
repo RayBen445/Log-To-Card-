@@ -1246,6 +1246,7 @@ function MainApp() {
     bio?: string;
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     plan: PlanTier;
@@ -1293,6 +1294,7 @@ function MainApp() {
   const handleQuickSaveProfileMedia = async (patch: {
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
   }) => {
     if (!serverToken || !serverUser) {
       throw new Error('Please sign in again to save your profile media.');
@@ -1610,6 +1612,7 @@ function MainApp() {
             <AdminPage
               isSignedIn={isSignedIn}
               isOwner={isOwner}
+              currentUserId={serverUser?.id || fbUid}
               getToken={getMediaToken}
               initialTab={route.adminTab}
               unreadOwnerCount={unreadOwnerCount}
@@ -1628,6 +1631,7 @@ function MainApp() {
             <CreatorProfilePage
               username={route.profileUsername}
               currentUserId={serverUser?.id || fbUid}
+              currentUsername={serverUser?.username}
               serverToken={serverToken}
               isSignedIn={isSignedIn}
               onBackExplore={() => navigate('explore')}
@@ -1783,6 +1787,7 @@ function MainApp() {
               bio={serverUser?.bio || ''}
               profilePhotoUrl={serverUser?.profilePhotoUrl || ''}
               coverPhotoUrl={serverUser?.coverPhotoUrl || ''}
+              coverPhotoPosition={serverUser?.coverPhotoPosition || 'center'}
               socialLinks={serverUser?.socialLinks}
               featuredCardIds={serverUser?.featuredCardIds}
               providerLabel={providerLabel}

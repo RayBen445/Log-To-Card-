@@ -10,6 +10,7 @@ type AdminTab = 'inbox' | 'moderation' | 'backgrounds' | 'announcements';
 interface AdminPageProps {
   isSignedIn: boolean;
   isOwner: boolean;
+  currentUserId?: string | null;
   getToken: () => Promise<string | null>;
   initialTab?: AdminTab;
   unreadOwnerCount: number;
@@ -24,6 +25,7 @@ interface AdminPageProps {
 export const AdminPage: React.FC<AdminPageProps> = ({
   isSignedIn,
   isOwner,
+  currentUserId,
   getToken,
   initialTab = 'inbox',
   unreadOwnerCount,
@@ -184,6 +186,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       ) : activeTab === 'moderation' ? (
         <OwnerModerationPanel
           getToken={getToken}
+          currentUserId={currentUserId}
           onOpenCreatorProfile={onOpenCreatorProfile}
         />
       ) : activeTab === 'backgrounds' ? (

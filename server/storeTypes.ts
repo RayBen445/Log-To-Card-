@@ -50,12 +50,16 @@ export interface StoredUser {
   bio?: string;
   profilePhotoUrl?: string;
   coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
   socialLinks?: {
     website?: string;
     x?: string;
     linkedin?: string;
   };
   themePreference?: 'light' | 'dark';
+  isAdmin?: boolean;
+  adminGrantedAtMs?: number;
+  adminGrantedByUserId?: string;
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;

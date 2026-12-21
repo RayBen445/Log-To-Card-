@@ -170,6 +170,7 @@ export interface CreatorProfileData {
     bio: string;
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds: string[];
     closeFriendRequestsEnabled: boolean;
@@ -205,6 +206,7 @@ export interface ServerUser {
   bio?: string;
   profilePhotoUrl?: string;
   coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
   provider: 'local' | 'kontyra' | 'google';
@@ -226,6 +228,8 @@ export interface ServerUser {
   totalCreditsReceived?: number;
   totalCreditsSpent?: number;
   isOwner?: boolean;
+  isPrimaryOwner?: boolean;
+  isAdmin?: boolean;
   accountStatus?: 'active' | 'suspended' | 'banned';
   moderationReason?: string;
   moderatedAtMs?: number;
@@ -275,6 +279,8 @@ export interface AdminManagedUser {
   profilePhotoUrl?: string;
   plan: WorkspacePlanTier;
   isOwner: boolean;
+  isPrimaryOwner?: boolean;
+  isAdmin?: boolean;
   accountStatus: 'active' | 'suspended' | 'banned';
   moderationReason: string;
   moderatedAtMs?: number;
@@ -785,6 +791,7 @@ export async function apiUpdateAccount(
     bio?: string;
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     plan?: WorkspacePlanTier;
@@ -1350,6 +1357,36 @@ export async function apiOwnerModerateUser(
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(payload),
+    }
+  );
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerSetUserRole(
+  token: string,
+  userIdentifier: string,
+  isAdmin: boolean
+): Promise<{
+  user: {
+    id: string;
+    username: string;
+    fullName: string;
+    email: string;
+    isOwner: boolean;
+    isPrimaryOwner: boolean;
+    isAdmin: boolean;
+    accountStatus: 'active' | 'suspended' | 'banned';
+  };
+}> {
+  const res = await fetch(
+    `/api/owner/users/${encodeURIComponent(userIdentifier.trim())}/role`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ isAdmin }),
     }
   );
   return parseApiResponse(res);

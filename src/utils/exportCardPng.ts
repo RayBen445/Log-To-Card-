@@ -1,4 +1,7 @@
-import QRCode from 'qrcode';
+import {
+  deriveScanSafeQrPalette,
+  generateBrandedQrDataUrl,
+} from './brandedQrCode';
 import {
   CARD_THEMES,
   CardFontId,
@@ -944,13 +947,15 @@ async function renderCardWithRegions(
       opts.qrUrl || modeMeta.ctaUrl,
       '/studio'
     );
-    const qrDataUrl = await QRCode.toDataURL(absoluteQrUrl, {
-      margin: 1,
-      width: 240,
-      color: {
-        dark: '#09090B',
-        light: '#FFFFFF',
-      },
+    const qrPalette = deriveScanSafeQrPalette(accentColor, '#FFFFFF');
+    const qrDataUrl = await generateBrandedQrDataUrl(absoluteQrUrl, {
+      size: 320,
+      fgColor: qrPalette.fgColor,
+      fgColorEnd: qrPalette.eyeColor,
+      eyeColor: qrPalette.eyeColor,
+      bgColor: '#FFFFFF',
+      quietZoneModules: 2,
+      logoVariant: 'fan',
     });
     const qrImg = await loadImageForCanvas(qrDataUrl);
     if (qrImg) {
