@@ -98,6 +98,10 @@ interface AccountPageProps {
     customWatermark: string;
     brandKit: BrandKitConfig;
   }) => Promise<void>;
+  onQuickSaveProfileMedia?: (patch: {
+    profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
+  }) => Promise<void>;
   onChangePassword: (payload: {
     currentPassword?: string;
     newPassword: string;
@@ -138,6 +142,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onNavigateSignIn,
   onRequestPro,
   onSaveProfileAndWorkspace,
+  onQuickSaveProfileMedia,
   onChangePassword,
   onSignOut,
   creditSummary,
@@ -152,8 +157,11 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [featuredCardIds, setFeaturedCardIds] = useState<string[]>(initialFeaturedCardIds);
   const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
   const [profilePhotoError, setProfilePhotoError] = useState<string | null>(null);
+  const [profilePhotoSaved, setProfilePhotoSaved] = useState<string | null>(null);
   const [coverPhotoBusy, setCoverPhotoBusy] = useState(false);
   const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
+  const [coverPhotoSaved, setCoverPhotoSaved] = useState<string | null>(null);
+  const [coverPreviewFailed, setCoverPreviewFailed] = useState(false);
   const [profileCards, setProfileCards] = useState(ownPublicCards);
   const [profileCardsError, setProfileCardsError] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
@@ -190,8 +198,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setFullName(initialFullName);
     setUsername(initialUsername);
     setBio(initialBio);
-    setProfilePhotoUrl(initialProfilePhotoUrl);
-    setCoverPhotoUrl(initialCoverPhotoUrl);
     setSocialLinks(initialSocialLinks);
     setFeaturedCardIds(initialFeaturedCardIds);
     setPlan(initialPlan);
@@ -199,12 +205,19 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     initialFullName,
     initialUsername,
     initialBio,
-    initialProfilePhotoUrl,
-    initialCoverPhotoUrl,
     initialSocialLinks,
     initialFeaturedCardIds,
     initialPlan,
   ]);
+
+  useEffect(() => {
+    setProfilePhotoUrl(initialProfilePhotoUrl);
+  }, [initialProfilePhotoUrl]);
+
+  useEffect(() => {
+    setCoverPhotoUrl(initialCoverPhotoUrl);
+    setCoverPreviewFailed(false);
+  }, [initialCoverPhotoUrl]);
 
   useEffect(() => {
     if (!selectedTeamId && teams.length > 0) {
@@ -362,15 +375,38 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     if (!file || !serverToken) return;
     setProfilePhotoBusy(true);
     setProfilePhotoError(null);
+    setProfilePhotoSaved(null);
     try {
       const uploaded = await apiUploadCardAsset(
         serverToken,
         await readImageAsResizedDataUrl(file, 512)
       );
       setProfilePhotoUrl(uploaded.assetUrl);
+      if (onQuickSaveProfileMedia) {
+        await onQuickSaveProfileMedia({ profilePhotoUrl: uploaded.assetUrl });
+        setProfilePhotoSaved('Profile photo saved.');
+      }
     } catch (err) {
       setProfilePhotoError(
         err instanceof Error ? err.message : 'Profile photo upload failed.'
+      );
+    } finally {
+      setProfilePhotoBusy(false);
+    }
+  };
+
+  const handleRemoveProfilePhoto = async () => {
+    setProfilePhotoUrl('');
+    setProfilePhotoError(null);
+    setProfilePhotoSaved(null);
+    if (!onQuickSaveProfileMedia || !serverToken) return;
+    setProfilePhotoBusy(true);
+    try {
+      await onQuickSaveProfileMedia({ profilePhotoUrl: '' });
+      setProfilePhotoSaved('Profile photo removed.');
+    } catch (err) {
+      setProfilePhotoError(
+        err instanceof Error ? err.message : 'Could not remove profile photo.'
       );
     } finally {
       setProfilePhotoBusy(false);
@@ -385,15 +421,40 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     if (!file || !serverToken) return;
     setCoverPhotoBusy(true);
     setCoverPhotoError(null);
+    setCoverPhotoSaved(null);
+    setCoverPreviewFailed(false);
     try {
       const uploaded = await apiUploadCardAsset(
         serverToken,
         await readImageAsResizedDataUrl(file, 1600)
       );
       setCoverPhotoUrl(uploaded.assetUrl);
+      if (onQuickSaveProfileMedia) {
+        await onQuickSaveProfileMedia({ coverPhotoUrl: uploaded.assetUrl });
+        setCoverPhotoSaved('Cover image uploaded and saved to your profile.');
+      }
     } catch (err) {
       setCoverPhotoError(
         err instanceof Error ? err.message : 'Cover image upload failed.'
+      );
+    } finally {
+      setCoverPhotoBusy(false);
+    }
+  };
+
+  const handleRemoveCoverPhoto = async () => {
+    setCoverPhotoUrl('');
+    setCoverPhotoError(null);
+    setCoverPhotoSaved(null);
+    setCoverPreviewFailed(false);
+    if (!onQuickSaveProfileMedia || !serverToken) return;
+    setCoverPhotoBusy(true);
+    try {
+      await onQuickSaveProfileMedia({ coverPhotoUrl: '' });
+      setCoverPhotoSaved('Cover image removed.');
+    } catch (err) {
+      setCoverPhotoError(
+        err instanceof Error ? err.message : 'Could not remove cover image.'
       );
     } finally {
       setCoverPhotoBusy(false);
@@ -723,8 +784,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     {profilePhotoUrl && (
                       <button
                         type="button"
-                        onClick={() => setProfilePhotoUrl('')}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                        disabled={profilePhotoBusy}
+                        onClick={() => void handleRemoveProfilePhoto()}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Remove
@@ -732,8 +794,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     )}
                   </div>
                   {profilePhotoError && (
-                    <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-200">
+                    <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">
                       {profilePhotoError}
+                    </p>
+                  )}
+                  {profilePhotoSaved && (
+                    <p role="status" className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
+                      {profilePhotoSaved}
                     </p>
                   )}
                   <p className="mt-1.5 text-[11px] text-zinc-500">
@@ -746,16 +813,21 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     Profile Cover Image
                   </span>
                   <div className="space-y-2.5">
-                    <div className="relative h-24 w-full overflow-hidden rounded-xl border border-zinc-200 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:border-[#27272A]">
-                      {coverPhotoUrl ? (
+                    <div className="relative isolate h-24 w-full overflow-hidden rounded-xl border border-zinc-200 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:border-[#27272A]">
+                      {coverPhotoUrl && !coverPreviewFailed ? (
                         <img
                           src={coverPhotoUrl}
                           alt="Profile cover preview"
+                          decoding="async"
+                          onError={() => setCoverPreviewFailed(true)}
                           className="h-full w-full object-cover"
+                          style={{ transform: 'translateZ(0)' }}
                         />
                       ) : (
                         <div className="flex h-full items-center justify-center text-[11px] font-medium text-zinc-400">
-                          Default studio header gradient
+                          {coverPreviewFailed
+                            ? 'Stored cover image could not load — upload a new banner'
+                            : 'Default studio header gradient'}
                         </div>
                       )}
                     </div>
@@ -779,7 +851,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                           <ImageIcon className="h-4 w-4" />
                         )}
                         {coverPhotoBusy
-                          ? 'Uploading...'
+                          ? 'Uploading & saving...'
                           : coverPhotoUrl
                             ? 'Replace cover'
                             : 'Upload cover banner'}
@@ -787,8 +859,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                       {coverPhotoUrl && (
                         <button
                           type="button"
-                          onClick={() => setCoverPhotoUrl('')}
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                          disabled={coverPhotoBusy}
+                          onClick={() => void handleRemoveCoverPhoto()}
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white disabled:opacity-50 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           Remove
@@ -797,12 +870,17 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                     </div>
                   </div>
                   {coverPhotoError && (
-                    <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-200">
+                    <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">
                       {coverPhotoError}
                     </p>
                   )}
+                  {coverPhotoSaved && (
+                    <p role="status" className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
+                      {coverPhotoSaved}
+                    </p>
+                  )}
                   <p className="mt-1.5 text-[11px] text-zinc-500">
-                    Wide banner (resized up to 1600px) displayed at the top of your public /@username profile.
+                    Wide banner (resized up to 1600px) saved directly to your public /@username profile.
                   </p>
                 </div>
 
@@ -1095,7 +1173,10 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         )}
 
         {error && (
-          <p role="alert" className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
+          <p
+            role="alert"
+            className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:text-red-300"
+          >
             {error}
           </p>
         )}
@@ -1110,7 +1191,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={saving || profilePhotoBusy}
+            disabled={saving || profilePhotoBusy || coverPhotoBusy}
             className="w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
           >
             {saving ? 'Saving...' : 'Save Changes'}

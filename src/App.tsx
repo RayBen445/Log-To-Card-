@@ -1290,6 +1290,17 @@ function MainApp() {
     });
   };
 
+  const handleQuickSaveProfileMedia = async (patch: {
+    profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
+  }) => {
+    if (!serverToken || !serverUser) {
+      throw new Error('Please sign in again to save your profile media.');
+    }
+    const updated = await apiUpdateAccount(serverToken, patch);
+    setServerUser(updated);
+  };
+
   const handleSaveBrandKit = async (patch: {
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -1797,6 +1808,7 @@ function MainApp() {
               onNavigateSignIn={() => navigate('signin')}
               onRequestPro={handleRequestProAccess}
               onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
+              onQuickSaveProfileMedia={handleQuickSaveProfileMedia}
               onChangePassword={handleChangePassword}
               onSignOut={handleSignOut}
               creditSummary={creditSummary}
