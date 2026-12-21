@@ -1680,6 +1680,25 @@ test('delegated admin role management, person report wording, and cover focus po
     assert.equal(clearAll.status, 200);
     assert.equal(clearAll.data.openReportCount, 0);
 
+    // Delegated admin also auto-suspends at 15/15 and loses admin access until reinstated
+    const suspendAlice = await client.request<{ openReportCount: number; autoSuspended: boolean }>(
+      'POST',
+      `/api/owner/users/${alice.user.id}/reports/adjust`,
+      { token: owner.token, body: { action: 'add', count: 15, reason: 'spam' } }
+    );
+    assert.equal(suspendAlice.status, 200);
+    assert.equal(suspendAlice.data.openReportCount, 15);
+    assert.equal(suspendAlice.data.autoSuspended, true);
+
+    const aliceBlocked = await client.request('GET', '/api/owner/users', { token: alice.token });
+    assert.equal(aliceBlocked.status, 403);
+
+    const reinstateAlice = await client.request('PATCH', `/api/owner/users/${alice.user.id}/moderation`, {
+      token: owner.token,
+      body: { action: 'reinstate', resetReports: true },
+    });
+    assert.equal(reinstateAlice.status, 200);
+
     // Delegated admin cannot demote primary owner or themselves
     const demoteOwner = await client.request(
       'PATCH',

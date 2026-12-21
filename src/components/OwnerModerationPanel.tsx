@@ -663,7 +663,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               Remove All
             </button>
             <span className="text-[11px] text-zinc-500">
-              Reaching {threshold} active reports automatically suspends active non-admin accounts.
+              Reaching {threshold}/{threshold} active reports automatically suspends the account (only the primary owner is exempt).
             </span>
           </div>
         </div>

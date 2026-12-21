@@ -1138,7 +1138,7 @@ function getEffectiveAccountStatus(
   user?: StoredUser | null,
   now = Date.now()
 ): 'active' | 'suspended' | 'banned' {
-  if (!user || isOwnerAccount(user)) return 'active';
+  if (!user || isPrimaryOwnerUser(user)) return 'active';
   if (user.accountStatus === 'banned') return 'banned';
   if (user.accountStatus === 'suspended') {
     if (
@@ -6573,7 +6573,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       if (targetUser) {
         activeReportCount = countActiveReportsForUser(store, targetUser);
         if (
-          !isOwnerAccount(targetUser) &&
+          !isPrimaryOwnerUser(targetUser) &&
           getEffectiveAccountStatus(targetUser, now) === 'active' &&
           activeReportCount >= AUTO_SUSPEND_REPORT_THRESHOLD
         ) {
@@ -6985,7 +6985,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
           const openReportCount = countActiveReportsForUser(store, targetUser);
           if (
-            !isOwnerAccount(targetUser) &&
+            !isPrimaryOwnerUser(targetUser) &&
             getEffectiveAccountStatus(targetUser, now) === 'active' &&
             openReportCount >= AUTO_SUSPEND_REPORT_THRESHOLD
           ) {
@@ -7207,10 +7207,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           (u) => u.id === targetParam || u.username.toLowerCase() === cleanHandle
         );
         if (!user) return { errorStatus: 404, error: 'User account not found.' } as const;
-        if (isOwnerAccount(user) && action !== 'reinstate') {
+        if (isPrimaryOwnerUser(user) && action !== 'reinstate') {
           return {
             errorStatus: 400,
-            error: 'The administrator account cannot be suspended or banned.',
+            error: 'The primary owner account cannot be suspended or banned.',
           } as const;
         }
         const now = Date.now();
