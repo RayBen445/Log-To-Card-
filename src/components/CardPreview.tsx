@@ -7,6 +7,7 @@ import {
   getCardPixelDimensions,
   getCardTextRuns,
   resolveCardLayout,
+  sanitizeSafeCardHref,
 } from '../types/card';
 import { CardShapeView } from './CardShapeView';
 import { MOTION_BASE, MOTION_EASE } from './MotionPrimitives';
@@ -18,6 +19,9 @@ interface CardPreviewProps {
   brandName?: string;
   brandAccentColor?: string;
   brandLogoUrl?: string;
+  interactiveLinks?: boolean;
+  ctaHref?: string;
+  attributionHref?: string;
 }
 
 const SNOW_PARTICLES = Array.from({ length: 28 }, (_, i) => {
@@ -54,6 +58,9 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   brandName,
   brandAccentColor,
   brandLogoUrl,
+  interactiveLinks = false,
+  ctaHref,
+  attributionHref,
 }) => {
   const theme = CARD_THEMES[card.theme] || CARD_THEMES['midnight-dark'];
   const layout = resolveCardLayout(card.layout);
@@ -428,14 +435,38 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               >
                 {rawQuote}
               </p>
-              {mode === 'announcement' && modeMeta.ctaText?.trim() && (
-                <p
-                  className={`mt-2.5 font-mono text-[11px] sm:text-xs ${textAlignClass}`}
-                  style={{ color: accentColor }}
-                >
-                  {modeMeta.ctaText.trim()}
-                </p>
-              )}
+              {mode === 'announcement' && modeMeta.ctaText?.trim() && (() => {
+                const resolvedHref =
+                  sanitizeSafeCardHref(modeMeta.ctaUrl) ||
+                  sanitizeSafeCardHref(ctaHref) ||
+                  (interactiveLinks ? '/studio' : undefined);
+                const isExternal = Boolean(resolvedHref && /^https?:\/\//i.test(resolvedHref));
+                if (interactiveLinks && resolvedHref) {
+                  return (
+                    <div className={`mt-2.5 ${textAlignClass}`}>
+                      <a
+                        href={resolvedHref}
+                        target={isExternal ? '_blank' : undefined}
+                        rel={isExternal ? 'noopener noreferrer' : undefined}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        className="relative z-10 pointer-events-auto inline-flex items-center gap-1 font-mono text-[11px] sm:text-xs underline decoration-current/45 underline-offset-4 transition-opacity hover:opacity-80 cursor-pointer"
+                        style={{ color: accentColor }}
+                      >
+                        {modeMeta.ctaText.trim()}
+                      </a>
+                    </div>
+                  );
+                }
+                return (
+                  <p
+                    className={`mt-2.5 font-mono text-[11px] sm:text-xs ${textAlignClass}`}
+                    style={{ color: accentColor }}
+                  >
+                    {modeMeta.ctaText.trim()}
+                  </p>
+                );
+              })()}
             </motion.div>
 
             {/* Footer */}
@@ -445,22 +476,46 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               transition={{ duration: 0.22, delay: 0.09, ease: MOTION_EASE }}
               className={`flex items-center justify-between gap-3 border-t pt-3 ${theme.dividerClass}`}
             >
-              <span
-                className={`text-xs sm:text-sm font-medium truncate min-w-0 ${
-                  card.author.trim() || (mode === 'greeting' && modeMeta.sender?.trim())
-                    ? theme.quoteTextClass
-                    : theme.metaTextClass
-                }`}
-              >
-                {footerPrimaryText}
-              </span>
-              <span
-                className={`font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
-                  isLight ? 'text-zinc-900/60' : 'text-white/55'
-                }`}
-              >
-                {card.customWatermark || 'LogToCard · Kontyra'}
-              </span>
+              {interactiveLinks && /^changelog\//i.test(card.author.trim()) ? (
+                <a
+                  href="/changelog"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`relative z-10 pointer-events-auto text-xs sm:text-sm font-medium truncate min-w-0 underline-offset-4 hover:underline cursor-pointer ${theme.quoteTextClass}`}
+                >
+                  {footerPrimaryText}
+                </a>
+              ) : (
+                <span
+                  className={`text-xs sm:text-sm font-medium truncate min-w-0 ${
+                    card.author.trim() || (mode === 'greeting' && modeMeta.sender?.trim())
+                      ? theme.quoteTextClass
+                      : theme.metaTextClass
+                  }`}
+                >
+                  {footerPrimaryText}
+                </span>
+              )}
+              {interactiveLinks ? (
+                <a
+                  href={sanitizeSafeCardHref(attributionHref) || '/'}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`relative z-10 pointer-events-auto font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 underline-offset-4 hover:underline cursor-pointer ${
+                    isLight ? 'text-zinc-900/65 hover:text-zinc-950' : 'text-white/60 hover:text-white'
+                  }`}
+                >
+                  {card.customWatermark || 'LogToCard · Kontyra'}
+                </a>
+              ) : (
+                <span
+                  className={`font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
+                    isLight ? 'text-zinc-900/60' : 'text-white/55'
+                  }`}
+                >
+                  {card.customWatermark || 'LogToCard · Kontyra'}
+                </span>
+              )}
             </motion.div>
           </div>
           {(card.imageMedia?.imageLayers || []).map((layer, index) => (

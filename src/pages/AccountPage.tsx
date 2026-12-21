@@ -68,6 +68,7 @@ interface AccountPageProps {
   username: string;
   bio?: string;
   profilePhotoUrl?: string;
+  coverPhotoUrl?: string;
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
   providerLabel: string | null;
@@ -90,6 +91,7 @@ interface AccountPageProps {
     username?: string;
     bio?: string;
     profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     plan: PlanTier;
@@ -117,6 +119,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   username: initialUsername,
   bio: initialBio = '',
   profilePhotoUrl: initialProfilePhotoUrl = '',
+  coverPhotoUrl: initialCoverPhotoUrl = '',
   socialLinks: initialSocialLinks = EMPTY_SOCIAL_LINKS,
   featuredCardIds: initialFeaturedCardIds = EMPTY_FEATURED_CARD_IDS,
   providerLabel,
@@ -144,10 +147,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [username, setUsername] = useState(initialUsername);
   const [bio, setBio] = useState(initialBio);
   const [profilePhotoUrl, setProfilePhotoUrl] = useState(initialProfilePhotoUrl);
+  const [coverPhotoUrl, setCoverPhotoUrl] = useState(initialCoverPhotoUrl);
   const [socialLinks, setSocialLinks] = useState<CreatorSocialLinks>(initialSocialLinks);
   const [featuredCardIds, setFeaturedCardIds] = useState<string[]>(initialFeaturedCardIds);
   const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
   const [profilePhotoError, setProfilePhotoError] = useState<string | null>(null);
+  const [coverPhotoBusy, setCoverPhotoBusy] = useState(false);
+  const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
   const [profileCards, setProfileCards] = useState(ownPublicCards);
   const [profileCardsError, setProfileCardsError] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
@@ -178,12 +184,14 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamMessage, setTeamMessage] = useState<string | null>(null);
   const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const coverPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFullName(initialFullName);
     setUsername(initialUsername);
     setBio(initialBio);
     setProfilePhotoUrl(initialProfilePhotoUrl);
+    setCoverPhotoUrl(initialCoverPhotoUrl);
     setSocialLinks(initialSocialLinks);
     setFeaturedCardIds(initialFeaturedCardIds);
     setPlan(initialPlan);
@@ -192,6 +200,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     initialUsername,
     initialBio,
     initialProfilePhotoUrl,
+    initialCoverPhotoUrl,
     initialSocialLinks,
     initialFeaturedCardIds,
     initialPlan,
@@ -329,6 +338,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         username: isServerUser ? username.trim().replace(/^@/, '').toLowerCase() : undefined,
         bio: bio.trim(),
         profilePhotoUrl: profilePhotoUrl.trim(),
+        coverPhotoUrl: coverPhotoUrl.trim(),
         socialLinks,
         featuredCardIds,
         plan,
@@ -364,6 +374,29 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       );
     } finally {
       setProfilePhotoBusy(false);
+    }
+  };
+
+  const handleCoverPhotoUpload = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !serverToken) return;
+    setCoverPhotoBusy(true);
+    setCoverPhotoError(null);
+    try {
+      const uploaded = await apiUploadCardAsset(
+        serverToken,
+        await readImageAsResizedDataUrl(file, 1600)
+      );
+      setCoverPhotoUrl(uploaded.assetUrl);
+    } catch (err) {
+      setCoverPhotoError(
+        err instanceof Error ? err.message : 'Cover image upload failed.'
+      );
+    } finally {
+      setCoverPhotoBusy(false);
     }
   };
 
@@ -705,6 +738,71 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   )}
                   <p className="mt-1.5 text-[11px] text-zinc-500">
                     PNG, JPEG, WebP, or SVG. Images are resized for your public profile.
+                  </p>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <span className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Profile Cover Image
+                  </span>
+                  <div className="space-y-2.5">
+                    <div className="relative h-24 w-full overflow-hidden rounded-xl border border-zinc-200 bg-gradient-to-r from-zinc-950 via-zinc-800 to-zinc-700 dark:border-[#27272A]">
+                      {coverPhotoUrl ? (
+                        <img
+                          src={coverPhotoUrl}
+                          alt="Profile cover preview"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-[11px] font-medium text-zinc-400">
+                          Default studio header gradient
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        ref={coverPhotoInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+                        className="hidden"
+                        onChange={(event) => void handleCoverPhotoUpload(event)}
+                      />
+                      <button
+                        type="button"
+                        disabled={!serverToken || coverPhotoBusy}
+                        onClick={() => coverPhotoInputRef.current?.click()}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {coverPhotoBusy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ImageIcon className="h-4 w-4" />
+                        )}
+                        {coverPhotoBusy
+                          ? 'Uploading...'
+                          : coverPhotoUrl
+                            ? 'Replace cover'
+                            : 'Upload cover banner'}
+                      </button>
+                      {coverPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setCoverPhotoUrl('')}
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {coverPhotoError && (
+                    <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-200">
+                      {coverPhotoError}
+                    </p>
+                  )}
+                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                    Wide banner (resized up to 1600px) displayed at the top of your public /@username profile.
                   </p>
                 </div>
 

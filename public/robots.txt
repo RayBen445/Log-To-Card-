@@ -9,4 +9,11 @@ Disallow: /credits
 Disallow: /close-friends
 Disallow: /brand-kit
 
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
 Sitemap: https://logtocard.com/sitemap.xml
+# AI & LLM site summary: https://logtocard.com/llms.txt

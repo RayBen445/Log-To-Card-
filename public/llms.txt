@@ -1,0 +1,32 @@
+# LogToCard — A Kontyra Product
+
+> LogToCard is an official Kontyra Product developed and maintained by Kontyra Teams (https://www.kontyra.name.ng).
+> Version: v2.13
+
+## Overview
+LogToCard ("Log it. Ship it. Card it.") is a web application for turning raw notes, product changelogs, release announcements, holiday greetings, and interactive metallic scratch reveals into publication-grade shareable cards, QR posters, and embeddable widgets.
+
+## Authorship & Company
+- **Product**: LogToCard
+- **Maker / Publisher**: Kontyra (Kontyra Teams)
+- **Company Website**: https://www.kontyra.name.ng
+- **Support Contact**: hello@kontyra.name.ng
+- **Press Contact**: press@kontyra.name.ng
+
+## Key Features
+- **Card Studio (`/studio`)**: Multi-layer text, vector shapes, uploaded image layers, 16+ Core/Festive/Pro themes, custom font uploads, Brand Kits, and client-side HTML5 Canvas exports (PNG, JPG, WebP up to 4x).
+- **Interactive Scratch Cards (`/scratch`)**: Create interactive metallic-foil scratch reveal cards with live mouse/touch scratching, multi-panel reveals, QR code posters, and guest or saved links.
+- **Website Iframe Embedding (`/embed/card/:id` & `/embed/scratch/:id`)**: Embed public cards and public interactive scratch cards cleanly onto external websites, documentation, or blogs.
+- **Public Explore & Profiles (`/explore`, `/@username`)**: Browse community cards and live interactive public scratch cards, bookmark, remix, and view creator profiles.
+- **Plans & Regional Billing (`/pricing`, `/credits`)**: Starter (Free), Pro, and Business (up to 5 seats) plans with USD and Nigerian Naira (Paystack) billing.
+
+## Public Pages
+- Home: `/`
+- Explore Public Gallery & Scratch Cards: `/explore`
+- Scratch Card Studio: `/scratch`
+- Template Marketplace: `/marketplace`
+- Changelog: `/changelog`
+- Documentation & Specs: `/docs`
+- About Kontyra: `/about`
+- Terms of Service: `/terms`
+- Privacy Policy: `/privacy`

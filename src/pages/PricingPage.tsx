@@ -133,20 +133,43 @@ export const PricingPage: React.FC<PricingPageProps> = ({
             Purchased credits are never removed upon upgrading or downgrading. When downgrading from paid plans, you enjoy a full 30-day grace period to select your favourite cards to retain or export before any storage trimming occurs.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4 mt-2">
-            <button
-              type="button"
-              onClick={() => onSelectPlan('pro')}
-              className="px-5 py-2.5 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
-            >
-              Upgrade to Pro — ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectPlan('business')}
-              className="px-5 py-2.5 rounded-xl border border-zinc-300 dark:border-white/20 text-sm font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              Upgrade to Business — ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo
-            </button>
+            {currentPlan === 'business' ? (
+              <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-zinc-300 dark:border-white/20 text-sm font-medium text-zinc-900 dark:text-white">
+                <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                Business Plan Active
+              </div>
+            ) : currentPlan === 'pro' ? (
+              <>
+                <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-white/20 text-sm font-medium text-zinc-900 dark:text-white">
+                  <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  Pro Plan Active
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectPlan('business')}
+                  className="px-5 py-2.5 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Upgrade to Business — ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSelectPlan('pro')}
+                  className="px-5 py-2.5 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Upgrade to Pro — ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectPlan('business')}
+                  className="px-5 py-2.5 rounded-xl border border-zinc-300 dark:border-white/20 text-sm font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  Upgrade to Business — ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo
+                </button>
+              </>
+            )}
           </div>
         </div>
       </section>

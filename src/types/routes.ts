@@ -19,6 +19,7 @@ export type AppPage =
   | 'changelog'
   | 'background-admin'
   | 'shared-card'
+  | 'embed'
   | 'docs';
 
 export type DocPageId =
@@ -50,8 +51,11 @@ export interface ParsedRoute {
   changelogVersion?: string;
   shareCardId?: string;
   scratchCardId?: string;
+  embedType?: 'card' | 'scratch';
+  embedId?: string;
+  embedTheme?: 'auto' | 'light' | 'dark';
   clipQuery?: ClipQueryParams;
-  exploreFilter?: 'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
+  exploreFilter?: 'recent' | 'scratch' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
 }
 
 const DOC_SLUGS: Record<string, DocPageId> = {
@@ -102,7 +106,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/explore') {
     const params = new URLSearchParams(search);
     const filter = (params.get('tab') || params.get('filter')) as any;
-    const valid = ['recent', 'releases', 'liked', 'remixed', 'bookmarks'];
+    const valid = ['recent', 'scratch', 'releases', 'liked', 'remixed', 'bookmarks'];
     const exploreFilter = filter && valid.includes(filter) ? filter : undefined;
     return { page: 'explore', docSection: 'docs', exploreFilter, clipQuery };
   }
@@ -147,6 +151,36 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean.startsWith('/c/') && clean.length > 3) {
     const cardId = clean.slice(3).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
     if (cardId) return { page: 'shared-card', docSection: 'docs', shareCardId: cardId, clipQuery };
+  }
+  if (clean.startsWith('/embed/') && clean.length > '/embed/'.length) {
+    const params = new URLSearchParams(search);
+    const rawTheme = params.get('theme');
+    const embedTheme: 'auto' | 'light' | 'dark' =
+      rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : 'auto';
+    const rest = clean.slice('/embed/'.length);
+    if (rest.startsWith('scratch/') && rest.length > 'scratch/'.length) {
+      const embedId = rest.slice('scratch/'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+      if (embedId) {
+        return { page: 'embed', embedType: 'scratch', embedId, embedTheme, docSection: 'docs', clipQuery };
+      }
+    } else if (rest.startsWith('card/') && rest.length > 'card/'.length) {
+      const embedId = rest.slice('card/'.length).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+      if (embedId) {
+        return { page: 'embed', embedType: 'card', embedId, embedTheme, docSection: 'docs', clipQuery };
+      }
+    } else {
+      const embedId = rest.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+      if (embedId) {
+        return {
+          page: 'embed',
+          embedType: embedId.startsWith('scr_') ? 'scratch' : 'card',
+          embedId,
+          embedTheme,
+          docSection: 'docs',
+          clipQuery,
+        };
+      }
+    }
   }
   if (clean === '/background-admin') return { page: 'admin', docSection: 'docs', adminTab: 'backgrounds', clipQuery };
 

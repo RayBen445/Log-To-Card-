@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ArrowRight, ChevronLeft, ChevronRight, Globe, Layers, Lock, Pause, Play, Sparkles, Ticket } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Globe, Layers, Lock, Pause, Play, Ticket } from 'lucide-react';
 import { CardPreview } from './CardPreview';
-import { MOTION_EASE, MOTION_SPRING, RevealSection } from './MotionPrimitives';
+import { MOTION_EASE, RevealSection } from './MotionPrimitives';
 import { CardState } from '../types/card';
 
 interface LandingHeroSectionProps {
@@ -35,16 +35,17 @@ const SHOWCASE_CARDS: { id: string; shortLabel: string; label: string; card: Car
     shortLabel: 'Release',
     label: 'Release Announcement',
     card: {
-      quote: 'LogToCard v2.12 delivers a ground-up UI upgrade, multi-layer image & shape editing, and scratch reveal cards.',
-      author: 'Kontyra Engineering',
+      quote: 'LogToCard v2.13 brings public scratch cards to Explore, clean website iframe embeds, and collapsible studio tools.',
+      author: 'Kontyra Teams',
       theme: 'pro-obsidian-brass',
       font: 'fraunces',
       aspectRatio: '1:1',
       showWatermark: true,
       mode: 'announcement',
       modeMeta: {
-        badge: 'RELEASE v2.12',
+        badge: 'RELEASE v2.13',
         ctaText: 'Read Changelog',
+        ctaUrl: '/changelog/v2.13',
       },
     },
   },
@@ -88,6 +89,62 @@ const SHOWCASE_CARDS: { id: string; shortLabel: string; label: string; card: Car
       aspectRatio: '1:1',
       showWatermark: true,
       mode: 'quote',
+    },
+  },
+  {
+    id: 'kontyra-christmas',
+    shortLabel: 'Christmas',
+    label: 'Kontyra Christmas',
+    card: {
+      quote: 'Wishing you warmth, joy, and bright moments this Christmas Eve and Christmas Day.',
+      author: 'Kontyra Holiday Edition',
+      theme: 'festive-crimson',
+      font: 'fraunces',
+      aspectRatio: '1:1',
+      showWatermark: true,
+      mode: 'greeting',
+      modeMeta: {
+        occasion: 'Merry Christmas',
+        recipient: 'Friends & Builders',
+        sender: 'With joy · Kontyra',
+      },
+      layout: {
+        textAlign: 'center',
+        verticalAlign: 'center',
+        paddingScale: 'balanced',
+        accentStyle: 'frame',
+        patternOverlay: 'sparkles',
+        fontScale: 1,
+        backdropStrength: 70,
+      },
+    },
+  },
+  {
+    id: 'kontyra-new-year-2027',
+    shortLabel: 'New Year 2027',
+    label: 'Kontyra New Year 2027',
+    card: {
+      quote: 'Cheers to 2027! Thank you for building with Kontyra through every milestone of 2026.',
+      author: "Kontyra · New Year's Eve & 2027",
+      theme: 'festive-champagne',
+      font: 'bricolage',
+      aspectRatio: '1:1',
+      showWatermark: true,
+      mode: 'announcement',
+      modeMeta: {
+        badge: 'HAPPY NEW YEAR 2027',
+        ctaText: 'Create Holiday Card →',
+        ctaUrl: '/scratch',
+      },
+      layout: {
+        textAlign: 'center',
+        verticalAlign: 'center',
+        paddingScale: 'balanced',
+        accentStyle: 'frame',
+        patternOverlay: 'sparkles',
+        fontScale: 1,
+        backdropStrength: 75,
+      },
     },
   },
 ];
@@ -149,6 +206,13 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
   const [isHovering, setIsHovering] = useState(false);
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
   const shouldReduceMotion = useReducedMotion();
+  const swipeRef = useRef<{
+    startX: number;
+    startY: number;
+    lastStepX: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickUntilRef = useRef(0);
 
   const totalCards = SHOWCASE_CARDS.length;
 
@@ -178,6 +242,48 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
     }, 3200);
     return () => window.clearInterval(timer);
   }, [isAutoPlaying, isHovering, shouldReduceMotion, stepMarquee]);
+
+  const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    swipeRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      lastStepX: event.clientX,
+      moved: false,
+    };
+  };
+
+  const handleStagePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const state = swipeRef.current;
+    if (!state) return;
+    const totalDx = event.clientX - state.startX;
+    const totalDy = event.clientY - state.startY;
+    if (!state.moved && Math.abs(totalDy) > Math.abs(totalDx) + 12) {
+      swipeRef.current = null;
+      return;
+    }
+    const stepDx = event.clientX - state.lastStepX;
+    if (Math.abs(stepDx) >= 56) {
+      state.moved = true;
+      state.lastStepX = event.clientX;
+      stepMarquee(stepDx < 0 ? 1 : -1);
+    }
+  };
+
+  const handleStagePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const state = swipeRef.current;
+    swipeRef.current = null;
+    if (!state) return;
+    const totalDx = event.clientX - state.startX;
+    if (state.moved) {
+      suppressClickUntilRef.current = Date.now() + 250;
+      return;
+    }
+    if (Math.abs(totalDx) >= 28) {
+      suppressClickUntilRef.current = Date.now() + 250;
+      stepMarquee(totalDx < 0 ? 1 : -1);
+    }
+  };
 
   const prevIdx = (activeIndex - 1 + totalCards) % totalCards;
   const nextIdx = (activeIndex + 1) % totalCards;
@@ -211,9 +317,9 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
               transition={{ duration: 0.22, delay: 0.03, ease: MOTION_EASE }}
               className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400"
             >
-              <span>LogToCard by Kontyra</span>
+              <span className="font-semibold text-zinc-950 dark:text-white">A Kontyra Product</span>
               <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
-              <span>Editorial Card &amp; Scratch Studio</span>
+              <span>Developed by Kontyra Teams</span>
             </motion.div>
 
             <motion.h1
@@ -390,39 +496,17 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                 </div>
               </div>
 
-              {/* Tab strip synced with center card */}
-              <div className="mb-3 flex items-center gap-1 overflow-x-auto rounded-lg border border-zinc-200/80 liquid-glass-bar p-1 dark:border-white/10">
-                {SHOWCASE_CARDS.map((item, idx) => {
-                  const isActive = activeIndex === idx;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => selectCardIndex(idx)}
-                      className={`relative flex-1 min-w-0 rounded-md px-2 py-1.5 text-center text-[11px] font-medium leading-tight transition-colors cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'text-white dark:text-[#09090B]'
-                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="hero-specimen-tab"
-                          transition={MOTION_SPRING}
-                          className="absolute inset-0 rounded-md bg-zinc-950 dark:bg-white"
-                        />
-                      )}
-                      <span className="relative z-10">{item.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Fanned \|/ Card Marquee Stage */}
+              {/* Fanned \|/ Card Marquee Stage — swipe to run through, click to stop */}
               <div
                 aria-roledescription="carousel"
                 aria-label="Fanned card specimen marquee"
-                className="studio-dot-grid relative flex h-[285px] sm:h-[345px] w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-200/70 bg-zinc-50/70 py-2 select-none dark:border-[#27272A] dark:bg-[#09090B]/80"
+                onPointerDown={handleStagePointerDown}
+                onPointerMove={handleStagePointerMove}
+                onPointerUp={handleStagePointerUp}
+                onPointerCancel={() => {
+                  swipeRef.current = null;
+                }}
+                className="studio-dot-grid relative flex h-[285px] sm:h-[345px] w-full touch-pan-y cursor-grab active:cursor-grabbing items-center justify-center overflow-hidden rounded-xl border border-zinc-200/70 bg-zinc-50/70 py-2 select-none dark:border-[#27272A] dark:bg-[#09090B]/80"
               >
                 <AnimatePresence initial={false} custom={direction}>
                   {fannedDeck.map(({ slot, idx, item }) => {
@@ -449,27 +533,88 @@ export const LandingHeroSection: React.FC<LandingHeroSectionProps> = ({
                             : undefined
                         }
                         onClick={() => {
-                          if (!isCenter) selectCardIndex(idx);
-                        }}
-                        role={isCenter ? undefined : 'button'}
-                        tabIndex={isCenter ? undefined : 0}
-                        aria-label={isCenter ? undefined : `Preview ${item.label}`}
-                        onKeyDown={(event) => {
-                          if (!isCenter && (event.key === 'Enter' || event.key === ' ')) {
-                            event.preventDefault();
+                          if (Date.now() < suppressClickUntilRef.current) return;
+                          if (isCenter) {
+                            setIsAutoPlaying((prev) => !prev);
+                          } else {
                             selectCardIndex(idx);
+                            setIsAutoPlaying(false);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={
+                          isCenter
+                            ? isAutoPlaying
+                              ? `Stop on ${item.label}`
+                              : `Resume showcase from ${item.label}`
+                            : `Select and stop on ${item.label}`
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            if (isCenter) {
+                              setIsAutoPlaying((prev) => !prev);
+                            } else {
+                              selectCardIndex(idx);
+                              setIsAutoPlaying(false);
+                            }
                           }
                         }}
                         style={{ originY: 0.85 }}
-                        className={`absolute w-[225px] sm:w-[275px] lg:w-[285px] ${
-                          isCenter ? 'pointer-events-auto' : 'cursor-pointer pointer-events-auto'
-                        }`}
+                        className="absolute w-[225px] sm:w-[275px] lg:w-[285px] cursor-pointer pointer-events-auto"
                       >
-                        <CardPreview card={item.card} pulseKey={0} />
+                        <CardPreview
+                          card={item.card}
+                          pulseKey={0}
+                          interactiveLinks={isCenter}
+                          attributionHref={
+                            item.id === 'release-announcement' || item.id === 'developer-log'
+                              ? '/changelog'
+                              : item.id === 'kontyra-new-year-2027' ||
+                                  item.id === 'kontyra-christmas'
+                                ? '/scratch'
+                                : '/studio'
+                          }
+                        />
                       </motion.div>
                     );
                   })}
                 </AnimatePresence>
+              </div>
+
+              {/* Minimalist ||| indicator bars (no jam-packed labels) */}
+              <div
+                role="tablist"
+                aria-label="Showcase card switcher"
+                className="mt-3 flex items-center justify-center gap-2 py-0.5"
+              >
+                {SHOWCASE_CARDS.map((item, idx) => {
+                  const isActive = activeIndex === idx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={`Stop on ${item.label}`}
+                      title={item.label}
+                      onClick={() => {
+                        selectCardIndex(idx);
+                        setIsAutoPlaying(false);
+                      }}
+                      className="group flex h-6 w-3.5 items-center justify-center cursor-pointer focus:outline-none"
+                    >
+                      <span
+                        className={`block rounded-full transition-all duration-200 ${
+                          isActive
+                            ? 'h-4 w-1 bg-zinc-950 dark:bg-white'
+                            : 'h-2.5 w-0.5 bg-zinc-300 group-hover:h-3.5 group-hover:bg-zinc-500 dark:bg-zinc-700 dark:group-hover:bg-zinc-400'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
               </div>
 
               {!isSignedIn && (

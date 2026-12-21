@@ -49,6 +49,7 @@ export interface StoredUser {
   email: string;
   bio?: string;
   profilePhotoUrl?: string;
+  coverPhotoUrl?: string;
   socialLinks?: {
     website?: string;
     x?: string;
@@ -58,6 +59,8 @@ export interface StoredUser {
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;
+  closeFriendRequireRecommendation?: boolean;
+  closeFriendPublicList?: boolean;
   provider: 'local' | 'kontyra' | 'google';
   kontyraSub?: string;
   legalDocumentsAcceptedAt?: number;
@@ -94,6 +97,7 @@ export interface StoredCardModeMeta {
   sender?: string;
   badge?: string;
   ctaText?: string;
+  ctaUrl?: string;
 }
 
 export interface StoredCardMedia {
@@ -474,6 +478,20 @@ export interface StoredScratchCard {
   proTrialExpiresAtMs?: number;
 }
 
+export interface StoredSafetyReport {
+  id: string;
+  targetType: 'user' | 'card' | 'scratch_card';
+  targetId: string;
+  targetLabel: string;
+  reason: 'spam' | 'harassment' | 'impersonation' | 'inappropriate' | 'copyright' | 'other';
+  details: string;
+  reporterUserId?: string;
+  reporterUsername?: string;
+  status: 'open' | 'reviewed' | 'resolved' | 'dismissed';
+  createdAtMs: number;
+  reviewedAtMs?: number;
+}
+
 export interface StoreData {
   users: StoredUser[];
   cards: StoredCard[];
@@ -484,6 +502,7 @@ export interface StoreData {
   templates: StoredMarketplaceTemplate[];
   feedback: StoredFeedback[];
   ownerMessages: StoredOwnerMessage[];
+  reports?: StoredSafetyReport[];
   customChangelogs: StoredChangelogRelease[];
   creditLedger: StoredCreditTransaction[];
   redeemCodes: StoredRedeemCode[];

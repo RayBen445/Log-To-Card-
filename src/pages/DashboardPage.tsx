@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Clock,
   CloudUpload,
+  Code2,
   Copy,
   Download,
   Folder,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
+import { EmbedCodeModal } from '../components/EmbedCodeModal';
 import { SavedCardRecord, StorageStatus } from '../services/cardRepository';
 import {
   BrandKitConfig,
@@ -201,6 +203,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [historyCard, setHistoryCard] = useState<SavedCardRecord | null>(null);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
   const [fullScreenCard, setFullScreenCard] = useState<SavedCardRecord | null>(null);
+  const [embedCard, setEmbedCard] = useState<SavedCardRecord | null>(null);
 
   // 30-Day Downgrade Grace Policy selection state
   const [keepDraftIds, setKeepDraftIds] = useState<string[]>([]);
@@ -1584,6 +1587,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <Maximize2 className="h-3.5 w-3.5" />
                   </button>
 
+                  {item.visibility === 'public' && !item.archived && (
+                    <button
+                      type="button"
+                      onClick={() => setEmbedCard(item)}
+                      title="Embed card on website"
+                      aria-label="Embed card"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 transition-colors hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-white cursor-pointer"
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={isBusy}
@@ -1908,6 +1923,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             ? `/c/${encodeURIComponent(fullScreenCard.id)}`
             : undefined
         }
+      />
+
+      <EmbedCodeModal
+        open={Boolean(embedCard)}
+        onClose={() => setEmbedCard(null)}
+        embedType="card"
+        cardId={embedCard?.id || ''}
+        title={embedCard?.quote.slice(0, 80)}
       />
     </section>
   );

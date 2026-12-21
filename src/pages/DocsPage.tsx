@@ -52,6 +52,7 @@ interface DocsPageProps {
   activeSection: DocPageId;
   onSelectSection: (section: DocPageId) => void;
   onOpenChangelogRelease: (version: string) => void;
+  onOpenCreatorProfile?: (username: string) => void;
   onOpenFeedback: () => void;
   onNavigateHome: () => void;
 }
@@ -90,6 +91,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   activeSection,
   onSelectSection,
   onOpenChangelogRelease,
+  onOpenCreatorProfile,
   onOpenFeedback,
   onNavigateHome,
 }) => {
@@ -897,22 +899,60 @@ export const DocsPage: React.FC<DocsPageProps> = ({
 
           {activeSection === 'about' && (
             <div className="space-y-5 max-w-2xl">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                About Kontyra
-              </h1>
+              <div className="space-y-1.5">
+                <p className="font-mono text-xs uppercase tracking-wider text-zinc-500">
+                  A Kontyra Product · Developed by Kontyra Teams
+                </p>
+                <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                  About Kontyra
+                </h1>
+              </div>
               <p>
-                Kontyra is a Nigerian technology company building software products, digital platforms, developer tools, and technology infrastructure. Established on <strong>15 August 2025</strong> as Cool Shot Systems, the company adopted the Kontyra identity on <strong>1 January 2026</strong>.
+                <strong>LogToCard</strong> is an official <strong>Kontyra Product</strong> designed, engineered, and maintained by <strong>Kontyra Teams</strong>. Kontyra is a Nigerian technology company building software products, digital platforms, developer tools, and technology infrastructure. Established on <strong>15 August 2025</strong> as Cool Shot Systems, the company adopted the Kontyra identity on <strong>1 January 2026</strong>.
               </p>
               <p>
-                Founded by Heritage Oladoye, Kontyra builds focused, reliable utilities like LogToCard alongside its broader ecosystem spanning developer infrastructure, digital identity, events, and productivity.
+                Founded by Heritage Oladoye, Kontyra and its engineering teams build focused, reliable utilities like LogToCard alongside a broader ecosystem spanning developer infrastructure, digital identity, events, and productivity.
               </p>
               <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs space-y-1.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                <div><span className="text-zinc-500">Company:</span> <span className="font-medium text-zinc-900 dark:text-zinc-100">Kontyra · Developed by Kontyra Teams</span></div>
+                <div>
+                  <span className="text-zinc-500">Official Studio Account:</span>{' '}
+                  <a
+                    href="/@professor"
+                    onClick={(e) => {
+                      if (onOpenCreatorProfile) {
+                        e.preventDefault();
+                        onOpenCreatorProfile('professor');
+                      }
+                    }}
+                    className="font-mono font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-600 dark:text-zinc-100 dark:hover:text-zinc-300"
+                  >
+                    @professor
+                  </a>{' '}
+                  <span className="text-zinc-500">(Kontyra Official)</span>
+                </div>
+                <div>
+                  <span className="text-zinc-500">Founder Account:</span>{' '}
+                  <a
+                    href="/@rayben"
+                    onClick={(e) => {
+                      if (onOpenCreatorProfile) {
+                        e.preventDefault();
+                        onOpenCreatorProfile('rayben');
+                      }
+                    }}
+                    className="font-mono font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-600 dark:text-zinc-100 dark:hover:text-zinc-300"
+                  >
+                    @rayben
+                  </a>{' '}
+                  <span className="text-zinc-500">(Heritage Oladoye · Personal)</span>
+                </div>
                 <div><span className="text-zinc-500">Website:</span> <a href="https://www.kontyra.name.ng" target="_blank" rel="noreferrer" className="underline">https://www.kontyra.name.ng</a></div>
                 <div><span className="text-zinc-500">Support:</span> <a href="mailto:hello@kontyra.name.ng" className="underline">hello@kontyra.name.ng</a></div>
                 <div><span className="text-zinc-500">Press:</span> <a href="mailto:press@kontyra.name.ng" className="underline">press@kontyra.name.ng</a></div>
               </div>
               <p className="font-mono text-xs text-zinc-500">
-                LogToCard — Log it. Ship it. Card it. | A Kontyra Product.
+                LogToCard — Log it. Ship it. Card it. | A Kontyra Product · Developed by Kontyra Teams.
               </p>
             </div>
           )}

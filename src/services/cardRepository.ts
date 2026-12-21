@@ -102,6 +102,7 @@ export interface CloseFriendUser {
   username: string;
   fullName: string;
   profilePhotoUrl: string;
+  isPro?: boolean;
 }
 
 export interface CloseFriendRequestRecord {
@@ -126,7 +127,12 @@ export interface CloseFriendRecommendationRecord {
 }
 
 export interface CloseFriendOverview {
-  settings: { requestsEnabled: boolean; remixThreshold: number };
+  settings: {
+    requestsEnabled: boolean;
+    remixThreshold: number;
+    requireRecommendation: boolean;
+    showFriendsPublicly: boolean;
+  };
   friends: CloseFriendUser[];
   requests: CloseFriendRequestRecord[];
   recommendations: CloseFriendRecommendationRecord[];
@@ -138,12 +144,23 @@ export interface CloseFriendStatus {
   remixThreshold: number;
   remixCount: number;
   retryAfterMs: number;
+  requireRecommendation: boolean;
   recommendationAvailable: boolean;
   isCloseFriend: boolean;
+  isOwnProfile?: boolean;
   canRecommend: boolean;
   requestStatus: 'pending' | 'accepted' | 'declined' | 'removed' | null;
   canRequest: boolean;
 }
+
+export type ReportTargetType = 'user' | 'card' | 'scratch_card';
+export type ReportReason =
+  | 'spam'
+  | 'harassment'
+  | 'impersonation'
+  | 'inappropriate'
+  | 'copyright'
+  | 'other';
 
 export interface CreatorProfileData {
   creator: {
@@ -152,17 +169,24 @@ export interface CreatorProfileData {
     isPro: boolean;
     bio: string;
     profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;
     featuredCardIds: string[];
     closeFriendRequestsEnabled: boolean;
     closeFriendRemixThreshold: number;
+    closeFriendRequireRecommendation: boolean;
+    closeFriendsPublic: boolean;
+    closeFriendsCount: number;
+    closeFriends: CloseFriendUser[];
     joinedAt: number;
     publicCount: number;
+    publicScratchCount?: number;
     totalLikes: number;
     totalViews: number;
     totalRemixes: number;
   };
   cards: ServerCard[];
+  scratchCards?: PublicScratchCardRecord[];
 }
 
 export interface UserWorkspaceRecord {
@@ -179,6 +203,7 @@ export interface ServerUser {
   email: string;
   bio?: string;
   profilePhotoUrl?: string;
+  coverPhotoUrl?: string;
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
   provider: 'local' | 'kontyra' | 'google';
@@ -701,6 +726,7 @@ export async function apiUpdateAccount(
     fullName?: string;
     bio?: string;
     profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     plan?: WorkspacePlanTier;
@@ -926,10 +952,24 @@ export async function apiDeleteCard(token: string, cardId: string): Promise<void
   await parseApiResponse<{ deleted: boolean }>(res);
 }
 
-export async function apiFetchExploreCards(): Promise<ServerCard[]> {
+export async function apiFetchExploreFeed(): Promise<{
+  cards: ServerCard[];
+  scratchCards: PublicScratchCardRecord[];
+}> {
   const res = await fetch('/api/explore');
-  const data = await parseApiResponse<{ cards: ServerCard[] }>(res);
-  return data.cards || [];
+  const data = await parseApiResponse<{
+    cards: ServerCard[];
+    scratchCards?: PublicScratchCardRecord[];
+  }>(res);
+  return {
+    cards: data.cards || [],
+    scratchCards: data.scratchCards || [],
+  };
+}
+
+export async function apiFetchExploreCards(): Promise<ServerCard[]> {
+  const feed = await apiFetchExploreFeed();
+  return feed.cards;
 }
 
 export async function apiToggleCardLike(
@@ -1106,8 +1146,18 @@ export async function apiGetCloseFriendOverview(
 
 export async function apiUpdateCloseFriendSettings(
   token: string,
-  patch: { requestsEnabled?: boolean; remixThreshold?: number }
-): Promise<{ requestsEnabled: boolean; remixThreshold: number }> {
+  patch: {
+    requestsEnabled?: boolean;
+    remixThreshold?: number;
+    requireRecommendation?: boolean;
+    showFriendsPublicly?: boolean;
+  }
+): Promise<{
+  requestsEnabled: boolean;
+  remixThreshold: number;
+  requireRecommendation: boolean;
+  showFriendsPublicly: boolean;
+}> {
   const res = await fetch('/api/close-friends/settings', {
     method: 'PATCH',
     headers: {
@@ -1117,9 +1167,49 @@ export async function apiUpdateCloseFriendSettings(
     body: JSON.stringify(patch),
   });
   const data = await parseApiResponse<{
-    settings: { requestsEnabled: boolean; remixThreshold: number };
+    settings: {
+      requestsEnabled: boolean;
+      remixThreshold: number;
+      requireRecommendation: boolean;
+      showFriendsPublicly: boolean;
+    };
   }>(res);
   return data.settings;
+}
+
+export async function apiAddCloseFriend(
+  token: string,
+  username: string
+): Promise<{ friend: CloseFriendUser }> {
+  const res = await fetch('/api/close-friends/add', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ username }),
+  });
+  return parseApiResponse<{ friend: CloseFriendUser }>(res);
+}
+
+export async function apiSubmitReport(
+  input: {
+    targetType: ReportTargetType;
+    targetId: string;
+    reason: ReportReason;
+    details: string;
+  },
+  token?: string | null
+): Promise<{ id: string }> {
+  const res = await fetch('/api/reports', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(input),
+  });
+  return parseApiResponse<{ id: string }>(res);
 }
 
 export async function apiGetCloseFriendStatus(
@@ -1621,6 +1711,10 @@ export interface ScratchCardRecord {
   updatedAtMs?: number;
   expiresAtMs: number | null;
   editToken?: string;
+}
+
+export interface PublicScratchCardRecord extends ScratchCardRecord {
+  ownerIsPro?: boolean;
 }
 
 export interface ScratchHistoryEntry {

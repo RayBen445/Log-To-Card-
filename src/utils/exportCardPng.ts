@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import {
   CARD_THEMES,
   CardFontId,
@@ -9,6 +10,7 @@ import {
   getCardPixelDimensions,
   getCardTextRuns,
   resolveCardLayout,
+  sanitizeSafeCardHref,
 } from '../types/card';
 import { registerAllStoredCustomFonts } from './customFonts';
 
@@ -252,6 +254,8 @@ async function loadImageForCanvas(src: string): Promise<HTMLImageElement | null>
   });
 }
 
+export type CardExportFormat = 'png' | 'jpg' | 'webp' | 'pdf' | 'svg';
+
 export interface RenderCardOptions {
   customWatermark?: string;
   brandName?: string;
@@ -260,6 +264,41 @@ export interface RenderCardOptions {
   scale?: 1 | 2 | 3 | 4;
   format?: 'png' | 'jpg' | 'webp';
   quality?: number;
+  includeQr?: boolean;
+  qrUrl?: string;
+  qrLabel?: string;
+  attributionUrl?: string;
+}
+
+interface ExportLinkRegion {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  url: string;
+}
+
+function resolveAbsoluteActionUrl(raw?: string | null, fallbackPath = '/'): string {
+  const safe = sanitizeSafeCardHref(raw);
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://logtocard.com';
+  if (!safe) {
+    return `${origin}${fallbackPath.startsWith('/') ? fallbackPath : `/${fallbackPath}`}`;
+  }
+  if (safe.startsWith('/')) {
+    return `${origin}${safe}`;
+  }
+  return safe;
+}
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 export function drawCardShapes(
@@ -332,10 +371,17 @@ export function drawCardShapes(
   }
 }
 
-export async function renderCardToDataUrl(
+async function renderCardWithRegions(
   card: CardState,
   customWatermarkOrOptions?: string | RenderCardOptions
-): Promise<string> {
+): Promise<{
+  dataUrl: string;
+  width: number;
+  height: number;
+  ctaRegion?: ExportLinkRegion;
+  attributionRegion: ExportLinkRegion;
+  qrRegion?: ExportLinkRegion;
+}> {
   const opts: RenderCardOptions =
     typeof customWatermarkOrOptions === 'string'
       ? { customWatermark: customWatermarkOrOptions }
@@ -772,16 +818,30 @@ export async function renderCardToDataUrl(
     ctx.fillText(line, textX, startY + index * lineHeight);
   });
 
+  let ctaRegion: ExportLinkRegion | undefined;
   if (mode === 'announcement' && modeMeta.ctaText?.trim()) {
+    const ctaString = modeMeta.ctaText.trim();
     ctx.save();
     ctx.font = `500 22px "JetBrains Mono", monospace`;
     ctx.fillStyle = accentColor;
     ctx.textAlign = layout.textAlign;
-    ctx.fillText(
-      modeMeta.ctaText.trim(),
-      textX,
-      startY + lines.length * lineHeight + 18
-    );
+    const ctaY = startY + lines.length * lineHeight + 18;
+    ctx.fillText(ctaString, textX, ctaY);
+    const ctaW = Math.max(80, ctx.measureText(ctaString).width + 12);
+    const ctaH = 30;
+    const ctaX =
+      layout.textAlign === 'center'
+        ? textX - ctaW / 2
+        : layout.textAlign === 'right'
+          ? textX - ctaW
+          : textX;
+    ctaRegion = {
+      x: Math.max(0, ctaX - 4),
+      y: Math.max(0, ctaY - 22),
+      w: ctaW + 8,
+      h: ctaH,
+      url: resolveAbsoluteActionUrl(modeMeta.ctaUrl, '/studio'),
+    };
     ctx.restore();
   }
 
@@ -814,10 +874,74 @@ export async function renderCardToDataUrl(
   ctx.font = `500 21px "JetBrains Mono", monospace`;
   ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.58)' : 'rgba(255, 255, 255, 0.58)';
   const wmWidth = ctx.measureText(permanentAttribution).width;
-  ctx.fillText(permanentAttribution, width - outerPad - wmWidth, footerTextY);
+  const wmX = width - outerPad - wmWidth;
+  ctx.fillText(permanentAttribution, wmX, footerTextY);
+  const attributionRegion: ExportLinkRegion = {
+    x: Math.max(0, wmX - 8),
+    y: Math.max(0, footerTextY - 24),
+    w: wmWidth + 16,
+    h: 32,
+    url: resolveAbsoluteActionUrl(opts.attributionUrl, '/'),
+  };
 
   drawCardShapes(ctx, card.shapes || [], width, height);
   await drawCardImageLayers(ctx, card, width, height);
+
+  let qrRegion: ExportLinkRegion | undefined;
+  if (opts.includeQr) {
+    const absoluteQrUrl = resolveAbsoluteActionUrl(
+      opts.qrUrl || modeMeta.ctaUrl,
+      '/studio'
+    );
+    const qrDataUrl = await QRCode.toDataURL(absoluteQrUrl, {
+      margin: 1,
+      width: 240,
+      color: {
+        dark: '#09090B',
+        light: '#FFFFFF',
+      },
+    });
+    const qrImg = await loadImageForCanvas(qrDataUrl);
+    if (qrImg) {
+      const boxPad = 8;
+      const qrCodeSize = Math.round(Math.min(width, height) * 0.115);
+      const labelH = 18;
+      const boxW = qrCodeSize + boxPad * 2;
+      const boxH = qrCodeSize + boxPad * 2 + labelH;
+      const boxX = width - outerPad - boxW;
+      const boxY = dividerY - boxH - 14;
+      ctx.save();
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(18, 18, 21, 0.9)';
+      ctx.strokeStyle = isLight ? 'rgba(24, 22, 19, 0.18)' : 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 1.5;
+      roundRectPath(ctx, boxX, boxY, boxW, boxH, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      roundRectPath(ctx, boxX + boxPad, boxY + boxPad, qrCodeSize, qrCodeSize, 6);
+      ctx.fill();
+      ctx.drawImage(qrImg, boxX + boxPad, boxY + boxPad, qrCodeSize, qrCodeSize);
+
+      ctx.font = `600 11px "JetBrains Mono", monospace`;
+      ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.72)' : 'rgba(255, 255, 255, 0.76)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        (opts.qrLabel || 'SCAN').slice(0, 12),
+        boxX + boxW / 2,
+        boxY + boxPad + qrCodeSize + 10
+      );
+      ctx.restore();
+      qrRegion = {
+        x: boxX,
+        y: boxY,
+        w: boxW,
+        h: boxH,
+        url: absoluteQrUrl,
+      };
+    }
+  }
 
   for (const layer of card.textLayers || []) {
     if (!layer.visible || !layer.text.trim()) continue;
@@ -951,33 +1075,182 @@ export async function renderCardToDataUrl(
   if (!dataUrl.startsWith(`data:${mimeType};`)) {
     throw new Error(`This browser cannot export ${format.toUpperCase()} images.`);
   }
-  return dataUrl;
+  return {
+    dataUrl,
+    width,
+    height,
+    ctaRegion,
+    attributionRegion,
+    qrRegion,
+  };
+}
+
+export async function renderCardToDataUrl(
+  card: CardState,
+  customWatermarkOrOptions?: string | RenderCardOptions
+): Promise<string> {
+  const rendered = await renderCardWithRegions(card, customWatermarkOrOptions);
+  return rendered.dataUrl;
+}
+
+function buildDownloadFilename(card: CardState, ext: string): string {
+  const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
+  const slug = rawQuote
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 32);
+  return `logtocard-${slug || 'card'}.${ext}`;
+}
+
+function triggerFileDownload(href: string, filename: string): void {
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = href;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+export async function exportCardToPdf(
+  card: CardState,
+  customWatermarkOrOptions?: string | RenderCardOptions
+): Promise<void> {
+  const baseOptions =
+    typeof customWatermarkOrOptions === 'string'
+      ? { customWatermark: customWatermarkOrOptions }
+      : customWatermarkOrOptions || {};
+  const rendered = await renderCardWithRegions(card, {
+    ...baseOptions,
+    format: 'png',
+    scale: baseOptions.scale && baseOptions.scale >= 2 ? baseOptions.scale : 2,
+  });
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({
+    orientation: rendered.width >= rendered.height ? 'landscape' : 'portrait',
+    unit: 'px',
+    format: [rendered.width, rendered.height],
+    hotfixes: ['px_scaling'],
+    compress: true,
+  });
+  doc.setProperties({
+    title: card.quote.trim().slice(0, 120) || 'LogToCard Card',
+    subject: 'Clickable Editorial Card · LogToCard by Kontyra',
+    author: card.author.trim() || 'Kontyra Teams',
+    creator: 'LogToCard · Kontyra',
+  });
+  doc.addImage(
+    rendered.dataUrl,
+    'PNG',
+    0,
+    0,
+    rendered.width,
+    rendered.height,
+    undefined,
+    'FAST'
+  );
+
+  if (rendered.ctaRegion) {
+    const r = rendered.ctaRegion;
+    doc.link(r.x, r.y, r.w, r.h, { url: r.url });
+  }
+  doc.link(
+    rendered.attributionRegion.x,
+    rendered.attributionRegion.y,
+    rendered.attributionRegion.w,
+    rendered.attributionRegion.h,
+    { url: rendered.attributionRegion.url }
+  );
+  if (rendered.qrRegion) {
+    const q = rendered.qrRegion;
+    doc.link(q.x, q.y, q.w, q.h, { url: q.url });
+  }
+
+  doc.save(buildDownloadFilename(card, 'pdf'));
+}
+
+export async function exportCardToSvg(
+  card: CardState,
+  customWatermarkOrOptions?: string | RenderCardOptions
+): Promise<void> {
+  const baseOptions =
+    typeof customWatermarkOrOptions === 'string'
+      ? { customWatermark: customWatermarkOrOptions }
+      : customWatermarkOrOptions || {};
+  const rendered = await renderCardWithRegions(card, {
+    ...baseOptions,
+    format: 'png',
+    scale: baseOptions.scale && baseOptions.scale >= 2 ? baseOptions.scale : 2,
+  });
+  const linkOverlays = [
+    rendered.ctaRegion,
+    rendered.attributionRegion,
+    rendered.qrRegion,
+  ]
+    .filter((region): region is ExportLinkRegion => Boolean(region))
+    .map(
+      (region) =>
+        `<a href="${escapeXmlAttr(region.url)}" target="_blank" rel="noopener noreferrer"><rect x="${Math.round(region.x)}" y="${Math.round(region.y)}" width="${Math.round(region.w)}" height="${Math.round(region.h)}" fill="transparent" /></a>`
+    )
+    .join('\n  ');
+  const svg = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rendered.width} ${rendered.height}" width="${rendered.width}" height="${rendered.height}">`,
+    `  <title>${escapeXmlAttr(card.quote.trim().slice(0, 120) || 'LogToCard Card')}</title>`,
+    `  <image href="${rendered.dataUrl}" x="0" y="0" width="${rendered.width}" height="${rendered.height}" />`,
+    `  ${linkOverlays}`,
+    `</svg>`,
+  ].join('\n');
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    triggerFileDownload(objectUrl, buildDownloadFilename(card, 'svg'));
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+}
+
+export async function copyCardImageToClipboard(
+  card: CardState,
+  customWatermarkOrOptions?: string | RenderCardOptions
+): Promise<void> {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+    throw new Error('Image clipboard copy is not supported in this browser.');
+  }
+  const baseOptions =
+    typeof customWatermarkOrOptions === 'string'
+      ? { customWatermark: customWatermarkOrOptions }
+      : customWatermarkOrOptions || {};
+  const dataUrl = await renderCardToDataUrl(card, {
+    ...baseOptions,
+    format: 'png',
+  });
+  const response = await fetch(dataUrl);
+  const blob = await response.blob();
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
 }
 
 export async function exportCardToImage(
   card: CardState,
   customWatermarkOrOptions?: string | RenderCardOptions,
-  requestedFormat?: 'png' | 'jpg' | 'webp'
+  requestedFormat?: CardExportFormat
 ): Promise<void> {
   const baseOptions =
     typeof customWatermarkOrOptions === 'string'
       ? { customWatermark: customWatermarkOrOptions }
       : customWatermarkOrOptions || {};
   const format = requestedFormat || baseOptions.format || 'png';
-  const options = { ...baseOptions, format };
+  if (format === 'pdf') {
+    await exportCardToPdf(card, baseOptions);
+    return;
+  }
+  if (format === 'svg') {
+    await exportCardToSvg(card, baseOptions);
+    return;
+  }
+  const options: RenderCardOptions = { ...baseOptions, format };
   const dataUrl = await renderCardToDataUrl(card, options);
-  const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
-  const link = document.createElement('a');
-  const slug = rawQuote
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 32);
-  link.download = `logtocard-${slug || 'card'}.${format}`;
-  link.href = dataUrl;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  triggerFileDownload(dataUrl, buildDownloadFilename(card, format));
 }
 
 export async function exportCardToPng(

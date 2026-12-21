@@ -41,6 +41,25 @@ export interface CardModeMeta {
   sender?: string;
   badge?: string;
   ctaText?: string;
+  ctaUrl?: string;
+}
+
+export function sanitizeSafeCardHref(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.slice(0, 300);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 300);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 export interface CardCustomDimensions {
@@ -1261,7 +1280,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     font: 'mono',
     aspectRatio: '16:9',
     mode: 'announcement',
-    modeMeta: { badge: 'Release 2026', ctaText: 'Read full notes →' },
+    modeMeta: { badge: 'Release 2026', ctaText: 'Read full notes →', ctaUrl: '/changelog' },
     layout: { textAlign: 'left', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'snow' },
   },
   {
@@ -1274,6 +1293,58 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     font: 'book',
     aspectRatio: '1:1',
     layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'sparkles' },
+  },
+  {
+    id: 'christmas-eve-note',
+    name: 'Christmas Eve',
+    category: 'Festive',
+    quote: 'Warm light, quiet gratitude, and heartfelt Christmas Eve wishes from all of us at Kontyra.',
+    author: 'Kontyra · Dec 24',
+    theme: 'festive-crimson',
+    font: 'fraunces',
+    aspectRatio: '1:1',
+    mode: 'greeting',
+    modeMeta: { occasion: 'Christmas Eve', recipient: 'Friends & Family', sender: 'Kontyra' },
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'frame', patternOverlay: 'sparkles', backdropStrength: 70 },
+  },
+  {
+    id: 'christmas-day-gift',
+    name: 'Merry Christmas',
+    category: 'Festive',
+    quote: 'May your Christmas be filled with peace, laughter, and moments worth keeping forever.',
+    author: 'Kontyra · Dec 25',
+    theme: 'festive-pine',
+    font: 'cormorant',
+    aspectRatio: '1:1',
+    mode: 'greeting',
+    modeMeta: { occasion: 'Merry Christmas', recipient: 'Everyone You Love', sender: 'With joy · Kontyra' },
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'frame', patternOverlay: 'snow', backdropStrength: 65 },
+  },
+  {
+    id: 'new-years-eve-toast',
+    name: "New Year's Eve",
+    category: 'Festive',
+    quote: 'Before midnight strikes: thank you for every milestone we shared in 2026. Raise a glass to 2027.',
+    author: "Kontyra · New Year's Eve",
+    theme: 'festive-champagne',
+    font: 'fraunces',
+    aspectRatio: '1:1',
+    mode: 'announcement',
+    modeMeta: { badge: "NEW YEAR'S EVE · DEC 31", ctaText: 'Cheers to 2027 →', ctaUrl: '/scratch' },
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'frame', patternOverlay: 'sparkles', backdropStrength: 75 },
+  },
+  {
+    id: 'happy-new-year-2027',
+    name: 'Happy New Year 2027',
+    category: 'Festive',
+    quote: 'Happy New Year 2027! Here is to bold ideas, steady progress, and creating what matters with Kontyra.',
+    author: 'Kontyra · Jan 1, 2027',
+    theme: 'festive-snowfall',
+    font: 'bricolage',
+    aspectRatio: '1:1',
+    mode: 'announcement',
+    modeMeta: { badge: 'HAPPY NEW YEAR 2027', ctaText: 'Start Fresh →', ctaUrl: '/studio' },
+    layout: { textAlign: 'center', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'snow', backdropStrength: 60 },
   },
   {
     id: 'pro-manifesto',
@@ -1298,7 +1369,7 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     font: 'bricolage',
     aspectRatio: '16:9',
     mode: 'announcement',
-    modeMeta: { badge: 'v2.7 Launch', ctaText: 'Explore Studio' },
+    modeMeta: { badge: 'v2.7 Launch', ctaText: 'Explore Studio', ctaUrl: '/studio' },
     layout: { textAlign: 'left', verticalAlign: 'center', paddingScale: 'airy', fontScale: 1.05, accentStyle: 'frame', backdropStrength: 55, patternOverlay: 'none' },
   },
   {

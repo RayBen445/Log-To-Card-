@@ -3,7 +3,9 @@ import QRCode from 'qrcode';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
   Clock,
+  Code2,
   Copy,
   Download,
   ExternalLink,
@@ -58,6 +60,7 @@ import {
   LogoVariant,
 } from '../components/BrandLogo';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
+import { EmbedCodeModal } from '../components/EmbedCodeModal';
 import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 
 interface ScratchCardPageProps {
@@ -214,6 +217,74 @@ const SCRATCH_PRESETS: ScratchPreset[] = [
     accentStyle: 'bar',
     textAlign: 'center',
     backdropStrength: 35,
+  },
+  {
+    id: 'kontyra-christmas-eve',
+    label: 'Christmas Eve',
+    coverPrompt: 'Scratch tonight — a Christmas Eve note from Kontyra',
+    headerBadge: 'CHRISTMAS EVE EDITION',
+    revealMessage:
+      'Wishing you a calm, glowing Christmas Eve filled with warmth and gratitude. May tomorrow bring joy to everyone around your table.',
+    attribution: 'With love from Kontyra',
+    foilStyle: 'emerald',
+    theme: 'festive-pine',
+    font: 'cormorant',
+    logoVariant: 'seal',
+    patternOverlay: 'snow',
+    accentStyle: 'frame',
+    textAlign: 'center',
+    backdropStrength: 75,
+  },
+  {
+    id: 'kontyra-christmas-day',
+    label: 'Christmas Day',
+    coverPrompt: 'Unwrap your Christmas gift from Kontyra',
+    headerBadge: 'MERRY CHRISTMAS',
+    revealMessage:
+      'Merry Christmas! Here is a special holiday treat unlocked just for you—thank you for building and creating with Kontyra this year.',
+    attribution: 'Warmly, Team Kontyra',
+    foilStyle: 'brass',
+    theme: 'festive-crimson',
+    font: 'fraunces',
+    logoVariant: 'fan',
+    patternOverlay: 'sparkles',
+    accentStyle: 'frame',
+    textAlign: 'center',
+    backdropStrength: 80,
+  },
+  {
+    id: 'kontyra-new-years-eve',
+    label: "New Year's Eve",
+    coverPrompt: 'Scratch at midnight to open your NYE toast',
+    headerBadge: "NEW YEAR'S EVE 2026",
+    revealMessage:
+      'Countdown to midnight! Cheers to every milestone we crossed together in 2026—something bold awaits at the stroke of twelve.',
+    attribution: 'Cheers, Kontyra',
+    foilStyle: 'sparkle',
+    theme: 'pro-obsidian-brass',
+    font: 'fraunces',
+    logoVariant: 'seal',
+    patternOverlay: 'sparkles',
+    accentStyle: 'frame',
+    textAlign: 'center',
+    backdropStrength: 85,
+  },
+  {
+    id: 'kontyra-new-year-2027',
+    label: 'New Year 2027',
+    coverPrompt: 'Scratch to reveal your 2027 welcome gift',
+    headerBadge: 'HAPPY NEW YEAR 2027',
+    revealMessage:
+      'Happy New Year 2027! Wishing you bold beginnings, bright wins, and unforgettable moments all year long.',
+    attribution: 'Kontyra · 2027 Launch',
+    foilStyle: 'brass',
+    theme: 'festive-champagne',
+    font: 'cormorant',
+    logoVariant: 'fold',
+    patternOverlay: 'sparkles',
+    accentStyle: 'frame',
+    textAlign: 'center',
+    backdropStrength: 75,
   },
 ];
 
@@ -471,6 +542,11 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [visibility, setVisibility] = useState<CardVisibility>('public');
   const [testRevealed, setTestRevealed] = useState(false);
   const [mobileDesignerMode, setMobileDesignerMode] = useState<'edit' | 'preview'>('edit');
+  const [customOpen, setCustomOpen] = useState(false);
+  const [sealOpen, setSealOpen] = useState(false);
+  const [foilOpen, setFoilOpen] = useState(false);
+  const [surfaceOpen, setSurfaceOpen] = useState(false);
+  const [backdropOpen, setBackdropOpen] = useState(false);
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -484,6 +560,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
   const [expandedQrId, setExpandedQrId] = useState<string | null>(null);
   const [historyQrUrls, setHistoryQrUrls] = useState<Record<string, string>>({});
+  const [embedTarget, setEmbedTarget] = useState<{ id: string; title: string } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [renewingId, setRenewingId] = useState<string | null>(null);
   const [visibilitySavingId, setVisibilitySavingId] = useState<string | null>(null);
@@ -1050,6 +1127,22 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                   {copiedLink ? 'Link Copied' : 'Copy Link'}
                 </button>
 
+                {loadedCard.visibility === 'public' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEmbedTarget({
+                        id: loadedCard.id,
+                        title: loadedCard.coverPrompt || 'Scratch Card',
+                      })
+                    }
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    Embed
+                  </button>
+                )}
+
                 {viewerRevealed && (
                   <>
                     <button
@@ -1147,6 +1240,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
               : 'Public Scratch Card'
           }
           permalinkPath={`/scratch/${encodeURIComponent(loadedCard.id)}`}
+        />
+        <EmbedCodeModal
+          open={Boolean(embedTarget)}
+          onClose={() => setEmbedTarget(null)}
+          embedType="scratch"
+          cardId={embedTarget?.id || ''}
+          title={embedTarget?.title}
         />
       </section>
     );
@@ -1424,6 +1524,22 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           {isQrOpen ? 'Hide QR' : 'QR Code'}
                         </button>
 
+                        {card.visibility === 'public' && !isExpired && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEmbedTarget({
+                                id: card.id,
+                                title: card.coverPrompt || 'Scratch Card',
+                              })
+                            }
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                          >
+                            <Code2 className="h-3.5 w-3.5" />
+                            Embed
+                          </button>
+                        )}
+
                         {entry.canEdit && (
                           <button
                             type="button"
@@ -1590,9 +1706,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
       ) : (
         /* --- STUDIO DESIGNER TAB --- */
         <div className="space-y-6">
-          {/* Mobile View Toggle: Edit card | Preview (matches main Card Studio) */}
+          {/* Mobile & Tablet View Toggle: Edit card | Preview (matches lg:flex studio layout) */}
           <div
-            className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 md:hidden dark:border-white/10"
+            className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 lg:hidden dark:border-white/10"
             role="group"
             aria-label="Scratch Studio mobile view"
           >
@@ -1654,13 +1770,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                   </div>
                 </div>
 
-                {/* Signature Presets Bar */}
-                <div className="border-b border-zinc-200/70 dark:border-white/10 px-3.5 sm:px-6 py-2 bg-white/40 dark:bg-black/10">
+                {/* Signature Presets & Kontyra Holiday Edition Bar */}
+                <div className="border-b border-zinc-200/70 dark:border-white/10 px-3.5 sm:px-6 py-2 bg-white/40 dark:bg-black/10 space-y-1.5">
                   <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 shrink-0">
                       Presets:
                     </span>
-                    {SCRATCH_PRESETS.map((preset) => {
+                    {SCRATCH_PRESETS.filter((p) => !p.id.startsWith('kontyra-')).map((preset) => {
                       const active = activePresetId === preset.id;
                       return (
                         <button
@@ -1671,6 +1787,29 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                             active
                               ? 'bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-zinc-950'
                               : 'bg-zinc-100/80 text-zinc-600 hover:text-zinc-950 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:text-white'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 shrink-0">
+                      <Sparkles className="h-3 w-3" />
+                      Kontyra Holiday:
+                    </span>
+                    {SCRATCH_PRESETS.filter((p) => p.id.startsWith('kontyra-')).map((preset) => {
+                      const active = activePresetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyPreset(preset)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-emerald-950 text-emerald-50 shadow-sm dark:bg-emerald-400 dark:text-zinc-950'
+                              : 'bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:bg-emerald-400/10 dark:text-emerald-300 dark:hover:bg-emerald-400/20'
                           }`}
                         >
                           {preset.label}
@@ -1822,89 +1961,115 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                   </div>
 
                   {/* Section 2: Card Customization */}
-                  <div className="p-4 sm:p-5 space-y-3">
-                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Card customization</p>
-                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Scratch instructions
-                      <input
-                        value={scratchInstructions}
-                        maxLength={120}
-                        onChange={(e) => setScratchInstructions(e.target.value)}
-                        placeholder="Scratch to reveal your surprise"
-                        className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                  <div className="p-4 sm:p-5">
+                    <button
+                      type="button"
+                      onClick={() => setCustomOpen((prev) => !prev)}
+                      aria-expanded={customOpen}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          Card customization
+                        </span>
+                        {!customOpen && (
+                          <span className="text-[11px] text-zinc-500 truncate capitalize">
+                            · {panelShape} · {panelCount} panel{panelCount > 1 ? 's' : ''} · {foilTexture}
+                          </span>
+                        )}
+                      </div>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 shrink-0 ${
+                          customOpen ? 'rotate-180' : ''
+                        }`}
                       />
-                    </label>
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Panel shape
-                        <select
-                          value={panelShape}
-                          onChange={(e) => setPanelShape(e.target.value as ScratchPanelShape)}
-                          className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                        >
-                          <option value="rounded">Rounded</option>
-                          <option value="circle">Circle</option>
-                          <option value="ticket">Ticket</option>
-                        </select>
-                      </label>
-                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Scratch panels
-                        <select
-                          value={panelCount}
-                          onChange={(e) => setPanelCount(Number(e.target.value))}
-                          className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                        >
-                          <option value={1}>1 panel</option>
-                          <option value={2}>2 panels</option>
-                          <option value={3}>3 panels</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Background color
-                        <input
-                          type="color"
-                          value={backgroundColor}
-                          onChange={(e) => setBackgroundColor(e.target.value)}
-                          className="mt-1 block h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]"
-                        />
-                      </label>
-                      <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Foil texture
-                        <select
-                          value={foilTexture}
-                          onChange={(e) => setFoilTexture(e.target.value)}
-                          className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                        >
-                          <option value="brushed">Brushed</option>
-                          <option value="smooth">Smooth</option>
-                          <option value="sparkle">Sparkle</option>
-                          <option value="rainbow">Rainbow</option>
-                          <option value="custom">Custom</option>
-                        </select>
-                      </label>
-                    </div>
-                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Upload an illustration <span className="font-normal text-zinc-500">(PNG, JPEG or WebP; under 24 KB)</span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          if (file.size > 24 * 1024) {
-                            setCreateError('Please choose an image under 24 KB.');
-                            e.currentTarget.value = '';
-                            return;
-                          }
-                          const reader = new FileReader();
-                          reader.onload = () => setIllustrationDataUrl(typeof reader.result === 'string' ? reader.result : '');
-                          reader.readAsDataURL(file);
-                        }}
-                        className="mt-1 block w-full text-xs text-zinc-600 file:mr-2.5 file:rounded-md file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1.5 file:font-medium dark:text-zinc-300 dark:file:bg-zinc-800"
-                      />
-                    </label>
+                    </button>
+
+                    {customOpen && (
+                      <div className="mt-3 space-y-3">
+                        <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                          Scratch instructions
+                          <input
+                            value={scratchInstructions}
+                            maxLength={120}
+                            onChange={(e) => setScratchInstructions(e.target.value)}
+                            placeholder="Scratch to reveal your surprise"
+                            className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                          />
+                        </label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                            Panel shape
+                            <select
+                              value={panelShape}
+                              onChange={(e) => setPanelShape(e.target.value as ScratchPanelShape)}
+                              className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                            >
+                              <option value="rounded">Rounded</option>
+                              <option value="circle">Circle</option>
+                              <option value="ticket">Ticket</option>
+                            </select>
+                          </label>
+                          <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                            Scratch panels
+                            <select
+                              value={panelCount}
+                              onChange={(e) => setPanelCount(Number(e.target.value))}
+                              className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                            >
+                              <option value={1}>1 panel</option>
+                              <option value={2}>2 panels</option>
+                              <option value={3}>3 panels</option>
+                            </select>
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                            Background color
+                            <input
+                              type="color"
+                              value={backgroundColor}
+                              onChange={(e) => setBackgroundColor(e.target.value)}
+                              className="mt-1 block h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 p-1 dark:border-[#27272A] dark:bg-[#09090B]"
+                            />
+                          </label>
+                          <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                            Foil texture
+                            <select
+                              value={foilTexture}
+                              onChange={(e) => setFoilTexture(e.target.value)}
+                              className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                            >
+                              <option value="brushed">Brushed</option>
+                              <option value="smooth">Smooth</option>
+                              <option value="sparkle">Sparkle</option>
+                              <option value="rainbow">Rainbow</option>
+                              <option value="custom">Custom</option>
+                            </select>
+                          </label>
+                        </div>
+                        <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                          Upload an illustration <span className="font-normal text-zinc-500">(PNG, JPEG or WebP; under 24 KB)</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 24 * 1024) {
+                                setCreateError('Please choose an image under 24 KB.');
+                                e.currentTarget.value = '';
+                                return;
+                              }
+                              const reader = new FileReader();
+                              reader.onload = () => setIllustrationDataUrl(typeof reader.result === 'string' ? reader.result : '');
+                              reader.readAsDataURL(file);
+                            }}
+                            className="mt-1 block w-full text-xs text-zinc-600 file:mr-2.5 file:rounded-md file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1.5 file:font-medium dark:text-zinc-300 dark:file:bg-zinc-800"
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
 
                   {/* Section 3: Signature & Visibility */}
@@ -1983,177 +2148,272 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                   </div>
 
                   {/* Section 4: Embossed Seal Marks & Typography */}
-                  <div className="p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                        Embossed Seal Mark
-                      </span>
-                      <span className="text-[11px] text-zinc-500">Stamped on foil &amp; QR poster</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {LOGO_VARIANTS.map((item) => {
-                        const active = logoVariant === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => setLogoVariant(item.id)}
-                            aria-pressed={active}
-                            className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 text-center transition-colors cursor-pointer ${
-                              active
-                                ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                                : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800'
-                            }`}
-                          >
-                            <BrandMark
-                              variant={item.id}
-                              size={18}
-                              className={active ? '!text-white dark:!text-[#09090B]' : ''}
-                            />
-                            <span className="text-[10px] font-semibold">{item.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className={`grid grid-cols-1 ${!isSignedIn && !editingCardId ? 'sm:grid-cols-2' : ''} gap-3 pt-1`}>
-                      <div>
-                        <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
-                          Typography Voice
-                        </label>
-                        <select
-                          value={font}
-                          onChange={(e) => setFont(e.target.value as CardFontId)}
-                          className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                        >
-                          {Object.values(CARD_FONTS).map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.label}
-                            </option>
-                          ))}
-                        </select>
+                  <div className="p-4 sm:p-5">
+                    <button
+                      type="button"
+                      onClick={() => setSealOpen((prev) => !prev)}
+                      aria-expanded={sealOpen}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          Embossed Seal Mark
+                        </span>
+                        {!sealOpen && (
+                          <span className="text-[11px] text-zinc-500 truncate">
+                            · {LOGO_VARIANTS.find((l) => l.id === logoVariant)?.name || 'Default'} · {activeFontMeta.label}
+                          </span>
+                        )}
                       </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-zinc-500 hidden sm:inline">Seal &amp; font</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+                            sealOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
 
-                      {!isSignedIn && !editingCardId && (
-                        <div>
-                          <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
-                            Aspect Ratio
-                          </label>
-                          <select
-                            value={aspectRatio}
-                            onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
-                            className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                          >
-                            <option value="1:1">1:1 Square</option>
-                            <option value="4:5">4:5 Portrait</option>
-                            <option value="16:9">16:9 Landscape</option>
-                            <option value="9:16">9:16 Story</option>
-                          </select>
+                    {sealOpen && (
+                      <div className="mt-3 space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {LOGO_VARIANTS.map((item) => {
+                            const active = logoVariant === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => setLogoVariant(item.id)}
+                                aria-pressed={active}
+                                className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 text-center transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800'
+                                }`}
+                              >
+                                <BrandMark
+                                  variant={item.id}
+                                  size={18}
+                                  className={active ? '!text-white dark:!text-[#09090B]' : ''}
+                                />
+                                <span className="text-[10px] font-semibold">{item.name}</span>
+                              </button>
+                            );
+                          })}
                         </div>
-                      )}
-                    </div>
+
+                        <div className={`grid grid-cols-1 ${!isSignedIn && !editingCardId ? 'sm:grid-cols-2' : ''} gap-3 pt-1`}>
+                          <div>
+                            <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                              Typography Voice
+                            </label>
+                            <select
+                              value={font}
+                              onChange={(e) => setFont(e.target.value as CardFontId)}
+                              className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                            >
+                              {Object.values(CARD_FONTS).map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {!isSignedIn && !editingCardId && (
+                            <div>
+                              <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                                Aspect Ratio
+                              </label>
+                              <select
+                                value={aspectRatio}
+                                onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
+                                className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                              >
+                                <option value="1:1">1:1 Square</option>
+                                <option value="4:5">4:5 Portrait</option>
+                                <option value="16:9">16:9 Landscape</option>
+                                <option value="9:16">9:16 Story</option>
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Section 5: Scratch Foil Finishes */}
-                  <div className="p-4 sm:p-5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                        Scratch Foil Finish
-                      </span>
-                      <span className="text-[11px] text-zinc-500">6 metallic styles</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {FOIL_OPTIONS.map((opt) => {
-                        const active = foilStyle === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => {
-                              setActivePresetId('');
-                              setFoilStyle(opt.id);
-                            }}
-                            aria-pressed={active}
-                            className={`flex flex-col items-start gap-1 rounded-xl border p-2 text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
-                                : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
-                            }`}
-                          >
-                            <span
-                              className={`h-3.5 w-full rounded-md bg-gradient-to-r ${opt.swatchClass} border border-black/10`}
-                            />
-                            <div>
-                              <div className="text-[11px] font-semibold text-zinc-950 dark:text-white leading-tight">
-                                {opt.label}
-                              </div>
-                              <div className="text-[9px] text-zinc-500">{opt.finishNote}</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <div className="p-4 sm:p-5">
+                    <button
+                      type="button"
+                      onClick={() => setFoilOpen((prev) => !prev)}
+                      aria-expanded={foilOpen}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          Scratch Foil Finish
+                        </span>
+                        {!foilOpen && (
+                          <span className="text-[11px] text-zinc-500 truncate">
+                            · {activeFoilOption.label}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-zinc-500">6 styles</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+                            foilOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
 
-                  {/* Section 6: Revealed Background Surface */}
-                  <div className="p-4 sm:p-5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                        Revealed Background Surface
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 p-0.5 dark:bg-[#09090B]">
-                        {SURFACE_FILTERS.map((cat) => {
-                          const active = surfaceFilter === cat.id;
+                    {foilOpen && (
+                      <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {FOIL_OPTIONS.map((opt) => {
+                          const active = foilStyle === opt.id;
                           return (
                             <button
-                              key={cat.id}
+                              key={opt.id}
                               type="button"
-                              onClick={() => setSurfaceFilter(cat.id)}
-                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                              onClick={() => {
+                                setActivePresetId('');
+                                setFoilStyle(opt.id);
+                              }}
+                              aria-pressed={active}
+                              className={`flex flex-col items-start gap-1 rounded-xl border p-2 text-left transition-colors cursor-pointer ${
                                 active
-                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
-                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                                  ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
+                                  : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
                               }`}
                             >
-                              {cat.label}
+                              <span
+                                className={`h-3.5 w-full rounded-md bg-gradient-to-r ${opt.swatchClass} border border-black/10`}
+                              />
+                              <div>
+                                <div className="text-[11px] font-semibold text-zinc-950 dark:text-white leading-tight">
+                                  {opt.label}
+                                </div>
+                                <div className="text-[9px] text-zinc-500">{opt.finishNote}</div>
+                              </div>
                             </button>
                           );
                         })}
                       </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 max-h-[170px] overflow-y-auto pr-0.5">
-                      {visibleThemes.map((t) => {
-                        const active = theme === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setActivePresetId('');
-                              setTheme(t.id);
-                            }}
-                            aria-pressed={active}
-                            title={t.description}
-                            className={`flex flex-col items-start gap-1 rounded-xl border p-1.5 text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
-                                : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
-                            }`}
-                          >
-                            <span className={`h-6 w-full rounded-md ${t.swatchClass}`} />
-                            <span className="w-full truncate text-[10px] font-medium text-zinc-900 dark:text-zinc-100">
-                              {t.shortName}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    )}
                   </div>
 
-                  {/* Section 7: Texture, Framing, Alignment & Glow */}
+                  {/* Section 6: Revealed Background Surface */}
+                  <div className="p-4 sm:p-5">
+                    <button
+                      type="button"
+                      onClick={() => setSurfaceOpen((prev) => !prev)}
+                      aria-expanded={surfaceOpen}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          Revealed Background Surface
+                        </span>
+                        {!surfaceOpen && (
+                          <span className="text-[11px] text-zinc-500 truncate">
+                            · {activeThemeMeta.shortName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-zinc-500">{Object.keys(CARD_THEMES).length} presets</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+                            surfaceOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {surfaceOpen && (
+                      <div className="mt-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 p-0.5 dark:bg-[#09090B]">
+                          {SURFACE_FILTERS.map((cat) => {
+                            const active = surfaceFilter === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => setSurfaceFilter(cat.id)}
+                                className={`flex-1 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-white'
+                                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                                }`}
+                              >
+                                {cat.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 max-h-[170px] overflow-y-auto pr-0.5">
+                          {visibleThemes.map((t) => {
+                            const active = theme === t.id;
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => {
+                                  setActivePresetId('');
+                                  setTheme(t.id);
+                                }}
+                                aria-pressed={active}
+                                title={t.description}
+                                className={`flex flex-col items-start gap-1 rounded-xl border p-1.5 text-left transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-zinc-950 bg-zinc-50 dark:border-white dark:bg-zinc-900'
+                                    : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:hover:bg-zinc-900/60'
+                                }`}
+                              >
+                                <span className={`h-6 w-full rounded-md ${t.swatchClass}`} />
+                                <span className="w-full truncate text-[10px] font-medium text-zinc-900 dark:text-zinc-100">
+                                  {t.shortName}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Section 7: Backdrop Texture & Surface Framing */}
                   <div className="p-4 sm:p-5 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setBackdropOpen((prev) => !prev)}
+                      aria-expanded={backdropOpen}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 dark:focus-visible:ring-white rounded-md"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          Backdrop Texture
+                        </span>
+                        {!backdropOpen && (
+                          <span className="text-[11px] text-zinc-500 truncate capitalize">
+                            · {patternOverlay === 'none' ? 'Clean' : patternOverlay === 'sparkles' ? 'Glow' : patternOverlay === 'snow' ? 'Drift' : 'Grid'} · {accentStyle}
+                          </span>
+                        )}
+                      </div>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 shrink-0 ${
+                          backdropOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {backdropOpen && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                       <div>
                         <span className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
                           Backdrop Texture
@@ -2262,6 +2522,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                         </div>
                       </div>
                     </div>
+                    )}
                   </div>
 
                   {/* Section 8: Submit & Action Bar */}
@@ -2383,7 +2644,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                     aria-label="Scratch card direct URL"
                     className="flex-1 min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200"
                   />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => void handleCopyShareLink()}
@@ -2392,6 +2653,21 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                       {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       {copiedLink ? 'Copied' : 'Copy Link'}
                     </button>
+                    {createdRecord.visibility === 'public' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEmbedTarget({
+                            id: createdRecord.id,
+                            title: createdRecord.coverPrompt || 'Scratch Card',
+                          })
+                        }
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                      >
+                        <Code2 className="h-3.5 w-3.5" />
+                        Embed
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenScratchCard(createdRecord.id)}
@@ -2469,6 +2745,14 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
           )}
         </div>
       )}
+
+      <EmbedCodeModal
+        open={Boolean(embedTarget)}
+        onClose={() => setEmbedTarget(null)}
+        embedType="scratch"
+        cardId={embedTarget?.id || ''}
+        title={embedTarget?.title}
+      />
     </section>
   );
 };

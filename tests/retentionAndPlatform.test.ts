@@ -902,3 +902,409 @@ test('Malformed JSON bodies and unknown /api routes always return structured JSO
     await cleanup();
   }
 });
+
+test('Public signed-in scratch cards appear in Explore & Creator Profiles and /embed/* allows iframe framing', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const creator = await signupUser(client, {
+      username: 'scratch_maker',
+      fullName: 'Scratch Maker',
+      email: 'scratch_maker@example.com',
+    });
+
+    // Guest public scratch card (should NOT appear in Explore or Creator Profiles)
+    const guestPublic = await client.request<{ scratchCard: { id: string } }>(
+      'POST',
+      '/api/scratch',
+      {
+        body: {
+          coverPrompt: 'Guest scratch',
+          revealMessage: 'Guest secret',
+          visibility: 'public',
+          theme: 'midnight-dark',
+          font: 'sans',
+        },
+      }
+    );
+    assert.equal(guestPublic.status, 201);
+
+    // Signed-in private scratch card (should NOT appear in Explore or Creator Profiles)
+    const userPrivate = await client.request<{ scratchCard: { id: string } }>(
+      'POST',
+      '/api/scratch',
+      {
+        token: creator.token,
+        body: {
+          coverPrompt: 'Private scratch',
+          revealMessage: 'Private secret',
+          visibility: 'private',
+          theme: 'midnight-dark',
+          font: 'sans',
+        },
+      }
+    );
+    assert.equal(userPrivate.status, 201);
+
+    // Signed-in public scratch card (SHOULD appear in Explore and Creator Profiles without editKey)
+    const userPublic = await client.request<{ scratchCard: { id: string } }>(
+      'POST',
+      '/api/scratch',
+      {
+        token: creator.token,
+        body: {
+          coverPrompt: 'Public holiday scratch',
+          revealMessage: 'Holiday surprise unlocked!',
+          visibility: 'public',
+          theme: 'festive-crimson',
+          font: 'sans',
+        },
+      }
+    );
+    assert.equal(userPublic.status, 201);
+
+    const explore = await client.request<{
+      cards: Array<{ id: string }>;
+      scratchCards: Array<{ id: string; editKey?: string; ownerUsername?: string }>;
+    }>('GET', '/api/explore');
+    assert.equal(explore.status, 200);
+    assert.ok(Array.isArray(explore.data.scratchCards));
+    const foundPublic = explore.data.scratchCards.find(
+      (s) => s.id === userPublic.data.scratchCard.id
+    );
+    assert.ok(foundPublic, 'Expected signed-in public scratch card in Explore');
+    assert.equal(foundPublic.editKey, undefined);
+    assert.equal(foundPublic.ownerUsername, 'scratch_maker');
+    assert.equal(
+      explore.data.scratchCards.some((s) => s.id === guestPublic.data.scratchCard.id),
+      false
+    );
+    assert.equal(
+      explore.data.scratchCards.some((s) => s.id === userPrivate.data.scratchCard.id),
+      false
+    );
+
+    const profile = await client.request<{
+      creator: { username: string; publicScratchCount?: number };
+      scratchCards: Array<{ id: string; editKey?: string }>;
+    }>('GET', '/api/creators/scratch_maker');
+    assert.equal(profile.status, 200);
+    assert.equal(profile.data.creator.publicScratchCount, 1);
+    assert.equal(profile.data.scratchCards.length, 1);
+    assert.equal(profile.data.scratchCards[0].id, userPublic.data.scratchCard.id);
+    assert.equal(profile.data.scratchCards[0].editKey, undefined);
+
+    const spaApp = createApiApp({ storePath: client.storePath, disableR2: true });
+    spaApp.get(/.*/, (_req, res) => {
+      res.status(200).send('<!doctype html>');
+    });
+    const spaServer = http.createServer(spaApp);
+    await new Promise<void>((resolve) => spaServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const addr = spaServer.address();
+      assert.ok(addr && typeof addr !== 'string');
+      const embedRes = await fetch(
+        `http://127.0.0.1:${addr.port}/embed/scratch/${userPublic.data.scratchCard.id}`
+      );
+      assert.equal(embedRes.status, 200);
+      assert.equal(embedRes.headers.get('x-frame-options'), null);
+      assert.equal(embedRes.headers.get('content-security-policy'), 'frame-ancestors *');
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        spaServer.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Creator coverPhotoUrl persistence/validation and modeMeta ctaUrl sanitization', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const creator = await signupUser(client, {
+      username: 'cover_tester',
+      fullName: 'Cover Creator',
+      email: 'cover_tester@example.com',
+    });
+
+    // Safe relative asset or HTTPS URL saves cleanly
+    const validCover = 'https://cdn.kontyra.name.ng/banners/founder-banner.webp';
+    const saveCover = await client.request<{
+      user: { coverPhotoUrl?: string };
+    }>('PATCH', '/api/account', {
+      token: creator.token,
+      body: { coverPhotoUrl: validCover },
+    });
+    assert.equal(saveCover.status, 200);
+    assert.equal(saveCover.data.user.coverPhotoUrl, validCover);
+
+    // Unsafe javascript: URL is rejected
+    const unsafeCover = await client.request<{ error?: string }>('PATCH', '/api/account', {
+      token: creator.token,
+      body: { coverPhotoUrl: 'javascript:alert(1)' },
+    });
+    assert.equal(unsafeCover.status, 400);
+
+    // Public creator profile returns coverPhotoUrl
+    const profileRes = await client.request<{
+      creator: { username: string; coverPhotoUrl?: string };
+    }>('GET', '/api/creators/cover_tester');
+    assert.equal(profileRes.status, 200);
+    assert.equal(profileRes.data.creator.coverPhotoUrl, validCover);
+
+    // Removing cover photo via empty string clears it cleanly
+    const clearCover = await client.request<{
+      user: { coverPhotoUrl?: string };
+    }>('PATCH', '/api/account', {
+      token: creator.token,
+      body: { coverPhotoUrl: '' },
+    });
+    assert.equal(clearCover.status, 200);
+    assert.equal(clearCover.data.user.coverPhotoUrl, '');
+
+    // Card modeMeta.ctaUrl keeps safe https URL and strips javascript: scheme
+    const safeCard = await client.request<{
+      card: { id: string; modeMeta?: { ctaUrl?: string; ctaText?: string } };
+    }>('POST', '/api/cards', {
+      token: creator.token,
+      body: {
+        quote: 'Launch announcement card',
+        visibility: 'public',
+        mode: 'announcement',
+        modeMeta: {
+          badge: 'LAUNCH',
+          ctaText: 'Create yours',
+          ctaUrl: 'https://www.kontyra.name.ng/studio',
+        },
+      },
+    });
+    assert.equal(safeCard.status, 201);
+    assert.equal(safeCard.data.card.modeMeta?.ctaUrl, 'https://www.kontyra.name.ng/studio');
+
+    const unsafeCard = await client.request<{
+      card: { id: string; modeMeta?: { ctaUrl?: string; ctaText?: string } };
+    }>('POST', '/api/cards', {
+      token: creator.token,
+      body: {
+        quote: 'Sanitized link test',
+        mode: 'announcement',
+        modeMeta: {
+          ctaText: 'Tap',
+          ctaUrl: 'javascript:alert(2)',
+        },
+      },
+    });
+    assert.equal(unsafeCard.status, 201);
+    assert.equal(unsafeCard.data.card.modeMeta?.ctaUrl, undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Close Friends supports remix-only unlock, direct add, public roster privacy toggle, and safety reporting', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const professor = await signupUser(client, {
+      username: 'professor',
+      fullName: 'Professor Account',
+      email: 'professor@example.com',
+    });
+    const rayben = await signupUser(client, {
+      username: 'rayben',
+      fullName: 'Rayben Personal',
+      email: 'rayben@example.com',
+    });
+    const fan = await signupUser(client, {
+      username: 'fanuser',
+      fullName: 'Fan User',
+      email: 'fan@example.com',
+    });
+
+    // Creator sets remix threshold to 1 (default requireRecommendation is false)
+    const setRes = await client.request<{
+      settings: {
+        requestsEnabled: boolean;
+        remixThreshold: number;
+        requireRecommendation: boolean;
+        showFriendsPublicly: boolean;
+      };
+    }>('PATCH', '/api/close-friends/settings', {
+      token: professor.token,
+      body: { remixThreshold: 1 },
+    });
+    assert.equal(setRes.status, 200);
+    assert.equal(setRes.data.settings.remixThreshold, 1);
+    assert.equal(setRes.data.settings.requireRecommendation, false);
+    assert.equal(setRes.data.settings.showFriendsPublicly, true);
+
+    // Public card to remix
+    const pubCard = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: professor.token,
+      body: { quote: 'Professor public note', visibility: 'public' },
+    });
+    assert.equal(pubCard.status, 201);
+
+    // Before remixing, fan's request button status is locked
+    const beforeStatus = await client.request<{
+      canRequest: boolean;
+      remixCount: number;
+      remixThreshold: number;
+      requireRecommendation: boolean;
+    }>('GET', '/api/close-friends/status/professor', { token: fan.token });
+    assert.equal(beforeStatus.status, 200);
+    assert.equal(beforeStatus.data.canRequest, false);
+    assert.equal(beforeStatus.data.remixCount, 0);
+    assert.equal(beforeStatus.data.remixThreshold, 1);
+    assert.equal(beforeStatus.data.requireRecommendation, false);
+
+    // Remix once -> button immediately unlocks without needing recommendation
+    const remix = await client.request('POST', '/api/cards', {
+      token: fan.token,
+      body: { quote: 'Fan remix', remixedFrom: pubCard.data.card.id },
+    });
+    assert.equal(remix.status, 201);
+
+    const afterStatus = await client.request<{
+      canRequest: boolean;
+      remixCount: number;
+    }>('GET', '/api/close-friends/status/professor', { token: fan.token });
+    assert.equal(afterStatus.status, 200);
+    assert.equal(afterStatus.data.canRequest, true);
+    assert.equal(afterStatus.data.remixCount, 1);
+
+    const reqRes = await client.request('POST', '/api/creators/professor/close-friend-requests', {
+      token: fan.token,
+    });
+    assert.equal(reqRes.status, 201);
+
+    // Direct add by @username blocks self and adds rayben immediately
+    const selfAdd = await client.request('POST', '/api/close-friends/add', {
+      token: professor.token,
+      body: { username: '@professor' },
+    });
+    assert.equal(selfAdd.status, 400);
+
+    const addRes = await client.request<{ friend: { username: string } }>(
+      'POST',
+      '/api/close-friends/add',
+      {
+        token: professor.token,
+        body: { username: '@rayben' },
+      }
+    );
+    assert.equal(addRes.status, 201);
+    assert.equal(addRes.data.friend.username, 'rayben');
+
+    const dupAdd = await client.request('POST', '/api/close-friends/add', {
+      token: professor.token,
+      body: { username: 'rayben' },
+    });
+    assert.equal(dupAdd.status, 409);
+
+    // Public profile lists close friends when public
+    const publicProfile = await client.request<{
+      creator: {
+        closeFriendsPublic: boolean;
+        closeFriendsCount: number;
+        closeFriends: Array<{ username: string }>;
+      };
+    }>('GET', '/api/creators/professor');
+    assert.equal(publicProfile.status, 200);
+    assert.equal(publicProfile.data.creator.closeFriendsPublic, true);
+    assert.equal(publicProfile.data.creator.closeFriendsCount, 1);
+    assert.deepEqual(
+      publicProfile.data.creator.closeFriends.map((f) => f.username),
+      ['rayben']
+    );
+
+    // Turning off showFriendsPublicly hides the friend list while keeping count accurate
+    await client.request('PATCH', '/api/close-friends/settings', {
+      token: professor.token,
+      body: { showFriendsPublicly: false },
+    });
+    const privateRosterProfile = await client.request<{
+      creator: {
+        closeFriendsPublic: boolean;
+        closeFriendsCount: number;
+        closeFriends: Array<{ username: string }>;
+      };
+    }>('GET', '/api/creators/professor');
+    assert.equal(privateRosterProfile.status, 200);
+    assert.equal(privateRosterProfile.data.creator.closeFriendsPublic, false);
+    assert.equal(privateRosterProfile.data.creator.closeFriendsCount, 1);
+    assert.equal(privateRosterProfile.data.creator.closeFriends.length, 0);
+
+    // Safety reporting: blocks self-report, bad reason, missing target, and duplicates
+    const badReason = await client.request('POST', '/api/reports', {
+      token: fan.token,
+      body: { targetType: 'user', targetId: 'professor', reason: 'not-a-reason', details: '' },
+    });
+    assert.equal(badReason.status, 400);
+
+    const selfReport = await client.request('POST', '/api/reports', {
+      token: professor.token,
+      body: { targetType: 'user', targetId: 'professor', reason: 'spam', details: '' },
+    });
+    assert.equal(selfReport.status, 400);
+
+    const missingTarget = await client.request('POST', '/api/reports', {
+      token: fan.token,
+      body: { targetType: 'user', targetId: 'ghost_user', reason: 'spam', details: '' },
+    });
+    assert.equal(missingTarget.status, 404);
+
+    const reportRes = await client.request<{ id: string; status: string }>(
+      'POST',
+      '/api/reports',
+      {
+        token: fan.token,
+        body: {
+          targetType: 'user',
+          targetId: '@professor',
+          reason: 'impersonation',
+          details: 'Testing safety report workflow',
+        },
+      }
+    );
+    assert.equal(reportRes.status, 201);
+    assert.equal(reportRes.data.status, 'open');
+
+    const dupReport = await client.request('POST', '/api/reports', {
+      token: fan.token,
+      body: {
+        targetType: 'user',
+        targetId: 'professor',
+        reason: 'impersonation',
+        details: 'Duplicate report',
+      },
+    });
+    assert.equal(dupReport.status, 429);
+
+    // Non-owner cannot list or update reports
+    const unauthReports = await client.request('GET', '/api/owner/reports', {
+      token: fan.token,
+    });
+    assert.equal(unauthReports.status, 403);
+
+    const unauthPatch = await client.request(
+      'PATCH',
+      `/api/owner/reports/${reportRes.data.id}`,
+      { token: fan.token, body: { status: 'resolved' } }
+    );
+    assert.equal(unauthPatch.status, 403);
+
+    // Report is stored and forwarded to ownerMessages
+    const rawStore = JSON.parse(await fs.readFile(client.storePath, 'utf8')) as StoreData;
+    assert.ok(rawStore.reports?.some((r) => r.id === reportRes.data.id));
+    assert.ok(
+      rawStore.ownerMessages.some(
+        (m) => m.category === 'Report' && m.title.includes('@professor')
+      )
+    );
+    assert.ok(rayben.user.username === 'rayben');
+  } finally {
+    await cleanup();
+  }
+});
+
+

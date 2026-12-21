@@ -527,7 +527,7 @@ test('Close Friend requests require creator recommendation and real remixes, the
 
     await client.request('PATCH', '/api/close-friends/settings', {
       token: creator.token,
-      body: { remixThreshold: 2 },
+      body: { remixThreshold: 2, requireRecommendation: true },
     });
     const belowThreshold = await client.request<{ error: string }>(
       'POST',

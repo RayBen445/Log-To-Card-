@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { ImagePlus, Trash2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ChevronDown, ImagePlus, Trash2 } from 'lucide-react';
 import { CardImageLayer } from '../types/card';
 
 interface CardImageLayersPanelProps {
@@ -15,6 +15,7 @@ export const CardImageLayersPanel: React.FC<CardImageLayersPanelProps> = ({
   onUpload,
   onChange,
 }) => {
+  const [panelOpen, setPanelOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const patchLayer = (id: string, patch: Partial<CardImageLayer>) =>
     onChange(layers.map((layer) => layer.id === id ? { ...layer, ...patch } : layer));
@@ -57,24 +58,47 @@ export const CardImageLayersPanel: React.FC<CardImageLayersPanelProps> = ({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file) onUpload(file);
+          if (file) {
+            setPanelOpen(true);
+            onUpload(file);
+          }
         }}
       />
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-[11px] font-semibold text-zinc-800 dark:text-zinc-200">Image layers</h3>
-          <p className="text-[10px] text-zinc-500">Independent uploads; effects never alter the source.</p>
-        </div>
         <button
           type="button"
-          disabled={uploading || layers.length >= 12}
-          onClick={() => fileInput.current?.click()}
-          className="inline-flex min-h-8 items-center gap-1 rounded-md border border-zinc-200 px-2 text-[10px] font-medium disabled:opacity-50 dark:border-[#27272A]"
+          onClick={() => setPanelOpen((prev) => !prev)}
+          aria-expanded={panelOpen}
+          className="flex flex-1 min-w-0 items-center gap-2 text-left cursor-pointer focus-visible:outline-none"
         >
-          <ImagePlus className="size-3.5" /> {uploading ? 'Uploading…' : 'Add image'}
+          <div className="min-w-0">
+            <h3 className="text-[11px] font-semibold text-zinc-800 dark:text-zinc-200">Image layers</h3>
+            <p className="text-[10px] text-zinc-500 truncate">
+              {panelOpen
+                ? 'Independent uploads; effects never alter the source.'
+                : layers.length > 0
+                  ? `${layers.length} image layer${layers.length === 1 ? '' : 's'}`
+                  : 'Collapsed · 0 image layers'}
+            </p>
+          </div>
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ml-auto mr-1 shrink-0 ${
+              panelOpen ? 'rotate-180' : ''
+            }`}
+          />
         </button>
+        {panelOpen && (
+          <button
+            type="button"
+            disabled={uploading || layers.length >= 12}
+            onClick={() => fileInput.current?.click()}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-zinc-200 px-2 text-[10px] font-medium disabled:opacity-50 dark:border-[#27272A] cursor-pointer"
+          >
+            <ImagePlus className="size-3.5" /> {uploading ? 'Uploading…' : 'Add image'}
+          </button>
+        )}
       </div>
-      {layers.length === 0 ? (
+      {panelOpen && (layers.length === 0 ? (
         <p className="text-[10px] text-zinc-500">Add a user-uploaded image to position and style it on the card.</p>
       ) : layers.map((layer, index) => (
         <details key={layer.id} open={index === 0} className="rounded-md border border-zinc-200 dark:border-[#27272A]">
@@ -126,7 +150,7 @@ export const CardImageLayersPanel: React.FC<CardImageLayersPanelProps> = ({
             </div>
           </div>
         </details>
-      ))}
+      )))}
     </section>
   );
 };

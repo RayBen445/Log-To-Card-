@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, Download, ExternalLink, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, QrCode, X } from 'lucide-react';
 import { CardState } from '../types/card';
-import { exportCardToPng } from '../utils/exportCardPng';
+import { CardExportFormat, exportCardToImage } from '../utils/exportCardPng';
 import { CardPreview } from './CardPreview';
 import { MOTION_EASE, MOTION_FAST } from './MotionPrimitives';
 
@@ -13,6 +13,7 @@ interface CardFullScreenModalProps {
   title?: string;
   subtitle?: string;
   permalinkPath?: string;
+  attributionHref?: string;
   onOpenPermalink?: () => void;
 }
 
@@ -23,10 +24,13 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
   title,
   subtitle,
   permalinkPath,
+  attributionHref,
   onOpenPermalink,
 }) => {
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [exportFormat, setExportFormat] = useState<CardExportFormat>('png');
+  const [includeQr, setIncludeQr] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -59,13 +63,22 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
     if (!card) return;
     setDownloading(true);
     try {
-      await exportCardToPng(card);
+      await exportCardToImage(
+        card,
+        {
+          customWatermark: card.customWatermark,
+          scale: 2,
+          includeQr,
+          qrUrl: permalinkPath || card.modeMeta?.ctaUrl || '/studio',
+          attributionUrl: attributionHref || permalinkPath || '/',
+        },
+        exportFormat
+      );
     } finally {
       setDownloading(false);
     }
   };
 
-  const isTall = card?.aspectRatio === '9:16' || card?.aspectRatio === '4:5';
   const maxWidthClass =
     card?.aspectRatio === '9:16'
       ? 'max-w-[360px]'
@@ -144,12 +157,40 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
 
               <button
                 type="button"
+                aria-pressed={includeQr}
+                onClick={() => setIncludeQr((prev) => !prev)}
+                title="Stamp QR code onto export"
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+                  includeQr
+                    ? 'border-white bg-white text-zinc-950'
+                    : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-800'
+                }`}
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                QR
+              </button>
+
+              <select
+                aria-label="Full screen export format"
+                value={exportFormat}
+                onChange={(e) => setExportFormat(e.target.value as CardExportFormat)}
+                className="min-h-[34px] rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-xs font-medium text-zinc-200"
+              >
+                <option value="png">PNG</option>
+                <option value="pdf">PDF (Links)</option>
+                <option value="svg">SVG (Links)</option>
+                <option value="jpg">JPG</option>
+                <option value="webp">WebP</option>
+              </select>
+
+              <button
+                type="button"
                 disabled={downloading}
                 onClick={() => void handleDownload()}
                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
-                {downloading ? 'Exporting…' : 'Download PNG'}
+                {downloading ? 'Exporting…' : `Export ${exportFormat.toUpperCase()}`}
               </button>
 
               <button
@@ -173,7 +214,12 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
               className={`w-full ${maxWidthClass} my-auto max-h-[82vh] overflow-auto`}
               onClick={(e) => e.stopPropagation()}
             >
-              <CardPreview card={card} pulseKey={0} />
+              <CardPreview
+                card={card}
+                pulseKey={0}
+                interactiveLinks
+                attributionHref={attributionHref || permalinkPath || '/'}
+              />
             </motion.div>
           </div>
         </motion.div>

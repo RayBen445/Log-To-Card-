@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   Copy,
   Eye,
   EyeOff,
@@ -135,6 +136,7 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
   isPro,
   onRequestPro,
 }) => {
+  const [panelOpen, setPanelOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(layers[0]?.id || '');
   const [textSelection, setTextSelection] = useState({ start: 0, end: 0 });
   const [recentColors, setRecentColors] = useState<string[]>([]);
@@ -359,6 +361,7 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
     const layer = createTextLayer();
     onChange([...layers, layer]);
     setSelectedId(layer.id);
+    setPanelOpen(true);
   };
 
   const duplicateLayer = () => {
@@ -402,23 +405,54 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
   return (
     <section className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-[#27272A]">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-xs font-semibold text-zinc-900 dark:text-white">Text layers</h3>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
-            Add and arrange up to 20 independent text elements.
-          </p>
-        </div>
         <button
           type="button"
-          disabled={layers.length >= 20}
-          onClick={addLayer}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+          onClick={() => setPanelOpen((prev) => !prev)}
+          aria-expanded={panelOpen}
+          className="flex flex-1 min-w-0 items-center gap-2 text-left cursor-pointer focus-visible:outline-none"
         >
-          <Plus className="size-3.5" /> Add text
+          <div className="min-w-0">
+            <h3 className="text-xs font-semibold text-zinc-900 dark:text-white">Text layers</h3>
+            <p className="mt-0.5 text-[11px] text-zinc-500 truncate">
+              {panelOpen
+                ? 'Add and arrange up to 20 independent text elements.'
+                : layers.length > 0
+                  ? `${layers.length} active text layer${layers.length === 1 ? '' : 's'}`
+                  : 'Collapsed · 0 text layers'}
+            </p>
+          </div>
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ml-auto mr-1 shrink-0 ${
+              panelOpen ? 'rotate-180' : ''
+            }`}
+          />
         </button>
+        {panelOpen && (
+          <button
+            type="button"
+            disabled={layers.length >= 20}
+            onClick={addLayer}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 cursor-pointer"
+          >
+            <Plus className="size-3.5" /> Add text
+          </button>
+        )}
       </header>
 
-      {layers.length > 0 && (
+      {panelOpen && layers.length === 0 && (
+        <div className="flex items-center justify-between rounded-lg border border-dashed border-zinc-300 px-3 py-3 text-xs text-zinc-500 dark:border-zinc-700">
+          <span>No custom text layers added yet.</span>
+          <button
+            type="button"
+            onClick={addLayer}
+            className="inline-flex items-center gap-1 font-semibold text-zinc-950 dark:text-white cursor-pointer"
+          >
+            <Plus className="size-3.5" /> Add first layer
+          </button>
+        </div>
+      )}
+
+      {panelOpen && layers.length > 0 && (
         <>
           <div className="flex flex-wrap gap-1.5" aria-label="Text layer list">
             {layers.map((layer, index) => (

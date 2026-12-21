@@ -81,7 +81,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
                 <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                  $0
+                  ₦0
                 </span>
                 <span className="text-sm text-zinc-500">/ month</span>
               </div>

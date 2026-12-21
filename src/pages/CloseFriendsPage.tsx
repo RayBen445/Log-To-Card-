@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowUpRight, Loader2, Users } from 'lucide-react';
+import { ArrowUpRight, Loader2, Search, UserPlus, Users } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
+import { ProBadge } from '../components/ProBadge';
 import {
+  apiAddCloseFriend,
   apiDecideCloseFriendRequest,
   apiGetCloseFriendFeed,
   apiGetCloseFriendOverview,
@@ -34,6 +36,9 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
   const [overviewLoading, setOverviewLoading] = useState(Boolean(token));
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [managementBusy, setManagementBusy] = useState(false);
+  const [addUsername, setAddUsername] = useState('');
+  const [addNotice, setAddNotice] = useState<string | null>(null);
+  const [friendSearch, setFriendSearch] = useState('');
 
   const refreshOverview = useCallback(async () => {
     if (!token) return;
@@ -130,6 +135,31 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
     }
   };
 
+  const handleAddFriendSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!token || !addUsername.trim()) return;
+    setManagementBusy(true);
+    setOverviewError(null);
+    setAddNotice(null);
+    try {
+      const { friend } = await apiAddCloseFriend(token, addUsername.trim());
+      setAddUsername('');
+      setAddNotice(`Added @${friend.username} as a Close Friend.`);
+      await refreshOverview();
+      try {
+        const feed = await apiGetCloseFriendFeed(token);
+        setCards(feed.cards);
+        setScratchCards(feed.scratchCards);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not refresh your Close Friends feed.');
+      }
+    } catch (err) {
+      setOverviewError(err instanceof Error ? err.message : 'Could not add Close Friend.');
+    } finally {
+      setManagementBusy(false);
+    }
+  };
+
   if (!token) {
     return (
       <section className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
@@ -189,53 +219,120 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
           </div>
         ) : overview ? (
           <>
-            <div className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-              <div>
-                <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Request preferences</h3>
-                <p className="mt-1 text-[11px] leading-5 text-zinc-500">
-                  Requesters must meet your remix threshold and be recommended by you or one of your Close Friends. You make the final decision.
-                </p>
+            <div className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <div>
+                  <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Request preferences</h3>
+                  <p className="mt-1 text-[11px] leading-5 text-zinc-500">
+                    Requesters unlock the request button once they hit your remix threshold. Optionally require a friend recommendation or keep your friends list private.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={overview.settings.requestsEnabled}
+                      disabled={managementBusy}
+                      className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 disabled:opacity-50 dark:border-zinc-600 dark:accent-white"
+                      onChange={(event) =>
+                        void handleManagementAction(() =>
+                          apiUpdateCloseFriendSettings(token, {
+                            requestsEnabled: event.target.checked,
+                          })
+                        )
+                      }
+                    />
+                    Accept requests
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    Remix threshold
+                    <select
+                      value={overview.settings.remixThreshold}
+                      disabled={managementBusy}
+                      onChange={(event) =>
+                        void handleManagementAction(() =>
+                          apiUpdateCloseFriendSettings(token, {
+                            remixThreshold: Number(event.target.value),
+                          })
+                        )
+                      }
+                      className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200"
+                    >
+                      {Array.from({ length: 30 }, (_, index) => index + 1).map((count) => (
+                        <option key={count} value={count}>
+                          {count} {count === 1 ? 'remix' : 'remixes'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-zinc-200/80 pt-3 dark:border-[#27272A]">
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   <input
                     type="checkbox"
-                    checked={overview.settings.requestsEnabled}
+                    checked={Boolean(overview.settings.requireRecommendation)}
                     disabled={managementBusy}
                     className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 disabled:opacity-50 dark:border-zinc-600 dark:accent-white"
                     onChange={(event) =>
                       void handleManagementAction(() =>
                         apiUpdateCloseFriendSettings(token, {
-                          requestsEnabled: event.target.checked,
+                          requireRecommendation: event.target.checked,
                         })
                       )
                     }
                   />
-                  Accept requests
+                  Require friend recommendation
                 </label>
-                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-                  Remix threshold
-                  <select
-                    value={overview.settings.remixThreshold}
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={overview.settings.showFriendsPublicly !== false}
                     disabled={managementBusy}
+                    className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 disabled:opacity-50 dark:border-zinc-600 dark:accent-white"
                     onChange={(event) =>
                       void handleManagementAction(() =>
                         apiUpdateCloseFriendSettings(token, {
-                          remixThreshold: Number(event.target.value),
+                          showFriendsPublicly: event.target.checked,
                         })
                       )
                     }
-                    className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200"
-                  >
-                    {Array.from({ length: 30 }, (_, index) => index + 1).map((count) => (
-                      <option key={count} value={count}>
-                        {count} {count === 1 ? 'remix' : 'remixes'}
-                      </option>
-                    ))}
-                  </select>
+                  />
+                  Show my Close Friends on public profile
                 </label>
               </div>
             </div>
+
+            <form
+              onSubmit={(event) => void handleAddFriendSubmit(event)}
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-white/70 p-3 dark:border-[#27272A] dark:bg-[#09090B]/70"
+            >
+              <label htmlFor="add-close-friend-input" className="sr-only">
+                Add Close Friend by username
+              </label>
+              <input
+                id="add-close-friend-input"
+                type="text"
+                maxLength={32}
+                value={addUsername}
+                onChange={(event) => setAddUsername(event.target.value)}
+                placeholder="Add by @username (e.g. @rayben)"
+                className="min-h-9 flex-1 min-w-[200px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white dark:focus:border-white"
+              />
+              <button
+                type="submit"
+                disabled={managementBusy || !addUsername.trim()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Add Close Friend
+              </button>
+              {addNotice && (
+                <span role="status" className="w-full text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  {addNotice}
+                </span>
+              )}
+            </form>
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
@@ -283,34 +380,65 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Your Close Friends ({overview.friends.length})
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                    Your Close Friends ({overview.friends.length})
+                  </h3>
+                  {overview.friends.length > 0 && (
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="search"
+                        value={friendSearch}
+                        onChange={(event) => setFriendSearch(event.target.value)}
+                        placeholder="Filter friends"
+                        aria-label="Filter Close Friends"
+                        className="min-h-8 w-40 rounded-lg border border-zinc-200 bg-zinc-50 pl-6 pr-2 text-[11px] text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                      />
+                    </div>
+                  )}
+                </div>
                 {overview.friends.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
                     Approved relationships will appear here. There is no friend limit.
                   </p>
-                ) : (
-                  overview.friends.map((friend) => (
+                ) : (() => {
+                  const q = friendSearch.trim().replace(/^@/, '').toLowerCase();
+                  const filteredFriends = q
+                    ? overview.friends.filter(
+                        (friend) =>
+                          friend.username.toLowerCase().includes(q) ||
+                          friend.fullName.toLowerCase().includes(q)
+                      )
+                    : overview.friends;
+                  if (filteredFriends.length === 0) {
+                    return (
+                      <p className="rounded-lg border border-dashed border-zinc-200 p-3 text-xs text-zinc-500 dark:border-[#3F3F46]">
+                        No friends match &ldquo;{friendSearch}&rdquo;.
+                      </p>
+                    );
+                  }
+                  return filteredFriends.map((friend) => (
                     <div key={friend.id} className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
                       <button
                         type="button"
                         onClick={() => onOpenCreatorProfile(friend.username)}
-                        className="min-w-0 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white"
+                        className="inline-flex min-w-0 items-center gap-1.5 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white cursor-pointer"
                       >
-                        @{friend.username} · {friend.fullName}
+                        <span className="truncate">@{friend.username} · {friend.fullName}</span>
+                        {friend.isPro && <ProBadge />}
                       </button>
                       <button
                         type="button"
                         disabled={managementBusy}
                         onClick={() => void handleManagementAction(() => apiRemoveCloseFriend(token, friend.username))}
-                        className="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50"
+                        className="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300 disabled:opacity-50 cursor-pointer"
                       >
                         Remove
                       </button>
                     </div>
-                  ))
-                )}
+                  ));
+                })()}
               </div>
             </div>
 
@@ -378,6 +506,12 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                 </div>
                 <CardPreview
                   pulseKey={0}
+                  interactiveLinks
+                  attributionHref={
+                    card.ownerUsername
+                      ? `/@${encodeURIComponent(card.ownerUsername)}`
+                      : `/c/${encodeURIComponent(card.id)}`
+                  }
                   card={{
                     quote: card.quote,
                     author: card.author,

@@ -24,6 +24,12 @@ async function startServer() {
     retentionTimer.unref();
   }
 
+  app.use('/embed', (_req, res, next) => {
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Security-Policy', 'frame-ancestors *');
+    next();
+  });
+
   if (process.env['NODE_ENV'] !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

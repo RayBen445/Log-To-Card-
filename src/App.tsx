@@ -37,6 +37,7 @@ import { CreditsPage } from './pages/CreditsPage';
 import { CloseFriendsPage } from './pages/CloseFriendsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocsPage } from './pages/DocsPage';
+import { EmbedCardPage } from './pages/EmbedCardPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { MarketplacePage } from './pages/MarketplacePage';
@@ -283,7 +284,7 @@ function MainApp() {
         username?: string;
         scratchCardId?: string;
         shareCardId?: string;
-        exploreFilter?: 'recent' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
+        exploreFilter?: 'recent' | 'scratch' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
       }
     ) => {
       let targetPath = '/';
@@ -1243,6 +1244,7 @@ function MainApp() {
     username?: string;
     bio?: string;
     profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     plan: PlanTier;
@@ -1343,6 +1345,18 @@ function MainApp() {
     route.scratchCardId || '',
     route.changelogVersion || '',
   ].join(':');
+
+  if (route.page === 'embed' && route.embedId) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <EmbedCardPage
+          embedType={route.embedType || 'card'}
+          embedId={route.embedId}
+          embedTheme={route.embedTheme}
+        />
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1530,6 +1544,9 @@ function MainApp() {
               onOpenCardPermalink={(cardId) =>
                 navigate('shared-card', { shareCardId: cardId })
               }
+              onOpenScratchCard={(scratchId) =>
+                navigate('scratch', { scratchCardId: scratchId })
+              }
               onRequireSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
             />
@@ -1587,6 +1604,12 @@ function MainApp() {
               onRemixCard={handleRemixCard}
               onOpenCardPermalink={(cardId) =>
                 navigate('shared-card', { shareCardId: cardId })
+              }
+              onOpenScratchCard={(scratchId) =>
+                navigate('scratch', { scratchCardId: scratchId })
+              }
+              onOpenCreatorProfile={(nextUsername) =>
+                navigate('profile', { username: nextUsername })
               }
               onRequireSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
@@ -1650,6 +1673,7 @@ function MainApp() {
             <CreditsPage
               serverToken={serverToken}
               summary={creditSummary}
+              currentPlan={activePlan}
               loading={loadingCredits}
               onRefresh={refreshCreditSummary}
               onSummaryUpdate={applyCreditSummary}
@@ -1728,6 +1752,7 @@ function MainApp() {
               username={serverUser ? serverUser.username : ''}
               bio={serverUser?.bio || ''}
               profilePhotoUrl={serverUser?.profilePhotoUrl || ''}
+              coverPhotoUrl={serverUser?.coverPhotoUrl || ''}
               socialLinks={serverUser?.socialLinks}
               featuredCardIds={serverUser?.featuredCardIds}
               providerLabel={providerLabel}
@@ -1772,6 +1797,9 @@ function MainApp() {
               onOpenChangelogRelease={(version) =>
                 navigate('changelog', { changelogVersion: version })
               }
+              onOpenCreatorProfile={(username) =>
+                navigate('profile', { username })
+              }
               onOpenFeedback={() => navigate('feedback')}
               onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
             />
@@ -1786,6 +1814,7 @@ function MainApp() {
               : navigate('docs', { docSection: sec })
           }
           onOpenScratch={() => navigate('scratch')}
+          onOpenCreatorProfile={(username) => navigate('profile', { username })}
         />
         <AnimatePresence>
           {showFeedbackNudge && (

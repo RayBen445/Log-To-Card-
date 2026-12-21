@@ -27,3 +27,20 @@ test('scratch card routes resolve publicly both for studio and direct id links',
   assert.equal(parsePathname('/scratch/scr_abc123/').scratchCardId, 'scr_abc123');
 });
 
+test('embed routes resolve card and scratch types with theme override and explore scratch tab', () => {
+  const cardEmbed = parsePathname('/embed/card/crd_123', '?theme=dark');
+  assert.equal(cardEmbed.page, 'embed');
+  assert.equal(cardEmbed.embedType, 'card');
+  assert.equal(cardEmbed.embedId, 'crd_123');
+  assert.equal(cardEmbed.embedTheme, 'dark');
+
+  const scratchEmbed = parsePathname('/embed/scratch/scr_999', '?theme=light');
+  assert.equal(scratchEmbed.page, 'embed');
+  assert.equal(scratchEmbed.embedType, 'scratch');
+  assert.equal(scratchEmbed.embedId, 'scr_999');
+  assert.equal(scratchEmbed.embedTheme, 'light');
+
+  assert.equal(parsePathname('/embed/scr_auto').embedType, 'scratch');
+  assert.equal(parsePathname('/explore', '?tab=scratch').exploreFilter, 'scratch');
+});
+

@@ -210,6 +210,8 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                 >
                   <CardPreview
                     pulseKey={0}
+                    interactiveLinks
+                    attributionHref={`/@${encodeURIComponent(tpl.authorUsername)}`}
                     card={{
                       quote: tpl.cardState.quote,
                       author: tpl.cardState.author,
@@ -298,6 +300,8 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
               >
                 <CardPreview
                   pulseKey={0}
+                  interactiveLinks
+                  attributionHref={tpl.modeMeta?.ctaUrl || '/studio'}
                   card={{
                     quote: tpl.quote,
                     author: tpl.author,

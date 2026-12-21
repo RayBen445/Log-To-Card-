@@ -5,9 +5,14 @@ import { BrandLogo } from './BrandLogo';
 interface FooterProps {
   onOpenDoc: (page: DocPageId) => void;
   onOpenScratch?: () => void;
+  onOpenCreatorProfile?: (username: string) => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
+export const Footer: React.FC<FooterProps> = ({
+  onOpenDoc,
+  onOpenScratch,
+  onOpenCreatorProfile,
+}) => {
   return (
     <footer className="border-t border-zinc-200/80 bg-white dark:border-[#27272A] dark:bg-[#09090B] py-10 sm:py-14 lg:py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -61,7 +66,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
                   className="inline-flex items-center gap-1.5 py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
                 >
                   <span>Changelog</span>
-                  <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">v2.12</span>
+                  <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">v2.13</span>
                 </button>
               </li>
             </ul>
@@ -163,6 +168,34 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
                   Contact Support
                 </button>
               </li>
+              <li>
+                <a
+                  href="/@professor"
+                  onClick={(e) => {
+                    if (onOpenCreatorProfile) {
+                      e.preventDefault();
+                      onOpenCreatorProfile('professor');
+                    }
+                  }}
+                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Official · <span className="font-mono">@professor</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/@rayben"
+                  onClick={(e) => {
+                    if (onOpenCreatorProfile) {
+                      e.preventDefault();
+                      onOpenCreatorProfile('rayben');
+                    }
+                  }}
+                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Founder · <span className="font-mono">@rayben</span>
+                </a>
+              </li>
               <li className="flex items-center gap-2.5 sm:gap-3 pt-0.5 text-xs">
                 <a
                   href="https://x.com"
@@ -203,7 +236,16 @@ export const Footer: React.FC<FooterProps> = ({ onOpenDoc, onOpenScratch }) => {
               ·
             </span>
             <p className="text-zinc-600 dark:text-zinc-400">
-              Log it. Ship it. Card it.
+              A Kontyra Product · Developed by{' '}
+              <a
+                href="https://www.kontyra.name.ng"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-zinc-900 underline decoration-zinc-300 underline-offset-4 hover:decoration-zinc-900 dark:text-zinc-200 dark:decoration-zinc-700 dark:hover:decoration-white"
+              >
+                Kontyra Teams
+              </a>
+              .
             </p>
           </div>
           <p className="tabular-nums">© 2026 Kontyra. All rights reserved.</p>

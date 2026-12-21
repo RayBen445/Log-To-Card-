@@ -34,6 +34,7 @@ function releaseToCardState(release: ChangelogRelease): CardState {
     modeMeta: {
       badge: release.cardBadge,
       ctaText: 'Read Changelog',
+      ctaUrl: `/changelog/${encodeURIComponent(release.version)}`,
     },
   };
 }
@@ -256,7 +257,12 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
           {/* Visual Release Announcement Card Preview */}
           <div className="rounded-2xl border liquid-glass p-4 sm:p-6">
             <div className="mx-auto max-w-md">
-              <CardPreview card={releaseToCardState(release)} pulseKey={0} />
+              <CardPreview
+                card={releaseToCardState(release)}
+                pulseKey={0}
+                interactiveLinks
+                attributionHref="/@logtocard"
+              />
             </div>
           </div>
 
@@ -307,6 +313,7 @@ export const ChangelogPage: React.FC<ChangelogPageProps> = ({
         permalinkPath={
           fullScreenCardId ? `/c/${encodeURIComponent(fullScreenCardId)}` : undefined
         }
+        attributionHref="/@logtocard"
         onOpenPermalink={
           fullScreenCardId && onOpenCardPermalink
             ? () => onOpenCardPermalink(fullScreenCardId)

@@ -163,6 +163,13 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const strokeCountRef = useRef(0);
+  const lastPaintedRef = useRef<{
+    width: number;
+    height: number;
+    coverPrompt: string;
+    foilStyle: ScratchFoilStyle;
+    logoVariant: ScratchLogoVariant;
+  } | null>(null);
   const [progressPct, setProgressPct] = useState(0);
 
   const dims = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
@@ -176,23 +183,46 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
 
   const palette = FOIL_PALETTES[foilStyle] || FOIL_PALETTES.silver;
 
-  const paintFoil = useCallback(() => {
+  const paintFoil = useCallback((force = false) => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas || revealed) return;
 
-    const rect = container.getBoundingClientRect();
-    const width = Math.max(220, Math.round(rect.width));
-    const height = Math.max(180, Math.round(rect.height));
+    const layoutWidth = container.clientWidth;
+    const layoutHeight = container.clientHeight;
+    if (layoutWidth < 10 || layoutHeight < 10) return;
+
+    const width = Math.max(220, Math.round(layoutWidth));
+    const height = Math.max(180, Math.round(layoutHeight));
+
+    const prev = lastPaintedRef.current;
+    if (
+      !force &&
+      prev &&
+      Math.abs(prev.width - width) <= 2 &&
+      Math.abs(prev.height - height) <= 2 &&
+      prev.coverPrompt === coverPrompt &&
+      prev.foilStyle === foilStyle &&
+      prev.logoVariant === logoVariant
+    ) {
+      return;
+    }
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    lastPaintedRef.current = {
+      width,
+      height,
+      coverPrompt,
+      foilStyle,
+      logoVariant,
+    };
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -332,7 +362,7 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
     const markup = getBrandMarkSvgMarkup(logoVariant, palette.inkColor, 96);
     const logoImg = new Image();
     logoImg.onload = () => {
-      if (!canvasRef.current || revealed) return;
+      if (!canvasRef.current || revealed || strokeCountRef.current > 0) return;
       const drawCtx = canvasRef.current.getContext('2d');
       if (!drawCtx) return;
       drawCtx.save();
@@ -360,11 +390,14 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
 
   useEffect(() => {
     if (revealed) {
+      lastPaintedRef.current = null;
+      isDrawingRef.current = false;
+      lastPointRef.current = null;
       setProgressPct(100);
       return;
     }
-    const frame = window.requestAnimationFrame(() => paintFoil());
-    const observer = new ResizeObserver(() => paintFoil());
+    const frame = window.requestAnimationFrame(() => paintFoil(false));
+    const observer = new ResizeObserver(() => paintFoil(false));
     if (containerRef.current) observer.observe(containerRef.current);
     return () => {
       window.cancelAnimationFrame(frame);
@@ -396,11 +429,33 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
     return ratio;
   }, [onReveal, revealed]);
 
+  useEffect(() => {
+    const handleWindowRelease = () => {
+      if (!isDrawingRef.current) return;
+      isDrawingRef.current = false;
+      lastPointRef.current = null;
+      computeClearedRatio();
+    };
+    window.addEventListener('pointerup', handleWindowRelease);
+    window.addEventListener('pointercancel', handleWindowRelease);
+    return () => {
+      window.removeEventListener('pointerup', handleWindowRelease);
+      window.removeEventListener('pointercancel', handleWindowRelease);
+    };
+  }, [computeClearedRatio]);
+
   const scratchAt = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas || revealed) return;
+    if (canvas.width === 0 || canvas.height === 0) {
+      paintFoil(true);
+    }
+    if (canvas.width === 0 || canvas.height === 0) return;
+
     const rect = canvas.getBoundingClientRect();
-    const dpr = canvas.width / Math.max(1, rect.width);
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
     const x = clientX - rect.left;
     const y = clientY - rect.top;
 
@@ -410,7 +465,7 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
     const brushSize = Math.max(34, Math.min(52, rect.width * 0.11));
 
     ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     ctx.globalCompositeOperation = 'destination-out';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -441,50 +496,73 @@ export const ScratchCardCanvas: React.FC<ScratchCardCanvasProps> = ({
 
     lastPointRef.current = { x, y };
     strokeCountRef.current += 1;
-    if (strokeCountRef.current % 7 === 0) {
+    if (strokeCountRef.current % 3 === 0) {
       computeClearedRatio();
     }
   };
 
   return (
-    <div className="space-y-3">
+    <div className="w-full space-y-3">
       <div
         ref={containerRef}
         className={`relative mx-auto w-full ${maxCardWidthClass} overflow-hidden rounded-xl sm:rounded-2xl shadow-[0_22px_55px_-15px_rgba(0,0,0,0.28)] dark:shadow-[0_26px_65px_-15px_rgba(0,0,0,0.8)] select-none`}
       >
-        <CardPreview card={card} pulseKey={revealed ? 1 : 0} />
+        <CardPreview card={card} pulseKey={revealed ? 1 : 0} interactiveLinks={revealed} />
 
         {/* Interactive Scratch Foil Layer */}
-        <motion.canvas
-          ref={canvasRef}
-          aria-label="Scratch-off foil overlay"
+        <motion.div
           animate={revealed ? { opacity: 0, scale: 1.025 } : { opacity: 1, scale: 1 }}
           transition={{ duration: 0.38, ease: MOTION_EASE }}
-          onPointerDown={(e) => {
-            if (revealed) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            isDrawingRef.current = true;
-            lastPointRef.current = null;
-            scratchAt(e.clientX, e.clientY);
-          }}
-          onPointerMove={(e) => {
-            if (!isDrawingRef.current || revealed) return;
-            scratchAt(e.clientX, e.clientY);
-          }}
-          onPointerUp={() => {
-            if (!isDrawingRef.current) return;
-            isDrawingRef.current = false;
-            lastPointRef.current = null;
-            computeClearedRatio();
-          }}
-          onPointerCancel={() => {
-            isDrawingRef.current = false;
-            lastPointRef.current = null;
-          }}
-          className={`absolute inset-0 z-20 h-full w-full touch-none ${
-            revealed ? 'pointer-events-none' : 'cursor-crosshair'
-          }`}
-        />
+          className={`absolute inset-0 z-20 ${revealed ? 'pointer-events-none' : ''}`}
+        >
+          <canvas
+            ref={canvasRef}
+            aria-label="Scratch-off foil overlay"
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              if (revealed) return;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Pointer capture is optional in some browsers/iframes
+              }
+              isDrawingRef.current = true;
+              lastPointRef.current = null;
+              scratchAt(e.clientX, e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (!isDrawingRef.current || revealed) return;
+              if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+                isDrawingRef.current = false;
+                lastPointRef.current = null;
+                computeClearedRatio();
+                return;
+              }
+              scratchAt(e.clientX, e.clientY);
+            }}
+            onPointerUp={(e) => {
+              try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // Ignore
+              }
+              if (!isDrawingRef.current) return;
+              isDrawingRef.current = false;
+              lastPointRef.current = null;
+              computeClearedRatio();
+            }}
+            onPointerCancel={() => {
+              isDrawingRef.current = false;
+              lastPointRef.current = null;
+            }}
+            className={`block h-full w-full touch-none select-none ${
+              revealed ? 'pointer-events-none' : 'cursor-crosshair'
+            }`}
+          />
+        </motion.div>
       </div>
 
       {/* Tactile Foil Progress & Centered Re-seal Control (No instant Reveal Now bypass) */}

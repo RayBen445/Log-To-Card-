@@ -15,8 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.13',
+    dateLabel: 'December 20, 2026 (Latest)',
+    title: 'Public Scratch Cards, Website Iframe Embedding, Kontyra Holiday Launch & Studio Upgrades',
+    summary:
+      'Discover interactive public scratch cards across Explore and Creator Profiles, embed live cards and scratch reveals onto any website via iframe, celebrate with Kontyra Holiday Edition presets, and design faster with collapsible studio panels and Naira billing.',
+    bullets: [
+      'Brought signed-in public scratch cards into the Explore gallery (with a dedicated Scratch Cards tab) and Creator Profiles, complete with live foil scratching.',
+      'Launched clean, card-only iframe embedding (/embed/card/:id and /embed/scratch/:id) with live scratch reveals, theme switching, and a copyable Embed Code modal across Explore, Shared Links, Dashboard, and Scratch Studio.',
+      'Released the Kontyra Holiday Edition across Festive templates, hero showcases, and Scratch Studio quick-launch presets for Christmas Eve, Christmas Day, New Year\'s Eve, and New Year 2027.',
+      'Added Close Friends and Early Access sharing directly inside Card Studio Visibility, plus collapsible open-and-close accordions across both studios and a mobile Edit/Preview switcher in Scratch Studio.',
+      'Aligned Naira (₦) pricing tiers, Paystack checkout verification, and plan-aware Credits messaging for Starter, Pro, and Business workspaces.',
+    ],
+    cardQuote:
+      'LogToCard v2.13 ships public scratch cards in Explore, interactive website iframe embedding, the Kontyra Holiday Edition, and collapsible studio controls.',
+    cardTheme: 'festive-champagne',
+    cardFont: 'bricolage',
+    cardBadge: 'RELEASE v2.13',
+    releasedAtMs: Date.UTC(2026, 11, 20),
+  },
+  {
     version: 'v2.12',
-    dateLabel: 'December 18, 2026 (Latest)',
+    dateLabel: 'December 18, 2026',
     title: 'Full UI Upgrade: Liquid Transparent Glass, Editorial Architecture & Studio Precision',
     summary:
       'A ground-up interface overhaul introducing liquid transparent glass surfaces, Bricolage Grotesque display typography, refined navigation, skeleton loading states, and tighter responsive card grids across every screen.',

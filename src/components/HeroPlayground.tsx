@@ -7,6 +7,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -15,6 +16,7 @@ import {
   Lock,
   LockKeyhole,
   Megaphone,
+  QrCode,
   Quote,
   RefreshCw,
   RotateCcw,
@@ -25,6 +27,7 @@ import {
   Type,
   Upload,
   UploadCloud,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -63,7 +66,11 @@ import {
   removeCustomFont,
   uploadCustomFontFile,
 } from '../utils/customFonts';
-import { exportCardToImage } from '../utils/exportCardPng';
+import {
+  CardExportFormat,
+  copyCardImageToClipboard,
+  exportCardToImage,
+} from '../utils/exportCardPng';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import { createIdempotencyKey } from '../services/creditsApi';
 import { CardPreview } from './CardPreview';
@@ -179,8 +186,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [justCarded, setJustCarded] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
-  const [exportedFormat, setExportedFormat] = useState<'png' | 'jpg' | 'webp'>('png');
-  const [exportFormat, setExportFormat] = useState<'png' | 'jpg' | 'webp'>('png');
+  const [exportedFormat, setExportedFormat] = useState<CardExportFormat>('png');
+  const [exportFormat, setExportFormat] = useState<CardExportFormat>('png');
+  const [includeQrStamp, setIncludeQrStamp] = useState(false);
+  const [copyingImage, setCopyingImage] = useState(false);
+  const [copyImageSuccess, setCopyImageSuccess] = useState(false);
   const [exportQuality, setExportQuality] = useState(0.92);
   const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4>(1);
   const [isSaving, setIsSaving] = useState(false);
@@ -194,6 +204,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [positioningOpen, setPositioningOpen] = useState(false);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [surfaceThemesOpen, setSurfaceThemesOpen] = useState(false);
+  const [imagesOpen, setImagesOpen] = useState(false);
 
   // Publish to Marketplace inline dialog state
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -258,6 +269,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setIsExporting(true);
     setActionError(null);
     try {
+      const targetLinkPath = editingCardId
+        ? `/c/${encodeURIComponent(editingCardId)}`
+        : card.modeMeta?.ctaUrl?.trim() || '/studio';
       await exportCardToImage(card, {
         customWatermark: activeWatermarkText || undefined,
         brandName: activeBrandName || undefined,
@@ -265,6 +279,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
         brandLogoUrl: activeBrandLogo,
         scale: isPro ? exportScale : 1,
         quality: exportQuality,
+        includeQr: includeQrStamp,
+        qrUrl: targetLinkPath,
+        attributionUrl: '/',
       }, exportFormat);
       setExportedFormat(exportFormat);
       setExportSuccess(true);
@@ -275,6 +292,32 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       onPromptFeedback();
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleCopyCardImage = async () => {
+    setCopyingImage(true);
+    setActionError(null);
+    try {
+      const targetLinkPath = editingCardId
+        ? `/c/${encodeURIComponent(editingCardId)}`
+        : card.modeMeta?.ctaUrl?.trim() || '/studio';
+      await copyCardImageToClipboard(card, {
+        customWatermark: activeWatermarkText || undefined,
+        brandName: activeBrandName || undefined,
+        brandAccentColor: activeBrandAccent,
+        brandLogoUrl: activeBrandLogo,
+        scale: isPro ? exportScale : 1,
+        includeQr: includeQrStamp,
+        qrUrl: targetLinkPath,
+      });
+      setCopyImageSuccess(true);
+      setTimeout(() => setCopyImageSuccess(false), 2000);
+      onPromptFeedback();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to copy image to clipboard.');
+    } finally {
+      setCopyingImage(false);
     }
   };
 
@@ -856,7 +899,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-4 py-2.5 text-xs text-zinc-900 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100"
           >
             <span>
-              {proPrompt} Free accounts include 12 Core &amp; Festive themes, 5 core fonts, creation modes, and up to 100 saved cards. Upgrade to Pro ($9.99/mo) or Business ($24.99/mo) for 0-credit saves and full studio tools.
+              {proPrompt} Free accounts include 12 Core &amp; Festive themes, 5 core fonts, creation modes, and up to 100 saved cards. Upgrade to Pro (₦15,000/mo) or Business (₦35,000/mo) for 0-credit saves and full studio tools.
             </span>
             <button
               type="button"
@@ -1062,7 +1105,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           aria-label="Export format"
                           value={exportFormat}
                           onChange={(event) =>
-                            setExportFormat(event.target.value as 'png' | 'jpg' | 'webp')
+                            setExportFormat(event.target.value as CardExportFormat)
                           }
                           disabled={isExporting}
                           className="min-w-0 bg-transparent font-semibold text-zinc-950 outline-none dark:text-white"
@@ -1070,9 +1113,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           <option value="png">PNG</option>
                           <option value="jpg">JPG</option>
                           <option value="webp">WebP</option>
+                          <option value="pdf">PDF (Clickable)</option>
+                          <option value="svg">SVG (Clickable)</option>
                         </select>
                       </label>
-                      {exportFormat !== 'png' && (
+                      {(exportFormat === 'jpg' || exportFormat === 'webp') && (
                         <label className="inline-flex min-h-[40px] max-w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
                           Quality
                           <input
@@ -1089,6 +1134,20 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           <span className="w-8 tabular-nums">{Math.round(exportQuality * 100)}%</span>
                         </label>
                       )}
+                      <button
+                        type="button"
+                        aria-pressed={includeQrStamp}
+                        onClick={() => setIncludeQrStamp((prev) => !prev)}
+                        title="Stamp a scannable link QR code onto your downloaded image or PDF"
+                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          includeQrStamp
+                            ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        <QrCode className="h-3.5 w-3.5" />
+                        QR Stamp
+                      </button>
                     <button
                       type="button"
                         onClick={() => void handleExportImage()}
@@ -1105,9 +1164,29 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           <Download className="h-4 w-4" />
                           {isExporting
                             ? 'Rendering...'
-                            : activeScale > 1
+                            : activeScale > 1 && exportFormat !== 'pdf' && exportFormat !== 'svg'
                               ? `Export ${activeScale}× ${exportFormat.toUpperCase()}`
                               : `Export ${exportFormat.toUpperCase()}`}
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCardImage()}
+                      disabled={copyingImage}
+                      title="Copy rendered PNG directly to clipboard"
+                      className="inline-flex min-h-[40px] sm:min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      {copyImageSuccess ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          Copied PNG
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          {copyingImage ? 'Copying...' : 'Copy PNG'}
                         </>
                       )}
                     </button>
@@ -1288,30 +1367,44 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 )}
 
                 {activeMode === 'announcement' && (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={card.modeMeta?.badge || ''}
+                        onChange={(e) =>
+                          onChange({
+                            modeMeta: { ...card.modeMeta, badge: e.target.value },
+                          })
+                        }
+                        placeholder="Tag (e.g. v2.13 Launch)"
+                        className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={card.modeMeta?.ctaText || ''}
+                        onChange={(e) =>
+                          onChange({
+                            modeMeta: { ...card.modeMeta, ctaText: e.target.value },
+                          })
+                        }
+                        placeholder="CTA (e.g. Create yours →)"
+                        className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                      />
+                    </div>
                     <input
-                      type="text"
-                      maxLength={40}
-                      value={card.modeMeta?.badge || ''}
+                      type="url"
+                      maxLength={300}
+                      value={card.modeMeta?.ctaUrl || ''}
                       onChange={(e) =>
                         onChange({
-                          modeMeta: { ...card.modeMeta, badge: e.target.value },
+                          modeMeta: { ...card.modeMeta, ctaUrl: e.target.value },
                         })
                       }
-                      placeholder="Tag (e.g. v2.7 Launch)"
-                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                    />
-                    <input
-                      type="text"
-                      maxLength={60}
-                      value={card.modeMeta?.ctaText || ''}
-                      onChange={(e) =>
-                        onChange({
-                          modeMeta: { ...card.modeMeta, ctaText: e.target.value },
-                        })
-                      }
-                      placeholder="CTA (e.g. Read changelog →)"
-                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                      placeholder="CTA Click Link (optional: https://... or /scratch)"
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-2 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                     />
                   </div>
                 )}
@@ -1376,172 +1469,197 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 />
 
                 {/* Image Uploads (Background Photo & Logo Badge) */}
-                <div className="pt-1 space-y-2">
+                <div className="pt-1 space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-[#27272A]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      <ImageIcon className="h-3.5 w-3.5 text-zinc-500" />
-                      Card Images (R2 Upload)
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        ref={bgImageInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
-                        onChange={(e) => void handleUploadCardImage('bg', e)}
-                        className="hidden"
-                      />
-                      <input
-                        ref={logoImageInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
-                        onChange={(e) => void handleUploadCardImage('logo', e)}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        disabled={uploadingAsset !== null}
-                        onClick={() => bgImageInputRef.current?.click()}
-                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
-                      >
-                        {uploadingAsset === 'bg' ? 'Uploading...' : '+ Backdrop'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={uploadingAsset !== null}
-                        onClick={() => logoImageInputRef.current?.click()}
-                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
-                      >
-                        {uploadingAsset === 'logo' ? 'Uploading...' : '+ Logo'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-zinc-200 p-2.5 dark:border-[#27272A]">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        aria-expanded={libraryPickerOpen}
-                        onClick={() => {
-                          const opening = !libraryPickerOpen;
-                          setLibraryPickerOpen(opening);
-                          if (opening && !libraryLoaded && !libraryLoading) void loadBackgroundLibrary();
-                        }}
-                        className="flex min-h-9 items-center gap-2 text-[11px] font-medium text-zinc-700 dark:text-zinc-300"
-                      >
-                        Shared Background Library
-                        {libraryLoading ? <span className="text-zinc-500">Loading…</span> : <span className="text-zinc-500">({libraryBackgrounds.length})</span>}
-                        <ChevronDown className={`size-4 transition-transform ${libraryPickerOpen ? 'rotate-180' : ''}`} />
-                      </button>
-                      {libraryPickerOpen && (
-                        <button type="button" onClick={() => setLibraryPickerOpen(false)} className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-[#09090B]">
-                          <X className="size-3.5" /> Close picker
-                        </button>
-                      )}
-                    </div>
-                    {libraryError && (
-                      <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-300 px-2.5 py-2 text-[11px] text-red-800 dark:border-red-900 dark:text-red-200">
-                        <span>Shared backgrounds could not be loaded: {libraryError}</span>
-                        <button type="button" onClick={() => void loadBackgroundLibrary()} disabled={libraryLoading} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-red-300 px-2 font-medium disabled:opacity-50 dark:border-red-900">
-                          <RefreshCw className={`size-3.5 ${libraryLoading ? 'animate-spin' : ''}`} /> Retry
-                        </button>
+                    <button
+                      type="button"
+                      onClick={() => setImagesOpen((prev) => !prev)}
+                      aria-expanded={imagesOpen}
+                      className="flex flex-1 min-w-0 items-center gap-2 text-left cursor-pointer focus-visible:outline-none"
+                    >
+                      <ImageIcon className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-white">
+                          Card Images (R2 Upload)
+                        </span>
+                        {!imagesOpen && (
+                          <span className="ml-1.5 text-[11px] font-normal text-zinc-500">
+                            · {card.imageMedia?.backgroundImageUrl || card.imageMedia?.logoImageUrl ? 'Custom media set' : 'Collapsed'}
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {libraryPickerOpen && !libraryLoading && !libraryError && (
-                      libraryBackgrounds.length === 0 ? (
-                        <p className="mt-2 text-[11px] text-zinc-500">No shared backgrounds are available yet.</p>
-                      ) : (
-                        <div className="mt-2">
-                          <label className="mb-2 flex flex-col gap-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-400">Category / folder
-                            <select value={libraryCategory} onChange={(event) => setLibraryCategory(event.target.value)} className="min-h-8 rounded-md border border-zinc-200 bg-white px-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
-                              <option>All categories</option>
-                              {libraryCategories.map((category) => <option key={category}>{category}</option>)}
-                            </select>
-                          </label>
-                          {visibleLibraryBackgrounds.length === 0 ? (
-                            <p className="text-[11px] text-zinc-500">No backgrounds in this category.</p>
-                          ) : (
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                              {visibleLibraryBackgrounds.map((background) => {
-                                const active = card.imageMedia?.backgroundImageUrl === background.imageUrl;
-                                return (
-                                  <button
-                                    key={background.id}
-                                    type="button"
-                                    aria-label={`Use background: ${background.title}`}
-                                    aria-pressed={active}
-                                    onClick={() => onChange({ imageMedia: {
-                                      ...card.imageMedia,
-                                      backgroundImageUrl: background.imageUrl,
-                                      overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
-                                    } })}
-                                    className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${active ? 'border-zinc-950 ring-1 ring-zinc-950 dark:border-white dark:ring-white' : 'border-zinc-200 dark:border-[#27272A]'}`}
-                                  >
-                                    <img src={background.imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
-                                    <span className="block truncate px-2 py-1.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300">{background.title}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    )}
-                    {libraryPickerOpen && libraryLoading && !libraryError && (
-                      <p role="status" className="mt-2 text-[11px] text-zinc-500">Loading shared backgrounds…</p>
-                    )}
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 shrink-0 ${
+                          imagesOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
                   </div>
 
-                  {(card.imageMedia?.backgroundImageUrl || card.imageMedia?.logoImageUrl) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
-                      {card.imageMedia?.backgroundImageUrl && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-zinc-500">Scrim</span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={85}
-                            value={card.imageMedia.overlayOpacity ?? 55}
-                            onChange={(e) =>
-                              onChange({
-                                imageMedia: {
-                                  ...card.imageMedia,
-                                  overlayOpacity: Number(e.target.value),
-                                },
-                              })
-                            }
-                            className="w-20 accent-zinc-900 dark:accent-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onChange({
-                                imageMedia: {
-                                  ...card.imageMedia,
-                                  backgroundImageUrl: undefined,
-                                },
-                              })
-                            }
-                            className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-                          >
-                            Remove bg
-                          </button>
-                        </div>
-                      )}
-                      {card.imageMedia?.logoImageUrl && (
+                  <input
+                    ref={bgImageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+                    onChange={(e) => void handleUploadCardImage('bg', e)}
+                    className="hidden"
+                  />
+                  <input
+                    ref={logoImageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+                    onChange={(e) => void handleUploadCardImage('logo', e)}
+                    className="hidden"
+                  />
+
+                  {imagesOpen && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() =>
-                            onChange({
-                              imageMedia: {
-                                ...card.imageMedia,
-                                logoImageUrl: undefined,
-                              },
-                            })
-                          }
-                          className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                          disabled={uploadingAsset !== null}
+                          onClick={() => bgImageInputRef.current?.click()}
+                          className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
                         >
-                          Remove logo
+                          {uploadingAsset === 'bg' ? 'Uploading...' : '+ Backdrop'}
                         </button>
+                        <button
+                          type="button"
+                          disabled={uploadingAsset !== null}
+                          onClick={() => logoImageInputRef.current?.click()}
+                          className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                        >
+                          {uploadingAsset === 'logo' ? 'Uploading...' : '+ Logo'}
+                        </button>
+                      </div>
+
+                      <div className="rounded-lg border border-zinc-200 p-2.5 dark:border-[#27272A]">
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            aria-expanded={libraryPickerOpen}
+                            onClick={() => {
+                              const opening = !libraryPickerOpen;
+                              setLibraryPickerOpen(opening);
+                              if (opening && !libraryLoaded && !libraryLoading) void loadBackgroundLibrary();
+                            }}
+                            className="flex min-h-9 items-center gap-2 text-[11px] font-medium text-zinc-700 dark:text-zinc-300"
+                          >
+                            Shared Background Library
+                            {libraryLoading ? <span className="text-zinc-500">Loading…</span> : <span className="text-zinc-500">({libraryBackgrounds.length})</span>}
+                            <ChevronDown className={`size-4 transition-transform ${libraryPickerOpen ? 'rotate-180' : ''}`} />
+                          </button>
+                          {libraryPickerOpen && (
+                            <button type="button" onClick={() => setLibraryPickerOpen(false)} className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-[#09090B]">
+                              <X className="size-3.5" /> Close picker
+                            </button>
+                          )}
+                        </div>
+                        {libraryError && (
+                          <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-300 px-2.5 py-2 text-[11px] text-red-800 dark:border-red-900 dark:text-red-200">
+                            <span>Shared backgrounds could not be loaded: {libraryError}</span>
+                            <button type="button" onClick={() => void loadBackgroundLibrary()} disabled={libraryLoading} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-red-300 px-2 font-medium disabled:opacity-50 dark:border-red-900">
+                              <RefreshCw className={`size-3.5 ${libraryLoading ? 'animate-spin' : ''}`} /> Retry
+                            </button>
+                          </div>
+                        )}
+                        {libraryPickerOpen && !libraryLoading && !libraryError && (
+                          libraryBackgrounds.length === 0 ? (
+                            <p className="mt-2 text-[11px] text-zinc-500">No shared backgrounds are available yet.</p>
+                          ) : (
+                            <div className="mt-2">
+                              <label className="mb-2 flex flex-col gap-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-400">Category / folder
+                                <select value={libraryCategory} onChange={(event) => setLibraryCategory(event.target.value)} className="min-h-8 rounded-md border border-zinc-200 bg-white px-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
+                                  <option>All categories</option>
+                                  {libraryCategories.map((category) => <option key={category}>{category}</option>)}
+                                </select>
+                              </label>
+                              {visibleLibraryBackgrounds.length === 0 ? (
+                                <p className="text-[11px] text-zinc-500">No backgrounds in this category.</p>
+                              ) : (
+                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                  {visibleLibraryBackgrounds.map((background) => {
+                                    const active = card.imageMedia?.backgroundImageUrl === background.imageUrl;
+                                    return (
+                                      <button
+                                        key={background.id}
+                                        type="button"
+                                        aria-label={`Use background: ${background.title}`}
+                                        aria-pressed={active}
+                                        onClick={() => onChange({ imageMedia: {
+                                          ...card.imageMedia,
+                                          backgroundImageUrl: background.imageUrl,
+                                          overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
+                                        } })}
+                                        className={`overflow-hidden rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white ${active ? 'border-zinc-950 ring-1 ring-zinc-950 dark:border-white dark:ring-white' : 'border-zinc-200 dark:border-[#27272A]'}`}
+                                      >
+                                        <img src={background.imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
+                                        <span className="block truncate px-2 py-1.5 text-[10px] font-medium text-zinc-700 dark:text-zinc-300">{background.title}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )
+                        )}
+                        {libraryPickerOpen && libraryLoading && !libraryError && (
+                          <p role="status" className="mt-2 text-[11px] text-zinc-500">Loading shared backgrounds…</p>
+                        )}
+                      </div>
+
+                      {(card.imageMedia?.backgroundImageUrl || card.imageMedia?.logoImageUrl) && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
+                          {card.imageMedia?.backgroundImageUrl && (
+                            <div className="flex items-center gap-2">
+                              <span className="text-zinc-500">Scrim</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={85}
+                                value={card.imageMedia.overlayOpacity ?? 55}
+                                onChange={(e) =>
+                                  onChange({
+                                    imageMedia: {
+                                      ...card.imageMedia,
+                                      overlayOpacity: Number(e.target.value),
+                                    },
+                                  })
+                                }
+                                className="w-20 accent-zinc-900 dark:accent-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChange({
+                                    imageMedia: {
+                                      ...card.imageMedia,
+                                      backgroundImageUrl: undefined,
+                                    },
+                                  })
+                                }
+                                className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                              >
+                                Remove bg
+                              </button>
+                            </div>
+                          )}
+                          {card.imageMedia?.logoImageUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChange({
+                                  imageMedia: {
+                                    ...card.imageMedia,
+                                    logoImageUrl: undefined,
+                                  },
+                                })
+                              }
+                              className="text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                            >
+                              Remove logo
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -1979,8 +2097,15 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       Visibility &amp; Attribution
                     </span>
                     {!visibilityOpen && (
-                      <span className="text-[11px] text-zinc-500 capitalize">
-                        · {card.visibility || 'private'}
+                      <span className="text-[11px] text-zinc-500">
+                        ·{' '}
+                        {card.visibility === 'public'
+                          ? 'Public'
+                          : card.visibility === 'close_friends'
+                            ? 'Close Friends'
+                            : card.visibility === 'early_access'
+                              ? 'Early Access'
+                              : 'Private'}
                       </span>
                     )}
                   </div>
@@ -1995,32 +2120,53 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       </legend>
                       <div className="mt-1 grid grid-cols-2 gap-2">
                         {([
-                          { value: 'private', label: 'Private', Icon: EyeOff },
-                          { value: 'public', label: 'Public', Icon: Eye },
-                        ] as const).map(({ value, label, Icon }) => {
+                          { value: 'private', label: 'Private', Icon: EyeOff, personalOnly: false },
+                          { value: 'public', label: 'Public', Icon: Eye, personalOnly: false },
+                          { value: 'close_friends', label: 'Close Friends', Icon: Users, personalOnly: true },
+                          { value: 'early_access', label: 'Early Access', Icon: Sparkles, personalOnly: true },
+                        ] as const).map(({ value, label, Icon, personalOnly }) => {
                           const active = (card.visibility || 'private') === value;
+                          const isTeamCard = Boolean(activeTeamId || card.teamId);
+                          const disabled = personalOnly && (!serverToken || isTeamCard);
                           return (
                             <button
                               key={value}
                               type="button"
                               aria-pressed={active}
+                              disabled={disabled}
+                              title={
+                                disabled
+                                  ? isTeamCard
+                                    ? 'Close Friends sharing is available for personal cards only.'
+                                    : 'Sign in to share with your Close Friends.'
+                                  : undefined
+                              }
                               onClick={() => onChange({ visibility: value })}
-                              className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                              className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                 active
                                   ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
                                   : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:border-zinc-600'
                               }`}
                             >
-                              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                              {label}
+                              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{label}</span>
                             </button>
                           );
                         })}
                       </div>
                       <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                        {(card.visibility || 'private') === 'public'
+                        {card.visibility === 'public'
                           ? 'Public cards appear in Explore & on your Creator Profile.'
-                          : 'Private cards stay exclusively in your dashboard.'}
+                          : card.visibility === 'close_friends'
+                            ? 'Close Friends cards are shared exclusively with your accepted Close Friends.'
+                            : card.visibility === 'early_access'
+                              ? 'Early Access cards appear in your Close Friends feed before public release.'
+                              : 'Private cards stay exclusively in your dashboard.'}
+                        {Boolean(activeTeamId || card.teamId) && (
+                          <span className="block text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
+                            Close Friends &amp; Early Access are available for personal cards only.
+                          </span>
+                        )}
                       </p>
                     </fieldset>
 
