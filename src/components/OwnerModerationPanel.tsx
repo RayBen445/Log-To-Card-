@@ -10,6 +10,7 @@ import {
   Search,
   Shield,
   ShieldAlert,
+  Trash2,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -19,6 +20,9 @@ import {
 import {
   AdminManagedUser,
   AppealRecord,
+  apiOwnerAdjustUserReports,
+  apiOwnerBulkDeleteReports,
+  apiOwnerDeleteReport,
   apiOwnerGetAppeals,
   apiOwnerGetReports,
   apiOwnerGetUsers,
@@ -56,6 +60,17 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [userSearch, setUserSearch] = useState('');
   const [newAdminIdentifier, setNewAdminIdentifier] = useState('');
   const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
+  const [confirmDeleteReportId, setConfirmDeleteReportId] = useState<string | null>(null);
+  const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [reportAdjustTarget, setReportAdjustTarget] = useState<{
+    userId: string;
+    username: string;
+    currentCount: number;
+    count: number;
+    reason: string;
+    details: string;
+  } | null>(null);
 
   // Moderation action drawer/modal state
   const [pendingAction, setPendingAction] = useState<{
@@ -139,6 +154,110 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update report status.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeleteReport = async (report: SafetyReportRecord) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`rpt:${report.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiOwnerDeleteReport(token, report.id);
+      setConfirmDeleteReportId(null);
+      setSelectedReportIds((prev) => prev.filter((id) => id !== report.id));
+      setNotice(`Removed ${report.reason} report for ${report.targetLabel}.`);
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove report.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const toggleSelectReport = (reportId: string) => {
+    setConfirmBulkDelete(false);
+    setSelectedReportIds((prev) =>
+      prev.includes(reportId) ? prev.filter((id) => id !== reportId) : [...prev, reportId]
+    );
+  };
+
+  const visibleReportIds = useMemo(
+    () => filteredReports.map((r) => r.id),
+    [filteredReports]
+  );
+
+  const allVisibleSelected =
+    visibleReportIds.length > 0 &&
+    visibleReportIds.every((id) => selectedReportIds.includes(id));
+
+  const handleToggleSelectAllVisible = () => {
+    setConfirmBulkDelete(false);
+    if (allVisibleSelected) {
+      setSelectedReportIds((prev) => prev.filter((id) => !visibleReportIds.includes(id)));
+    } else {
+      setSelectedReportIds((prev) => Array.from(new Set([...prev, ...visibleReportIds])));
+    }
+  };
+
+  const handleBulkDeleteReports = async () => {
+    if (selectedReportIds.length === 0) return;
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey('rpt:bulk');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerBulkDeleteReports(token, selectedReportIds);
+      setSelectedReportIds([]);
+      setConfirmBulkDelete(false);
+      setNotice(
+        `Removed ${res.removedCount} report${res.removedCount === 1 ? '' : 's'} from the queue.`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove selected reports.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAdjustUserReports = async (action: 'add' | 'remove' | 'clear') => {
+    if (!reportAdjustTarget) return;
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`adj:${reportAdjustTarget.userId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerAdjustUserReports(token, reportAdjustTarget.userId, {
+        action,
+        ...(action !== 'clear' ? { count: reportAdjustTarget.count } : {}),
+        ...(action === 'add'
+          ? {
+              reason: reportAdjustTarget.reason,
+              details: reportAdjustTarget.details.trim() || undefined,
+            }
+          : {}),
+      });
+      setNotice(
+        action === 'add'
+          ? `Added ${res.addedCount} report${res.addedCount === 1 ? '' : 's'} to @${res.username} (${res.openReportCount}/${threshold}).${res.autoSuspended ? ' Account auto-suspended.' : ''}`
+          : action === 'clear'
+            ? `Cleared all active reports for @${res.username} (0/${threshold}).`
+            : `Removed ${res.removedCount} report${res.removedCount === 1 ? '' : 's'} for @${res.username} (${res.openReportCount}/${threshold}).`
+      );
+      setReportAdjustTarget((cur) =>
+        cur && cur.userId === res.userId
+          ? { ...cur, currentCount: res.openReportCount, details: '' }
+          : cur
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not adjust report count.');
     } finally {
       setBusyKey(null);
     }
@@ -420,6 +539,136 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
         </form>
       )}
 
+      {/* Inline report count manager (1–15 add / remove / clear all) */}
+      {reportAdjustTarget && (
+        <div className="rounded-2xl border border-zinc-300 bg-zinc-50 p-4 sm:p-5 space-y-3 dark:border-[#3F3F46] dark:bg-[#0E0E11]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
+              <Flag className="h-4 w-4 text-red-600 dark:text-red-400" />
+              <span>Manage Reports · @{reportAdjustTarget.username}</span>
+              <span className="rounded bg-zinc-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                {reportAdjustTarget.currentCount}/{threshold}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReportAdjustTarget(null)}
+              className="text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              Count
+              <input
+                type="number"
+                min={1}
+                max={threshold}
+                value={reportAdjustTarget.count}
+                onChange={(event) => {
+                  const val = Math.max(
+                    1,
+                    Math.min(threshold, Math.floor(Number(event.target.value) || 1))
+                  );
+                  setReportAdjustTarget((cur) => (cur ? { ...cur, count: val } : cur));
+                }}
+                aria-label="Number of reports to add or remove"
+                className="ml-2 min-h-9 w-16 rounded-lg border border-zinc-200 bg-white px-2 text-center font-mono text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {[1, 3, 5, 10, threshold].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    setReportAdjustTarget((cur) => (cur ? { ...cur, count: preset } : cur))
+                  }
+                  className={`min-h-8 rounded-lg border px-2 font-mono text-[11px] font-semibold cursor-pointer ${
+                    reportAdjustTarget.count === preset
+                      ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                      : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-300'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={reportAdjustTarget.reason}
+              onChange={(event) =>
+                setReportAdjustTarget((cur) =>
+                  cur ? { ...cur, reason: event.target.value } : cur
+                )
+              }
+              aria-label="Report reason when adding"
+              className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+            >
+              <option value="spam">Spam</option>
+              <option value="harassment">Harassment</option>
+              <option value="impersonation">Impersonation</option>
+              <option value="inappropriate">Inappropriate</option>
+              <option value="copyright">Copyright</option>
+              <option value="other">Other</option>
+            </select>
+
+            <input
+              type="text"
+              maxLength={300}
+              value={reportAdjustTarget.details}
+              onChange={(event) =>
+                setReportAdjustTarget((cur) =>
+                  cur ? { ...cur, details: event.target.value } : cur
+                )
+              }
+              placeholder="Optional note for added reports"
+              className="min-h-9 flex-1 min-w-[180px] rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busyKey === `adj:${reportAdjustTarget.userId}`}
+              onClick={() => void handleAdjustUserReports('add')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              Add {reportAdjustTarget.count}
+            </button>
+            <button
+              type="button"
+              disabled={
+                busyKey === `adj:${reportAdjustTarget.userId}` ||
+                reportAdjustTarget.currentCount === 0
+              }
+              onClick={() => void handleAdjustUserReports('remove')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              Remove {reportAdjustTarget.count}
+            </button>
+            <button
+              type="button"
+              disabled={
+                busyKey === `adj:${reportAdjustTarget.userId}` ||
+                reportAdjustTarget.currentCount === 0
+              }
+              onClick={() => void handleAdjustUserReports('clear')}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 text-xs font-semibold text-red-700 hover:bg-red-500/15 dark:text-red-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Remove All
+            </button>
+            <span className="text-[11px] text-zinc-500">
+              Reaching {threshold} active reports automatically suspends active non-admin accounts.
+            </span>
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -427,21 +676,70 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
         </div>
       ) : section === 'reports' ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-1.5">
-            {(['open', 'reviewed', 'resolved', 'dismissed', 'all'] as const).map((status) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setReportFilter(status)}
-                className={`min-h-8 rounded-lg border px-2.5 text-xs font-medium capitalize cursor-pointer ${
-                  reportFilter === status
-                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                    : 'border-zinc-200 bg-white text-zinc-600 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-400'
-                }`}
-              >
-                {status}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(['open', 'reviewed', 'resolved', 'dismissed', 'all'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setReportFilter(status)}
+                  className={`min-h-8 rounded-lg border px-2.5 text-xs font-medium capitalize cursor-pointer ${
+                    reportFilter === status
+                      ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                      : 'border-zinc-200 bg-white text-zinc-600 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-400'
+                  }`}
+                >
+                  {status}
+                </button>
+              ))}
+            </div>
+
+            {filteredReports.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={handleToggleSelectAllVisible}
+                    className="h-3.5 w-3.5 rounded border-zinc-300 accent-zinc-950 dark:accent-white"
+                  />
+                  Select all
+                </label>
+
+                {selectedReportIds.length > 0 && (
+                  confirmBulkDelete ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyKey === 'rpt:bulk'}
+                        onClick={() => void handleBulkDeleteReports()}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        Remove {selectedReportIds.length}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyKey === 'rpt:bulk'}
+                        onClick={() => setConfirmBulkDelete(false)}
+                        className="inline-flex min-h-8 items-center rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busyKey === 'rpt:bulk'}
+                      onClick={() => setConfirmBulkDelete(true)}
+                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-semibold text-red-700 dark:text-red-300 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove selected ({selectedReportIds.length})
+                    </button>
+                  )
+                )}
+              </div>
+            )}
           </div>
 
           {filteredReports.length === 0 ? (
@@ -453,14 +751,28 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               {filteredReports.map((report) => {
                 const isBusy =
                   busyKey === `rpt:${report.id}` ||
+                  busyKey === 'rpt:bulk' ||
                   (report.targetUserId ? busyKey === `usr:${report.targetUserId}` : false);
+                const isSelected = selectedReportIds.includes(report.id);
                 return (
                   <article
                     key={report.id}
-                    className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] space-y-3"
+                    className={`rounded-2xl border bg-white p-4 dark:bg-[#121215] space-y-3 ${
+                      isSelected
+                        ? 'border-zinc-950 dark:border-white'
+                        : 'border-zinc-200 dark:border-[#27272A]'
+                    }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectReport(report.id)}
+                          aria-label={`Select report for ${report.targetLabel}`}
+                          className="mt-1 h-4 w-4 shrink-0 rounded border-zinc-300 accent-zinc-950 dark:accent-white cursor-pointer"
+                        />
+                        <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded bg-red-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-red-700 dark:text-red-300">
                             {report.reason}
@@ -502,25 +814,60 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           Reported by {report.reporterUsername ? `@${report.reporterUsername}` : 'Guest'} ·{' '}
                           {new Date(report.createdAtMs).toLocaleString()}
                         </div>
+                        </div>
                       </div>
 
-                      <select
-                        aria-label="Report status"
-                        disabled={isBusy}
-                        value={report.status}
-                        onChange={(event) =>
-                          void handleUpdateReportStatus(
-                            report.id,
-                            event.target.value as SafetyReportRecord['status']
-                          )
-                        }
-                        className="min-h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-                      >
-                        <option value="open">Open</option>
-                        <option value="reviewed">Reviewed</option>
-                        <option value="resolved">Resolved</option>
-                        <option value="dismissed">Dismissed</option>
-                      </select>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          aria-label="Report status"
+                          disabled={isBusy}
+                          value={report.status}
+                          onChange={(event) =>
+                            void handleUpdateReportStatus(
+                              report.id,
+                              event.target.value as SafetyReportRecord['status']
+                            )
+                          }
+                          className="min-h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                        >
+                          <option value="open">Open</option>
+                          <option value="reviewed">Reviewed</option>
+                          <option value="resolved">Resolved</option>
+                          <option value="dismissed">Dismissed</option>
+                        </select>
+
+                        {confirmDeleteReportId === report.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDeleteReport(report)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteReportId(null)}
+                              className="inline-flex min-h-8 items-center rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer whitespace-nowrap"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteReportId(report.id)}
+                            aria-label={`Remove report for ${report.targetLabel}`}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-600 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-300 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {report.targetUserId && report.targetUsername && (
@@ -575,6 +922,24 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                             Reinstate @{report.targetUsername}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            setReportAdjustTarget({
+                              userId: report.targetUserId!,
+                              username: report.targetUsername!,
+                              currentCount: report.targetActiveReportCount || 0,
+                              count: 1,
+                              reason: report.reason || 'spam',
+                              details: '',
+                            })
+                          }
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer"
+                        >
+                          <Flag className="h-3.5 w-3.5" />
+                          Adjust count
+                        </button>
                       </div>
                     )}
                   </article>
@@ -783,6 +1148,24 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
 
                   {!user.isPrimaryOwner && user.id !== currentUserId && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          setReportAdjustTarget({
+                            userId: user.id,
+                            username: user.username,
+                            currentCount: user.openReportCount,
+                            count: 1,
+                            reason: 'spam',
+                            details: '',
+                          })
+                        }
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                      >
+                        <Flag className="h-3.5 w-3.5" />
+                        Reports{user.openReportCount > 0 ? ` (${user.openReportCount}/${threshold})` : ''}
+                      </button>
                       {user.isOwner ? (
                         <button
                           type="button"

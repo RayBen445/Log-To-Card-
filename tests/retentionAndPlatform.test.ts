@@ -1562,6 +1562,21 @@ test('delegated admin role management, person report wording, and cover focus po
     );
     assert.equal(deniedPromote.status, 403);
 
+    // Non-admin cannot delete or adjust reports
+    const firstReportData = firstReport.data as { id: string };
+    const deniedDelete = await client.request(
+      'DELETE',
+      `/api/owner/reports/${firstReportData.id}`,
+      { token: alice.token }
+    );
+    assert.equal(deniedDelete.status, 403);
+    const deniedAdjust = await client.request(
+      'POST',
+      `/api/owner/users/${bob.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'add', count: 3 } }
+    );
+    assert.equal(deniedAdjust.status, 403);
+
     // Owner promotes Alice by @username
     const promoteRes = await client.request<{
       user: { isOwner: boolean; isPrimaryOwner: boolean; isAdmin: boolean };
@@ -1583,6 +1598,87 @@ test('delegated admin role management, person report wording, and cover focus po
       aliceUsers.data.users.find((u) => u.username === owner.user.username)?.isPrimaryOwner,
       true
     );
+
+    // Admin removes single report (repeat returns 404)
+    const delOne = await client.request<{ ok: boolean; removedId: string }>(
+      'DELETE',
+      `/api/owner/reports/${firstReportData.id}`,
+      { token: alice.token }
+    );
+    assert.equal(delOne.status, 200);
+    assert.equal(delOne.data.removedId, firstReportData.id);
+    const delAgain = await client.request(
+      'DELETE',
+      `/api/owner/reports/${firstReportData.id}`,
+      { token: alice.token }
+    );
+    assert.equal(delAgain.status, 404);
+
+    // Admin cannot add reports to primary owner or self
+    const addOwner = await client.request(
+      'POST',
+      `/api/owner/users/${owner.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'add', count: 2 } }
+    );
+    assert.equal(addOwner.status, 400);
+    const addSelf = await client.request(
+      'POST',
+      `/api/owner/users/${alice.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'add', count: 2 } }
+    );
+    assert.equal(addSelf.status, 400);
+
+    // Admin adds 5, then 10 (hits 15 -> auto-suspends Bob), removes 4 -> 11, clears all -> 0
+    const addFive = await client.request<{ openReportCount: number; autoSuspended: boolean }>(
+      'POST',
+      `/api/owner/users/${bob.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'add', count: 5, reason: 'spam' } }
+    );
+    assert.equal(addFive.status, 200);
+    assert.equal(addFive.data.openReportCount, 5);
+    assert.equal(addFive.data.autoSuspended, false);
+
+    const addTen = await client.request<{ openReportCount: number; autoSuspended: boolean }>(
+      'POST',
+      `/api/owner/users/${bob.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'add', count: 10, reason: 'spam' } }
+    );
+    assert.equal(addTen.status, 200);
+    assert.equal(addTen.data.openReportCount, 15);
+    assert.equal(addTen.data.autoSuspended, true);
+
+    const removeFour = await client.request<{ openReportCount: number; removedCount: number }>(
+      'POST',
+      `/api/owner/users/${bob.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'remove', count: 4 } }
+    );
+    assert.equal(removeFour.status, 200);
+    assert.equal(removeFour.data.removedCount, 4);
+    assert.equal(removeFour.data.openReportCount, 11);
+
+    // Bulk delete 2 reports via /api/owner/reports/bulk-delete
+    const listBeforeBulk = await client.request<{ reports: Array<{ id: string }> }>(
+      'GET',
+      '/api/owner/reports',
+      { token: alice.token }
+    );
+    const twoIds = listBeforeBulk.data.reports.slice(0, 2).map((r) => r.id);
+    const bulkDel = await client.request<{ removedCount: number }>(
+      'POST',
+      '/api/owner/reports/bulk-delete',
+      { token: alice.token, body: { reportIds: twoIds } }
+    );
+    assert.equal(bulkDel.status, 200);
+    assert.equal(bulkDel.data.removedCount, 2);
+
+    // Clear all remaining reports for Bob
+    const clearAll = await client.request<{ openReportCount: number }>(
+      'POST',
+      `/api/owner/users/${bob.user.id}/reports/adjust`,
+      { token: alice.token, body: { action: 'clear' } }
+    );
+    assert.equal(clearAll.status, 200);
+    assert.equal(clearAll.data.openReportCount, 0);
 
     // Delegated admin cannot demote primary owner or themselves
     const demoteOwner = await client.request(

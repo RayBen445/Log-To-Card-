@@ -6806,6 +6806,316 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
   );
 
+  app.delete(
+    '/api/owner/reports/:id',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const id = String(req.params['id'] || '').trim();
+      if (!id) {
+        res.status(400).json({ error: 'Invalid report ID.' });
+        return;
+      }
+      const actor = req.authUser;
+      const removed = await withStoreLock((store) => {
+        const list = store.reports || [];
+        const index = list.findIndex((item) => item.id === id);
+        if (index === -1) return null;
+        const [deleted] = list.splice(index, 1);
+        store.reports = list;
+
+        if (actor) {
+          store.ownerMessages.unshift({
+            id: `omsg_${crypto.randomBytes(8).toString('hex')}`,
+            recipientEmail: OWNER_FEEDBACK_EMAIL,
+            source: 'direct',
+            category: 'moderation',
+            title: `Report removed: ${deleted.targetLabel}`,
+            body: `@${actor.username} (${actor.email}) removed a ${deleted.reason} report (${deleted.id}) targeting ${deleted.targetLabel}.`,
+            senderUserId: actor.id,
+            senderUsername: actor.username,
+            senderEmail: actor.email,
+            status: 'unread',
+            createdAtMs: Date.now(),
+          });
+        }
+        return deleted;
+      });
+      if (!removed) {
+        res.status(404).json({ error: 'Report not found.' });
+        return;
+      }
+      res.json({ ok: true, removedId: removed.id });
+    }
+  );
+
+  app.post(
+    '/api/owner/reports/bulk-delete',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const rawIds = (req.body as Record<string, unknown> | undefined)?.['reportIds'];
+      if (!Array.isArray(rawIds) || rawIds.length === 0) {
+        res.status(400).json({ error: 'Select at least one report to remove.' });
+        return;
+      }
+      const uniqueIds = new Set(
+        rawIds
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim())
+          .slice(0, 100)
+      );
+      if (uniqueIds.size === 0) {
+        res.status(400).json({ error: 'No valid report IDs provided.' });
+        return;
+      }
+      const actor = req.authUser;
+      const removedCount = await withStoreLock((store) => {
+        const list = store.reports || [];
+        const before = list.length;
+        store.reports = list.filter((item) => !uniqueIds.has(item.id));
+        const deleted = before - store.reports.length;
+        if (deleted > 0 && actor) {
+          store.ownerMessages.unshift({
+            id: `omsg_${crypto.randomBytes(8).toString('hex')}`,
+            recipientEmail: OWNER_FEEDBACK_EMAIL,
+            source: 'direct',
+            category: 'moderation',
+            title: `Removed ${deleted} report${deleted === 1 ? '' : 's'}`,
+            body: `@${actor.username} (${actor.email}) removed ${deleted} selected report${deleted === 1 ? '' : 's'} from the moderation queue.`,
+            senderUserId: actor.id,
+            senderUsername: actor.username,
+            senderEmail: actor.email,
+            status: 'unread',
+            createdAtMs: Date.now(),
+          });
+        }
+        return deleted;
+      });
+      res.json({ ok: true, removedCount });
+    }
+  );
+
+  app.post(
+    '/api/owner/users/:userId/reports/adjust',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      const targetKey = String(req.params['userId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const actionRaw = typeof body['action'] === 'string' ? body['action'].trim().toLowerCase() : '';
+      if (actionRaw !== 'add' && actionRaw !== 'remove' && actionRaw !== 'clear') {
+        res.status(400).json({ error: 'Invalid report adjustment action.' });
+        return;
+      }
+
+      const rawCount = Number(body['count']);
+      const count =
+        actionRaw === 'clear'
+          ? 0
+          : Number.isInteger(rawCount) &&
+              rawCount >= 1 &&
+              rawCount <= AUTO_SUSPEND_REPORT_THRESHOLD
+            ? rawCount
+            : 0;
+      if (actionRaw !== 'clear' && count === 0) {
+        res.status(400).json({
+          error: `Choose a whole number between 1 and ${AUTO_SUSPEND_REPORT_THRESHOLD}.`,
+        });
+        return;
+      }
+
+      const reasonRaw = typeof body['reason'] === 'string' ? body['reason'].trim().toLowerCase() : 'spam';
+      const reason = VALID_REPORT_REASONS.has(reasonRaw) ? reasonRaw : 'spam';
+      const details =
+        typeof body['details'] === 'string'
+          ? body['details'].trim().slice(0, 300)
+          : '';
+
+      const actor = req.authUser;
+      const result = await withStoreLock((store) => {
+        const lowerKey = targetKey.replace(/^@/, '').toLowerCase();
+        const targetUser = store.users.find(
+          (u) => u.id === targetKey || u.username.toLowerCase() === lowerKey
+        );
+        if (!targetUser || targetUser.id === OFFICIAL_CHANGELOG_USER_ID) {
+          return { errorStatus: 404, error: 'User not found.' } as const;
+        }
+        if (actionRaw === 'add' && isPrimaryOwnerUser(targetUser)) {
+          return {
+            errorStatus: 400,
+            error: 'Cannot add reports to the primary owner account.',
+          } as const;
+        }
+        if (actionRaw === 'add' && actor && targetUser.id === actor.id) {
+          return {
+            errorStatus: 400,
+            error: 'You cannot add reports to your own account.',
+          } as const;
+        }
+
+        const now = Date.now();
+        const targetHandle = targetUser.username.toLowerCase();
+        const matchesUser = (r: StoredSafetyReport) =>
+          r.targetUserId === targetUser.id ||
+          (r.targetType === 'user' && r.targetId.replace(/^@/, '').toLowerCase() === targetHandle);
+
+        let addedCount = 0;
+        let removedCount = 0;
+        let autoSuspended = false;
+
+        if (actionRaw === 'add') {
+          const noteText =
+            details || `Added by admin @${actor?.username || 'admin'} (${count} report${count === 1 ? '' : 's'}).`;
+          for (let i = 0; i < count; i += 1) {
+            const report: StoredSafetyReport = {
+              id: `rpt_${crypto.randomBytes(8).toString('hex')}`,
+              targetType: 'user',
+              targetId: targetUser.id,
+              targetUserId: targetUser.id,
+              targetLabel: `@${targetUser.username}`,
+              reason: reason as StoredSafetyReport['reason'],
+              details: noteText,
+              reporterUserId: `admin_report:${actor?.id || 'owner'}:${crypto.randomBytes(6).toString('hex')}`,
+              reporterUsername: actor?.username || 'admin',
+              status: 'open',
+              createdAtMs: now + i,
+            };
+            if (!store.reports) store.reports = [];
+            store.reports.unshift(report);
+            addedCount += 1;
+          }
+
+          const openReportCount = countActiveReportsForUser(store, targetUser);
+          if (
+            !isOwnerAccount(targetUser) &&
+            getEffectiveAccountStatus(targetUser, now) === 'active' &&
+            openReportCount >= AUTO_SUSPEND_REPORT_THRESHOLD
+          ) {
+            targetUser.accountStatus = 'suspended';
+            targetUser.autoSuspended = true;
+            targetUser.moderatedAtMs = now;
+            targetUser.suspendedUntilMs = null;
+            targetUser.moderationReason = `Automatically suspended after reaching ${AUTO_SUSPEND_REPORT_THRESHOLD} community reports. You may submit an appeal for administrator review.`;
+            autoSuspended = true;
+
+            store.notifications.unshift({
+              id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+              userId: targetUser.id,
+              type: 'system',
+              title: 'Account automatically suspended',
+              message: targetUser.moderationReason,
+              read: false,
+              createdAtMs: now,
+            });
+          }
+
+          if (actor) {
+            store.ownerMessages.unshift({
+              id: `omsg_${crypto.randomBytes(8).toString('hex')}`,
+              recipientEmail: OWNER_FEEDBACK_EMAIL,
+              source: 'direct',
+              category: 'moderation',
+              title: `Added ${addedCount} ${reason} report${addedCount === 1 ? '' : 's'} to @${targetUser.username}`,
+              body: `@${actor.username} (${actor.email}) added ${addedCount} ${reason} report${addedCount === 1 ? '' : 's'} to @${targetUser.username}. Active count: ${openReportCount}/${AUTO_SUSPEND_REPORT_THRESHOLD}.${autoSuspended ? ' Account auto-suspended.' : ''}`,
+              senderUserId: actor.id,
+              senderUsername: actor.username,
+              senderEmail: actor.email,
+              status: 'unread',
+              createdAtMs: now,
+            });
+          }
+
+          return {
+            userId: targetUser.id,
+            username: targetUser.username,
+            openReportCount,
+            addedCount,
+            removedCount: 0,
+            autoSuspended,
+          } as const;
+        }
+
+        const resetAt = targetUser.reportsResetAtMs || 0;
+        const activeForUser = (store.reports || []).filter(
+          (r) => matchesUser(r) && r.status !== 'dismissed' && r.createdAtMs > resetAt
+        );
+
+        if (actionRaw === 'clear') {
+          const toDrop = new Set(activeForUser.map((r) => r.id));
+          store.reports = (store.reports || []).filter((r) => !toDrop.has(r.id));
+          removedCount = toDrop.size;
+          targetUser.reportsResetAtMs = now;
+        } else {
+          // Remove the newest `count` distinct active reporter groups so openReportCount drops predictably
+          const sorted = [...activeForUser].sort((a, b) => b.createdAtMs - a.createdAtMs);
+          const reporterKeysToRemove = new Set<string>();
+          const idsToRemove = new Set<string>();
+
+          for (const r of sorted) {
+            if (r.reporterUserId) {
+              const key = `u:${r.reporterUserId}`;
+              if (reporterKeysToRemove.has(key)) {
+                idsToRemove.add(r.id);
+              } else if (reporterKeysToRemove.size < count) {
+                reporterKeysToRemove.add(key);
+                idsToRemove.add(r.id);
+              }
+            }
+          }
+          // If fewer signed-in report groups existed than requested, also trim newest guest reports
+          if (reporterKeysToRemove.size < count) {
+            let remaining = count - reporterKeysToRemove.size;
+            for (const r of sorted) {
+              if (remaining <= 0) break;
+              if (!r.reporterUserId && !idsToRemove.has(r.id)) {
+                idsToRemove.add(r.id);
+                remaining -= 1;
+              }
+            }
+          }
+
+          store.reports = (store.reports || []).filter((r) => !idsToRemove.has(r.id));
+          removedCount = idsToRemove.size;
+        }
+
+        const openReportCount = countActiveReportsForUser(store, targetUser);
+        if (actor && removedCount > 0) {
+          store.ownerMessages.unshift({
+            id: `omsg_${crypto.randomBytes(8).toString('hex')}`,
+            recipientEmail: OWNER_FEEDBACK_EMAIL,
+            source: 'direct',
+            category: 'moderation',
+            title:
+              actionRaw === 'clear'
+                ? `Cleared all reports for @${targetUser.username}`
+                : `Removed ${removedCount} report${removedCount === 1 ? '' : 's'} for @${targetUser.username}`,
+            body: `@${actor.username} (${actor.email}) ${
+              actionRaw === 'clear' ? 'cleared all active reports' : `removed ${removedCount} report${removedCount === 1 ? '' : 's'}`
+            } for @${targetUser.username}. Remaining active count: ${openReportCount}/${AUTO_SUSPEND_REPORT_THRESHOLD}.`,
+            senderUserId: actor.id,
+            senderUsername: actor.username,
+            senderEmail: actor.email,
+            status: 'unread',
+            createdAtMs: now,
+          });
+        }
+
+        return {
+          userId: targetUser.id,
+          username: targetUser.username,
+          openReportCount,
+          addedCount: 0,
+          removedCount,
+          autoSuspended: false,
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
   app.get(
     '/api/owner/users',
     (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),

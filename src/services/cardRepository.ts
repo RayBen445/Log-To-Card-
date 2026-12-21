@@ -1327,6 +1327,72 @@ export async function apiOwnerUpdateReportStatus(
   return data.report;
 }
 
+export async function apiOwnerDeleteReport(
+  token: string,
+  reportId: string
+): Promise<{ ok: boolean; removedId: string }> {
+  const res = await fetch(`/api/owner/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return parseApiResponse<{ ok: boolean; removedId: string }>(res);
+}
+
+export async function apiOwnerBulkDeleteReports(
+  token: string,
+  reportIds: string[]
+): Promise<{ ok: boolean; removedCount: number }> {
+  const res = await fetch('/api/owner/reports/bulk-delete', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ reportIds }),
+  });
+  return parseApiResponse<{ ok: boolean; removedCount: number }>(res);
+}
+
+export async function apiOwnerAdjustUserReports(
+  token: string,
+  userId: string,
+  payload: {
+    action: 'add' | 'remove' | 'clear';
+    count?: number;
+    reason?: string;
+    details?: string;
+  }
+): Promise<{
+  userId: string;
+  username: string;
+  openReportCount: number;
+  addedCount: number;
+  removedCount: number;
+  autoSuspended: boolean;
+}> {
+  const res = await fetch(
+    `/api/owner/users/${encodeURIComponent(userId)}/reports/adjust`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseApiResponse<{
+    userId: string;
+    username: string;
+    openReportCount: number;
+    addedCount: number;
+    removedCount: number;
+    autoSuspended: boolean;
+  }>(res);
+}
+
 export async function apiOwnerGetUsers(
   token: string,
   query?: string
