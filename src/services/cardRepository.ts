@@ -35,6 +35,7 @@ import {
   normalizeCardTextLayers,
   normalizeCardShapes,
   resolveCardLayout,
+  TeamJoinRequest,
   TeamMemberRole,
   TeamWorkspace,
 } from '../types/card';
@@ -1179,10 +1180,37 @@ export async function apiGetTeams(token: string): Promise<TeamWorkspace[]> {
   return data.teams || [];
 }
 
+export async function apiCheckTeamAvailability(params: {
+  name?: string;
+  slug?: string;
+  excludeTeamId?: string;
+}): Promise<{
+  nameValid: boolean;
+  nameAvailable: boolean;
+  slugValid: boolean;
+  slugAvailable: boolean;
+  normalizedSlug: string;
+  available: boolean;
+  error?: string;
+}> {
+  const qs = new URLSearchParams();
+  if (params.name) qs.set('name', params.name);
+  if (params.slug) qs.set('slug', params.slug);
+  if (params.excludeTeamId) qs.set('excludeTeamId', params.excludeTeamId);
+  const res = await fetch(`/api/teams/check-availability?${qs.toString()}`);
+  return parseApiResponse(res);
+}
+
 export async function apiCreateTeam(
   token: string,
   name: string,
-  options?: { slug?: string; bio?: string; isPublic?: boolean; showMembersPublicly?: boolean }
+  options?: {
+    slug?: string;
+    bio?: string;
+    isPublic?: boolean;
+    showMembersPublicly?: boolean;
+    allowJoinRequests?: boolean;
+  }
 ): Promise<TeamWorkspace> {
   const res = await fetch('/api/teams', {
     method: 'POST',
@@ -1206,6 +1234,7 @@ export interface TeamProfileUpdatePayload {
   socialLinks?: CreatorSocialLinks;
   isPublic?: boolean;
   showMembersPublicly?: boolean;
+  allowJoinRequests?: boolean;
 }
 
 export async function apiUpdateTeam(
@@ -1336,6 +1365,7 @@ export interface PublicTeamProfileData {
     ownerUsername: string;
     memberCount: number;
     showMembersPublicly: boolean;
+    allowJoinRequests: boolean;
     publicCount: number;
     totalLikes: number;
     totalViews: number;
@@ -1356,6 +1386,71 @@ export interface PublicTeamProfileData {
 export async function apiGetPublicTeam(slug: string): Promise<PublicTeamProfileData> {
   const res = await fetch(`/api/public-teams/${encodeURIComponent(slug)}`);
   return parseApiResponse<PublicTeamProfileData>(res);
+}
+
+export interface PublicTeamJoinStatus {
+  isMember: boolean;
+  role: TeamMemberRole | null;
+  requestStatus: 'pending' | 'approved' | null;
+  allowJoinRequests: boolean;
+}
+
+export async function apiGetPublicTeamJoinStatus(
+  token: string,
+  slug: string
+): Promise<PublicTeamJoinStatus> {
+  const res = await fetch(`/api/public-teams/${encodeURIComponent(slug)}/join-status`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseApiResponse<PublicTeamJoinStatus>(res);
+}
+
+export async function apiRequestJoinTeam(
+  token: string,
+  slug: string,
+  message?: string
+): Promise<{ request: TeamJoinRequest }> {
+  const res = await fetch(`/api/public-teams/${encodeURIComponent(slug)}/join-requests`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ message }),
+  });
+  return parseApiResponse(res);
+}
+
+export async function apiGetTeamJoinRequests(
+  token: string,
+  teamId: string
+): Promise<TeamJoinRequest[]> {
+  const res = await fetch(`/api/teams/${encodeURIComponent(teamId)}/join-requests`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ requests: TeamJoinRequest[] }>(res);
+  return data.requests || [];
+}
+
+export async function apiReviewTeamJoinRequest(
+  token: string,
+  teamId: string,
+  requestId: string,
+  action: 'approve' | 'decline',
+  role: 'editor' | 'viewer' = 'editor'
+): Promise<{ team: TeamWorkspace; request: TeamJoinRequest }> {
+  const res = await fetch(
+    `/api/teams/${encodeURIComponent(teamId)}/join-requests/${encodeURIComponent(requestId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ action, role }),
+    }
+  );
+  return parseApiResponse(res);
 }
 
 export interface AdminManagedTeam {

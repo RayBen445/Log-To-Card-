@@ -1861,6 +1861,9 @@ function MainApp() {
           {route.page === 'team-profile' && route.teamSlug && (
             <TeamProfilePage
               slug={route.teamSlug}
+              isSignedIn={isSignedIn}
+              serverToken={serverToken}
+              onRequireSignIn={() => navigate('signin')}
               onBack={() => navigate(isSignedIn ? 'teams' : 'explore')}
               onOpenCreatorProfile={(username) => navigate('profile', { username })}
             />

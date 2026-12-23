@@ -724,6 +724,18 @@ export interface TeamMember {
   role: TeamMemberRole;
 }
 
+export interface TeamJoinRequest {
+  id: string;
+  userId: string;
+  username: string;
+  fullName: string;
+  profilePhotoUrl?: string;
+  message?: string;
+  status: 'pending' | 'approved' | 'declined';
+  createdAtMs: number;
+  decidedAtMs?: number;
+}
+
 export interface TeamWorkspace {
   id: string;
   name: string;
@@ -739,6 +751,8 @@ export interface TeamWorkspace {
   };
   isPublic?: boolean;
   showMembersPublicly?: boolean;
+  allowJoinRequests?: boolean;
+  pendingJoinRequestsCount?: number;
   isVerified?: boolean;
   verifiedAtMs?: number;
   verifiedSinceLabel?: string;

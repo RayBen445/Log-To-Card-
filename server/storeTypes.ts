@@ -206,6 +206,18 @@ export interface StoredTeamMember {
   role: 'owner' | 'editor' | 'viewer';
 }
 
+export interface StoredTeamJoinRequest {
+  id: string;
+  userId: string;
+  username: string;
+  fullName: string;
+  profilePhotoUrl?: string;
+  message?: string;
+  status: 'pending' | 'approved' | 'declined';
+  createdAtMs: number;
+  decidedAtMs?: number;
+}
+
 export interface StoredTeam {
   id: string;
   name: string;
@@ -221,6 +233,8 @@ export interface StoredTeam {
   };
   isPublic?: boolean;
   showMembersPublicly?: boolean;
+  allowJoinRequests?: boolean;
+  joinRequests?: StoredTeamJoinRequest[];
   isVerified?: boolean;
   verifiedAtMs?: number;
   verifiedByUserId?: string;

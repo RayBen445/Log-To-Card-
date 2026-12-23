@@ -400,3 +400,215 @@ test('custom verifiedSinceLabel (330BC), Team profile, Business-plan verificatio
     await cleanup();
   }
 });
+
+test('team name/handle availability verification, private/public teams, and join requests', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const teamOwner = await signupUser(client, {
+      username: 'studiolead',
+      fullName: 'Studio Lead',
+      email: 'lead@example.com',
+    });
+    const applicant = await signupUser(client, {
+      username: 'designerjoe',
+      fullName: 'Designer Joe',
+      email: 'joe@example.com',
+    });
+
+    // Upgrade team owner to business plan so approving a second member succeeds.
+    const rawStore = await fs.readFile(client.storePath, 'utf8');
+    const store = JSON.parse(rawStore) as StoreData;
+    const ownerRecord = store.users.find((u) => u.id === teamOwner.user.id);
+    assert.ok(ownerRecord);
+    applyUserPlanChange(store, ownerRecord, 'business');
+    await fs.writeFile(client.storePath, JSON.stringify(store, null, 2), 'utf8');
+
+    // Reserved names/handles are rejected by availability check and create endpoint.
+    const reservedCheck = await client.request<{
+      available: boolean;
+      error?: string;
+    }>('GET', '/api/teams/check-availability?name=Admin');
+    assert.equal(reservedCheck.status, 200);
+    assert.equal(reservedCheck.data.available, false);
+
+    const reservedLogoCheck = await client.request<{
+      available: boolean;
+    }>('GET', '/api/teams/check-availability?name=LogToCard');
+    assert.equal(reservedLogoCheck.status, 200);
+    assert.equal(reservedLogoCheck.data.available, false);
+
+    const reservedCreate = await client.request<{ error: string }>('POST', '/api/teams', {
+      token: teamOwner.token,
+      body: { name: 'Valid Team Name', slug: 'admin' },
+    });
+    assert.equal(reservedCreate.status, 409);
+
+    // Fresh team name is available.
+    const freshCheck = await client.request<{
+      available: boolean;
+      normalizedSlug: string;
+    }>('GET', '/api/teams/check-availability?name=Kontyra%20Collective');
+    assert.equal(freshCheck.status, 200);
+    assert.equal(freshCheck.data.available, true);
+    assert.equal(freshCheck.data.normalizedSlug, 'kontyra-collective');
+
+    // Create a public team with join requests enabled.
+    const publicTeamRes = await client.request<{
+      team: { id: string; slug: string; isPublic: boolean; allowJoinRequests: boolean };
+    }>('POST', '/api/teams', {
+      token: teamOwner.token,
+      body: {
+        name: 'Kontyra Collective',
+        bio: 'Design & product studio team.',
+        isPublic: true,
+        allowJoinRequests: true,
+      },
+    });
+    assert.equal(publicTeamRes.status, 201);
+    const pubTeamId = publicTeamRes.data.team.id;
+    const pubTeamSlug = publicTeamRes.data.team.slug;
+    assert.equal(publicTeamRes.data.team.isPublic, true);
+    assert.equal(publicTeamRes.data.team.allowJoinRequests, true);
+
+    // Duplicate team name (case-insensitive) fails availability & returns 409.
+    const dupCheck = await client.request<{ available: boolean }>(
+      'GET',
+      '/api/teams/check-availability?name=kontyra%20collective'
+    );
+    assert.equal(dupCheck.status, 200);
+    assert.equal(dupCheck.data.available, false);
+
+    const dupCreate = await client.request<{ error: string }>('POST', '/api/teams', {
+      token: applicant.token,
+      body: { name: 'kontyra collective' },
+    });
+    assert.equal(dupCreate.status, 409);
+
+    // Private team is hidden from public team profile endpoint.
+    const privateTeamRes = await client.request<{
+      team: { id: string; slug: string; isPublic: boolean; allowJoinRequests: boolean };
+    }>('POST', '/api/teams', {
+      token: teamOwner.token,
+      body: { name: 'Secret Vault Team', isPublic: false },
+    });
+    assert.equal(privateTeamRes.status, 201);
+    assert.equal(privateTeamRes.data.team.isPublic, false);
+    assert.equal(privateTeamRes.data.team.allowJoinRequests, false);
+
+    const privateLookup = await client.request(
+      'GET',
+      `/api/public-teams/${privateTeamRes.data.team.slug}`
+    );
+    assert.equal(privateLookup.status, 404);
+
+    // Applicant checks join status on public team -> not a member, no request.
+    const statusBefore = await client.request<{
+      isMember: boolean;
+      requestStatus: string | null;
+      allowJoinRequests: boolean;
+    }>('GET', `/api/public-teams/${pubTeamSlug}/join-status`, { token: applicant.token });
+    assert.equal(statusBefore.status, 200);
+    assert.equal(statusBefore.data.isMember, false);
+    assert.equal(statusBefore.data.requestStatus, null);
+    assert.equal(statusBefore.data.allowJoinRequests, true);
+
+    // Applicant sends join request.
+    const reqRes = await client.request<{
+      request: { id: string; status: string; username: string };
+    }>('POST', `/api/public-teams/${pubTeamSlug}/join-requests`, {
+      token: applicant.token,
+      body: { message: 'Would love to collaborate on cards!' },
+    });
+    assert.equal(reqRes.status, 201);
+    assert.equal(reqRes.data.request.status, 'pending');
+    const requestId = reqRes.data.request.id;
+
+    // Duplicate pending request is rejected.
+    const dupReq = await client.request<{ error: string }>(
+      'POST',
+      `/api/public-teams/${pubTeamSlug}/join-requests`,
+      { token: applicant.token, body: { message: 'Checking again' } }
+    );
+    assert.equal(dupReq.status, 409);
+
+    // Join status now shows pending.
+    const statusPending = await client.request<{
+      isMember: boolean;
+      requestStatus: string | null;
+    }>('GET', `/api/public-teams/${pubTeamSlug}/join-status`, { token: applicant.token });
+    assert.equal(statusPending.status, 200);
+    assert.equal(statusPending.data.isMember, false);
+    assert.equal(statusPending.data.requestStatus, 'pending');
+
+    // Non-owner cannot list join requests.
+    const listForbidden = await client.request(
+      'GET',
+      `/api/teams/${pubTeamId}/join-requests`,
+      { token: applicant.token }
+    );
+    assert.equal(listForbidden.status, 403);
+
+    // Owner sees pending request and approves applicant as editor.
+    const listOwner = await client.request<{
+      requests: Array<{ id: string; status: string; username: string }>;
+    }>('GET', `/api/teams/${pubTeamId}/join-requests`, { token: teamOwner.token });
+    assert.equal(listOwner.status, 200);
+    assert.equal(listOwner.data.requests.length, 1);
+    assert.equal(listOwner.data.requests[0].username, 'designerjoe');
+
+    const approveRes = await client.request<{
+      request: { status: string };
+      team: { members: Array<{ userId: string; role: string }> };
+    }>('PATCH', `/api/teams/${pubTeamId}/join-requests/${requestId}`, {
+      token: teamOwner.token,
+      body: { action: 'approve', role: 'editor' },
+    });
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.data.request.status, 'approved');
+    const addedMember = approveRes.data.team.members.find(
+      (m) => m.userId === applicant.user.id
+    );
+    assert.equal(addedMember?.role, 'editor');
+
+    // Applicant join status now shows member & receives notification.
+    const statusMember = await client.request<{
+      isMember: boolean;
+      role: string | null;
+      requestStatus: string | null;
+    }>('GET', `/api/public-teams/${pubTeamSlug}/join-status`, { token: applicant.token });
+    assert.equal(statusMember.status, 200);
+    assert.equal(statusMember.data.isMember, true);
+    assert.equal(statusMember.data.role, 'editor');
+    assert.equal(statusMember.data.requestStatus, 'approved');
+
+    const applicantNotifs = await client.request<{
+      notifications: Array<{ title: string }>;
+    }>('GET', '/api/notifications', { token: applicant.token });
+    assert.equal(applicantNotifs.status, 200);
+    assert.ok(
+      applicantNotifs.data.notifications.some((n) => /team|approved|joined/i.test(n.title))
+    );
+
+    // Disabling allowJoinRequests blocks new join requests with 403.
+    const outsider = await signupUser(client, {
+      username: 'outsiderdev',
+      fullName: 'Outsider Dev',
+      email: 'outsider@example.com',
+    });
+    const disableReq = await client.request('PATCH', `/api/teams/${pubTeamId}`, {
+      token: teamOwner.token,
+      body: { allowJoinRequests: false },
+    });
+    assert.equal(disableReq.status, 200);
+
+    const blockedReq = await client.request<{ error: string }>(
+      'POST',
+      `/api/public-teams/${pubTeamSlug}/join-requests`,
+      { token: outsider.token, body: { message: 'Please let me in' } }
+    );
+    assert.equal(blockedReq.status, 403);
+  } finally {
+    await cleanup();
+  }
+});
+

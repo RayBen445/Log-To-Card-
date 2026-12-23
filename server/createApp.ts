@@ -1199,6 +1199,135 @@ function ensureUniqueTeamSlug(store: StoreData, desired: string, excludeTeamId?:
   return candidate;
 }
 
+const RESERVED_TEAM_SLUGS = new Set([
+  'admin',
+  'api',
+  'app',
+  'account',
+  'brand-kit',
+  'changelog',
+  'close-friends',
+  'credits',
+  'dashboard',
+  'docs',
+  'embed',
+  'explore',
+  'feedback',
+  'help',
+  'home',
+  'inbox',
+  'kontyra',
+  'logtocard',
+  'marketplace',
+  'official',
+  'owner',
+  'pricing',
+  'privacy',
+  'scratch',
+  'settings',
+  'signin',
+  'signup',
+  'studio',
+  'support',
+  'team',
+  'teams',
+  'terms',
+]);
+
+function checkTeamAvailability(
+  store: StoreData,
+  rawName: string,
+  rawSlug: string,
+  excludeTeamId?: string
+): {
+  nameValid: boolean;
+  nameAvailable: boolean;
+  slugValid: boolean;
+  slugAvailable: boolean;
+  normalizedSlug: string;
+  available: boolean;
+  error?: string;
+} {
+  const name = rawName.trim().replace(/\s+/g, ' ');
+  const normalizedSlug = rawSlug.trim()
+    ? slugifyTeamName(rawSlug)
+    : name
+      ? slugifyTeamName(name)
+      : '';
+
+  if (name && name.length < 2) {
+    return {
+      nameValid: false,
+      nameAvailable: false,
+      slugValid: false,
+      slugAvailable: false,
+      normalizedSlug,
+      available: false,
+      error: 'Team name must be at least 2 characters.',
+    };
+  }
+  if (name.length > 60) {
+    return {
+      nameValid: false,
+      nameAvailable: false,
+      slugValid: false,
+      slugAvailable: false,
+      normalizedSlug,
+      available: false,
+      error: 'Team name must be 60 characters or fewer.',
+    };
+  }
+  if (normalizedSlug && normalizedSlug.length < 2) {
+    return {
+      nameValid: true,
+      nameAvailable: true,
+      slugValid: false,
+      slugAvailable: false,
+      normalizedSlug,
+      available: false,
+      error: 'Team handle must be at least 2 characters.',
+    };
+  }
+  if (normalizedSlug && RESERVED_TEAM_SLUGS.has(normalizedSlug)) {
+    return {
+      nameValid: true,
+      nameAvailable: true,
+      slugValid: false,
+      slugAvailable: false,
+      normalizedSlug,
+      available: false,
+      error: `"${normalizedSlug}" is a reserved name. Choose another.`,
+    };
+  }
+  const lowerName = name.toLowerCase();
+  const nameTaken = Boolean(
+    name &&
+      store.teams.some(
+        (t) => t.id !== excludeTeamId && t.name.trim().toLowerCase() === lowerName
+      )
+  );
+  const slugTaken = Boolean(
+    normalizedSlug &&
+      store.teams.some(
+        (t) => t.id !== excludeTeamId && getTeamSlugBase(t) === normalizedSlug
+      )
+  );
+
+  let error: string | undefined;
+  if (nameTaken) error = `Team name "${name}" is already taken.`;
+  else if (slugTaken) error = `Team handle "/team/${normalizedSlug}" is already taken.`;
+
+  return {
+    nameValid: !name || name.length >= 2,
+    nameAvailable: !nameTaken,
+    slugValid: !normalizedSlug || (normalizedSlug.length >= 2 && !RESERVED_TEAM_SLUGS.has(normalizedSlug)),
+    slugAvailable: !slugTaken,
+    normalizedSlug,
+    available: !nameTaken && !slugTaken && (!name || name.length >= 2) && (!normalizedSlug || !RESERVED_TEAM_SLUGS.has(normalizedSlug)),
+    error,
+  };
+}
+
 function isTeamVerifiedAccount(
   team: StoredTeam,
   owner?: StoredUser | null,
@@ -1218,6 +1347,9 @@ function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Dat
   const teamCards = store.cards.filter((c) => c.teamId === team.id);
   const folderCount = store.folders.filter((f) => f.teamId === team.id).length;
   const publicCardCount = teamCards.filter((c) => c.visibility === 'public' && !c.archived).length;
+  const pendingJoinRequestsCount = (team.joinRequests || []).filter(
+    (r) => r.status === 'pending'
+  ).length;
   return {
     ...team,
     slug: getTeamSlugBase(team),
@@ -1231,6 +1363,8 @@ function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Dat
     socialLinks: team.socialLinks || {},
     isPublic: team.isPublic !== false,
     showMembersPublicly: team.showMembersPublicly !== false,
+    allowJoinRequests: team.allowJoinRequests !== false,
+    pendingJoinRequestsCount,
     ownerPlan,
     isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
     verifiedAtMs: team.verifiedAtMs,
@@ -5763,6 +5897,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
   );
 
+  app.get('/api/teams/check-availability', async (req: Request, res: Response) => {
+    const rawName = typeof req.query['name'] === 'string' ? req.query['name'] : '';
+    const rawSlug = typeof req.query['slug'] === 'string' ? req.query['slug'] : '';
+    const excludeTeamId =
+      typeof req.query['excludeTeamId'] === 'string' ? req.query['excludeTeamId'] : undefined;
+    const store = await readStoreAsync();
+    const result = checkTeamAvailability(store, rawName, rawSlug, excludeTeamId);
+    res.json(result);
+  });
+
   app.post(
     '/api/teams',
     (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
@@ -5775,7 +5919,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const username = req.authUser.username;
       const fullName = req.authUser.fullName;
       const body = (req.body || {}) as Record<string, unknown>;
-      const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 60) : '';
+      const name = typeof body['name'] === 'string' ? body['name'].trim().replace(/\s+/g, ' ').slice(0, 60) : '';
       if (name.length < 2) {
         res.status(400).json({ error: 'Team name must be at least 2 characters.' });
         return;
@@ -5787,15 +5931,23 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const bio =
         typeof body['bio'] === 'string' ? body['bio'].trim().slice(0, 280) : '';
 
-      const team = await withStoreLock((store) => {
-        const slug = ensureUniqueTeamSlug(store, requestedSlug);
+      const result = await withStoreLock((store) => {
+        const availability = checkTeamAvailability(store, name, requestedSlug);
+        if (!availability.available) {
+          return {
+            errorStatus: availability.nameAvailable && availability.slugAvailable ? 400 : 409,
+            error: availability.error || 'Team name or handle is unavailable.',
+          } as const;
+        }
         const created: StoredTeam = {
           id: `team_${crypto.randomBytes(8).toString('hex')}`,
           name,
-          slug,
+          slug: availability.normalizedSlug,
           bio,
           isPublic: body['isPublic'] !== false,
           showMembersPublicly: body['showMembersPublicly'] !== false,
+          allowJoinRequests: body['isPublic'] !== false && body['allowJoinRequests'] !== false,
+          joinRequests: [],
           ownerId: userId,
           members: [
             {
@@ -5809,9 +5961,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           createdAtMs: Date.now(),
         };
         store.teams.push(created);
-        return serializeTeamForWorkspace(store, created);
+        return { team: serializeTeamForWorkspace(store, created) } as const;
       });
-      res.status(201).json({ team });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
     }
   );
 
@@ -5839,9 +5995,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
         if (Object.hasOwn(body, 'name')) {
           const nextName =
-            typeof body['name'] === 'string' ? body['name'].trim().slice(0, 60) : '';
-          if (nextName.length < 2) {
-            return { errorStatus: 400, error: 'Team name must be at least 2 characters.' } as const;
+            typeof body['name'] === 'string' ? body['name'].trim().replace(/\s+/g, ' ').slice(0, 60) : '';
+          const check = checkTeamAvailability(store, nextName, '', team.id);
+          if (!check.nameValid || !check.nameAvailable) {
+            return {
+              errorStatus: check.nameAvailable ? 400 : 409,
+              error: check.error || 'Team name is unavailable.',
+            } as const;
           }
           team.name = nextName;
         }
@@ -5852,16 +6012,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           if (rawSlug.length < 2) {
             return { errorStatus: 400, error: 'Team handle must be at least 2 characters.' } as const;
           }
-          const cleanSlug = slugifyTeamName(rawSlug);
-          const duplicate = store.teams.some(
-            (t) => t.id !== team.id && getTeamSlugBase(t) === cleanSlug
-          );
-          if (duplicate) {
-            return { errorStatus: 409, error: `The team handle "@${cleanSlug}" is already taken.` } as const;
+          const check = checkTeamAvailability(store, '', rawSlug, team.id);
+          if (!check.slugValid || !check.slugAvailable) {
+            return {
+              errorStatus: check.slugAvailable ? 400 : 409,
+              error: check.error || `The team handle "/team/${check.normalizedSlug}" is unavailable.`,
+            } as const;
           }
-          team.slug = cleanSlug;
+          team.slug = check.normalizedSlug;
         } else if (!team.slug) {
           team.slug = ensureUniqueTeamSlug(store, team.name, team.id);
+        }
+
+        if (typeof body['allowJoinRequests'] === 'boolean') {
+          team.allowJoinRequests = body['allowJoinRequests'];
         }
 
         if (Object.hasOwn(body, 'bio')) {
@@ -5935,6 +6099,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
         if (typeof body['isPublic'] === 'boolean') {
           team.isPublic = body['isPublic'];
+          if (!team.isPublic) {
+            team.allowJoinRequests = false;
+          }
         }
         if (typeof body['showMembersPublicly'] === 'boolean') {
           team.showMembersPublicly = body['showMembersPublicly'];
@@ -6359,6 +6526,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerUsername: owner?.username || '',
         memberCount: team.members.length,
         showMembersPublicly: team.showMembersPublicly !== false,
+        allowJoinRequests: team.allowJoinRequests !== false,
         publicCount: publicCards.length,
         totalLikes,
         totalViews,
@@ -6369,6 +6537,208 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       cards: publicCards,
     });
   });
+
+  app.get(
+    '/api/public-teams/:slug/join-status',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const clean = slugifyTeamName(String(req.params['slug'] || ''));
+      const store = await readStoreAsync();
+      const team = store.teams.find(
+        (t) => getTeamSlugBase(t) === clean || t.id === req.params['slug']
+      );
+      if (!team || team.isPublic === false) {
+        res.status(404).json({ error: 'Team profile not found.' });
+        return;
+      }
+      const member = team.members.find((m) => m.userId === req.authUser?.id);
+      const pending = (team.joinRequests || []).find(
+        (r) => r.userId === req.authUser?.id && r.status === 'pending'
+      );
+      res.json({
+        isMember: Boolean(member),
+        role: member?.role || null,
+        requestStatus: member ? 'approved' : pending ? 'pending' : null,
+        allowJoinRequests: team.allowJoinRequests !== false,
+      });
+    }
+  );
+
+  app.post(
+    '/api/public-teams/:slug/join-requests',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const user = req.authUser;
+      const clean = slugifyTeamName(String(req.params['slug'] || ''));
+      const body = (req.body || {}) as Record<string, unknown>;
+      const message =
+        typeof body['message'] === 'string' ? body['message'].trim().slice(0, 200) : '';
+
+      const result = await withStoreLock((store) => {
+        const team = store.teams.find(
+          (t) => getTeamSlugBase(t) === clean || t.id === req.params['slug']
+        );
+        if (!team || team.isPublic === false) {
+          return { errorStatus: 404, error: 'Team profile not found.' } as const;
+        }
+        if (team.allowJoinRequests === false) {
+          return { errorStatus: 403, error: 'This team is not accepting join requests.' } as const;
+        }
+        if (team.members.some((m) => m.userId === user.id)) {
+          return { errorStatus: 409, error: 'You are already a member of this team.' } as const;
+        }
+        if (!team.joinRequests) team.joinRequests = [];
+        if (team.joinRequests.some((r) => r.userId === user.id && r.status === 'pending')) {
+          return { errorStatus: 409, error: 'You already have a pending join request.' } as const;
+        }
+        const requestRecord = {
+          id: `tjr_${crypto.randomBytes(8).toString('hex')}`,
+          userId: user.id,
+          username: user.username,
+          fullName: user.fullName,
+          profilePhotoUrl: user.profilePhotoUrl || '',
+          message: message || undefined,
+          status: 'pending' as const,
+          createdAtMs: Date.now(),
+        };
+        team.joinRequests.unshift(requestRecord);
+        createNotification(store, {
+          userId: team.ownerId,
+          type: 'team_membership',
+          title: `Join request for ${team.name}`,
+          message: `@${user.username} requested to join ${team.name}.`,
+          referenceId: team.id,
+        });
+        return { request: requestRecord } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
+    }
+  );
+
+  app.get(
+    '/api/teams/:id/join-requests',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const teamId = String(req.params['id'] || '');
+      const store = await readStoreAsync();
+      const team = store.teams.find((t) => t.id === teamId);
+      if (!team) {
+        res.status(404).json({ error: 'Team not found.' });
+        return;
+      }
+      if (team.ownerId !== req.authUser.id) {
+        res.status(403).json({ error: 'Only the team owner can view join requests.' });
+        return;
+      }
+      res.json({ requests: team.joinRequests || [] });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:id/join-requests/:requestId',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const teamId = String(req.params['id'] || '');
+      const requestId = String(req.params['requestId'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const action = body['action'] === 'approve' ? 'approve' : body['action'] === 'decline' ? 'decline' : null;
+      const role: 'editor' | 'viewer' = body['role'] === 'viewer' ? 'viewer' : 'editor';
+      if (!action) {
+        res.status(400).json({ error: 'Action must be "approve" or "decline".' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const team = store.teams.find((t) => t.id === teamId);
+        if (!team) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        if (team.ownerId !== userId) {
+          return { errorStatus: 403, error: 'Only the team owner can review join requests.' } as const;
+        }
+        const reqItem = (team.joinRequests || []).find((r) => r.id === requestId);
+        if (!reqItem || reqItem.status !== 'pending') {
+          return { errorStatus: 404, error: 'Pending join request not found.' } as const;
+        }
+        const now = Date.now();
+        if (action === 'approve') {
+          const teamOwner = store.users.find((u) => u.id === team.ownerId);
+          const cfg = normalizePlatformConfig(store.platformConfig);
+          const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
+          if (teamOwner?.plan !== 'business') {
+            return {
+              errorStatus: 403,
+              error: `Shared teams of up to ${memberCap} members require a Business plan.`,
+            } as const;
+          }
+          if (!team.members.some((m) => m.userId === reqItem.userId)) {
+            if (team.members.length >= memberCap) {
+              return {
+                errorStatus: 403,
+                error: `Business team workspaces include up to ${memberCap} members.`,
+              } as const;
+            }
+            const invited = store.users.find((u) => u.id === reqItem.userId);
+            team.members.push({
+              userId: reqItem.userId,
+              username: invited?.username || reqItem.username,
+              fullName: invited?.fullName || reqItem.fullName,
+              role,
+            });
+          }
+          reqItem.status = 'approved';
+          reqItem.decidedAtMs = now;
+          createNotification(store, {
+            userId: reqItem.userId,
+            type: 'team_membership',
+            title: `Approved to join ${team.name}`,
+            message: `Your request to join ${team.name} was approved as a ${role}.`,
+            referenceId: team.id,
+          });
+        } else {
+          reqItem.status = 'declined';
+          reqItem.decidedAtMs = now;
+          createNotification(store, {
+            userId: reqItem.userId,
+            type: 'team_membership',
+            title: `Request declined for ${team.name}`,
+            message: `Your request to join ${team.name} was declined.`,
+            referenceId: team.id,
+          });
+        }
+        return {
+          team: serializeTeamForWorkspace(store, team, now),
+          request: reqItem,
+        } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
 
   // --- Public Creator Profiles API ---
   app.get('/api/creators/:username', async (req: Request, res: Response) => {

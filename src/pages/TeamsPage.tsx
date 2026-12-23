@@ -10,6 +10,7 @@ import {
   Globe,
   Link2,
   Loader2,
+  Lock,
   Palette,
   Plus,
   Save,
@@ -20,14 +21,17 @@ import {
 } from 'lucide-react';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import {
+  apiCheckTeamAvailability,
   apiCreateTeam,
   apiDeleteTeam,
+  apiGetTeamJoinRequests,
   apiInviteTeamMember,
   apiRemoveTeamMember,
+  apiReviewTeamJoinRequest,
   apiUpdateTeam,
   apiUpdateTeamMemberRole,
 } from '../services/cardRepository';
-import { TeamWorkspace } from '../types/card';
+import { TeamJoinRequest, TeamWorkspace } from '../types/card';
 import { WorkspacePlanTier } from '../types/credits';
 
 interface TeamsPageProps {
@@ -71,6 +75,14 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   const [newName, setNewName] = useState('');
   const [newSlug, setNewSlug] = useState('');
   const [newBio, setNewBio] = useState('');
+  const [newIsPublic, setNewIsPublic] = useState(true);
+  const [newAllowJoinRequests, setNewAllowJoinRequests] = useState(true);
+  const [availability, setAvailability] = useState<{
+    checking: boolean;
+    available: boolean;
+    normalizedSlug: string;
+    error?: string;
+  }>({ checking: false, available: true, normalizedSlug: '' });
   const [creating, setCreating] = useState(false);
 
   // Feedback
@@ -92,12 +104,15 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   const [linkedin, setLinkedin] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [showMembersPublicly, setShowMembersPublicly] = useState(true);
+  const [allowJoinRequests, setAllowJoinRequests] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Member invite state
+  // Member invite & join requests state
   const [inviteIdentifier, setInviteIdentifier] = useState('');
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [memberBusy, setMemberBusy] = useState<string | null>(null);
+  const [joinRequests, setJoinRequests] = useState<TeamJoinRequest[]>([]);
+  const [approveRole, setApproveRole] = useState<'editor' | 'viewer'>('editor');
 
   // Delete modal/panel state
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -130,10 +145,63 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
     setLinkedin(selectedTeam.socialLinks?.linkedin || '');
     setIsPublic(selectedTeam.isPublic !== false);
     setShowMembersPublicly(selectedTeam.showMembersPublicly !== false);
+    setAllowJoinRequests(selectedTeam.allowJoinRequests !== false);
     setDeleteOpen(false);
     setDeleteConfirmText('');
     setDeleteCardAction('move');
   }, [selectedTeam]);
+
+  // Live debounced team name/handle availability check (like username check)
+  useEffect(() => {
+    if (!showCreate) return;
+    const trimmedName = newName.trim();
+    const trimmedSlug = newSlug.trim();
+    if (!trimmedName && !trimmedSlug) {
+      setAvailability({ checking: false, available: true, normalizedSlug: '' });
+      return;
+    }
+    let active = true;
+    setAvailability((prev) => ({ ...prev, checking: true }));
+    const timer = window.setTimeout(() => {
+      apiCheckTeamAvailability({ name: trimmedName, slug: trimmedSlug })
+        .then((res) => {
+          if (active) {
+            setAvailability({
+              checking: false,
+              available: res.available,
+              normalizedSlug: res.normalizedSlug,
+              error: res.error,
+            });
+          }
+        })
+        .catch(() => {
+          if (active) setAvailability({ checking: false, available: true, normalizedSlug: '' });
+        });
+    }, 260);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [showCreate, newName, newSlug]);
+
+  // Load pending join requests for team owner
+  useEffect(() => {
+    if (!selectedTeam || !isOwner) {
+      setJoinRequests([]);
+      return;
+    }
+    let active = true;
+    apiGetTeamJoinRequests(token, selectedTeam.id)
+      .then((list) => {
+        if (active) setJoinRequests(list);
+      })
+      .catch(() => {
+        if (active) setJoinRequests([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, selectedTeam, isOwner]);
 
   const showToast = (msg: string) => {
     setErrorMessage(null);
@@ -147,22 +215,26 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
 
   const handleCreateTeam = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim() || !availability.available) return;
     setCreating(true);
     setErrorMessage(null);
     try {
       const created = await apiCreateTeam(token, newName.trim(), {
         slug: newSlug.trim() || undefined,
         bio: newBio.trim() || undefined,
+        isPublic: newIsPublic,
+        allowJoinRequests: newIsPublic ? newAllowJoinRequests : false,
       });
       await onRefreshTeams();
       setSelectedTeamId(created.id);
       setNewName('');
       setNewSlug('');
       setNewBio('');
+      setNewIsPublic(true);
+      setNewAllowJoinRequests(true);
       setShowCreate(false);
       setTab('profile');
-      showToast(`Created team "${created.name}".`);
+      showToast(`Created ${newIsPublic ? 'public' : 'private'} team "${created.name}".`);
     } catch (err) {
       showError(err, 'Could not create team.');
     } finally {
@@ -190,6 +262,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
         },
         isPublic,
         showMembersPublicly,
+        allowJoinRequests,
       });
       await onRefreshTeams();
       showToast('Team profile saved.');
@@ -197,6 +270,36 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
       showError(err, 'Could not save team profile.');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleReviewJoinRequest = async (
+    requestId: string,
+    action: 'approve' | 'decline',
+    username: string
+  ) => {
+    if (!selectedTeam) return;
+    setMemberBusy(`jr:${requestId}`);
+    setErrorMessage(null);
+    try {
+      await apiReviewTeamJoinRequest(token, selectedTeam.id, requestId, action, approveRole);
+      setJoinRequests((prev) =>
+        prev.map((r) =>
+          r.id === requestId
+            ? { ...r, status: action === 'approve' ? 'approved' : 'declined' }
+            : r
+        )
+      );
+      await onRefreshTeams();
+      showToast(
+        action === 'approve'
+          ? `Approved @${username} as ${approveRole}.`
+          : `Declined join request from @${username}.`
+      );
+    } catch (err) {
+      showError(err, 'Could not review join request.');
+    } finally {
+      setMemberBusy(null);
     }
   };
 
@@ -393,6 +496,27 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
               />
             </div>
             <div className="sm:col-span-2">
+              {newName.trim().length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {availability.checking ? (
+                    <span className="inline-flex items-center gap-1 text-zinc-500">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Checking availability…
+                    </span>
+                  ) : availability.available ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                      <Check className="h-3.5 w-3.5" />
+                      Available as <span className="font-mono">/team/{availability.normalizedSlug}</span>
+                    </span>
+                  ) : (
+                    <span className="font-medium text-red-600 dark:text-red-400">
+                      {availability.error || 'Team name or handle is unavailable.'}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Short bio (optional)
               </label>
@@ -405,6 +529,44 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                 className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
               />
             </div>
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
+              <div className="inline-flex rounded-lg border border-zinc-300 p-0.5 dark:border-[#3F3F46]">
+                <button
+                  type="button"
+                  onClick={() => setNewIsPublic(true)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    newIsPublic
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  Public Team
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewIsPublic(false)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    !newIsPublic
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  Private Team
+                </button>
+              </div>
+              {newIsPublic && (
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={newAllowJoinRequests}
+                    onChange={(e) => setNewAllowJoinRequests(e.target.checked)}
+                  />
+                  Allow users to request to join
+                </label>
+              )}
+            </div>
           </div>
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
@@ -416,7 +578,12 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
             </button>
             <button
               type="submit"
-              disabled={creating || newName.trim().length < 2}
+              disabled={
+                creating ||
+                newName.trim().length < 2 ||
+                availability.checking ||
+                !availability.available
+              }
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
             >
               {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -492,12 +659,22 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                       )}
                     </div>
                     <div
-                      className={`mt-0.5 truncate font-mono text-[11px] ${
+                      className={`mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] ${
                         selected ? 'text-white/75 dark:text-zinc-600' : 'text-zinc-500'
                       }`}
                     >
-                      {role} · {team.members.length} member{team.members.length === 1 ? '' : 's'} ·{' '}
-                      {team.cardCount ?? 0} card{(team.cardCount ?? 0) === 1 ? '' : 's'}
+                      <span className="inline-flex shrink-0 items-center gap-0.5">
+                        {team.isPublic === false ? (
+                          <Lock className="h-2.5 w-2.5" />
+                        ) : (
+                          <Globe className="h-2.5 w-2.5" />
+                        )}
+                        {team.isPublic === false ? 'Private' : 'Public'}
+                      </span>
+                      <span>·</span>
+                      <span className="truncate">
+                        {role} · {team.members.length} member{team.members.length === 1 ? '' : 's'}
+                      </span>
                     </div>
                   </div>
                 </button>
@@ -544,6 +721,20 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         )}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-zinc-500">
+                        <span className="inline-flex items-center gap-1 rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-700 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-300">
+                          {selectedTeam.isPublic === false ? (
+                            <>
+                              <Lock className="h-2.5 w-2.5" />
+                              Private Team
+                            </>
+                          ) : (
+                            <>
+                              <Globe className="h-2.5 w-2.5" />
+                              Public Team
+                            </>
+                          )}
+                        </span>
+                        <span>·</span>
                         <span>/team/{selectedTeam.slug || selectedTeam.id}</span>
                         <span>·</span>
                         <span>{selectedTeam.cardCount ?? 0} cards</span>
@@ -624,11 +815,18 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                 <div className="mt-5 flex gap-1 border-b border-zinc-200 dark:border-[#27272A]">
                   {(
                     [
-                      { id: 'profile', label: 'Profile', Icon: Globe },
-                      { id: 'members', label: `Members (${selectedTeam.members.length})`, Icon: Users },
-                      { id: 'settings', label: 'Settings & Danger', Icon: FolderOpen },
+                      { id: 'profile', label: 'Profile', Icon: Globe, badge: 0 },
+                      {
+                        id: 'members',
+                        label: `Members (${selectedTeam.members.length})`,
+                        Icon: Users,
+                        badge: isOwner
+                          ? joinRequests.filter((r) => r.status === 'pending').length
+                          : selectedTeam.pendingJoinRequestsCount ?? 0,
+                      },
+                      { id: 'settings', label: 'Settings & Danger', Icon: FolderOpen, badge: 0 },
                     ] as const
-                  ).map(({ id, label, Icon }) => (
+                  ).map(({ id, label, Icon, badge }) => (
                     <button
                       key={id}
                       type="button"
@@ -641,6 +839,11 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                     >
                       <Icon className="h-3.5 w-3.5" />
                       {label}
+                      {badge > 0 && (
+                        <span className="rounded-full bg-amber-500 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white">
+                          {badge}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -810,6 +1013,15 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                       />
                       Show members on public profile
                     </label>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      <input
+                        type="checkbox"
+                        disabled={!isOwner || !isPublic}
+                        checked={allowJoinRequests}
+                        onChange={(e) => setAllowJoinRequests(e.target.checked)}
+                      />
+                      Allow join requests on public profile
+                    </label>
                   </div>
 
                   {isOwner && (
@@ -864,6 +1076,88 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         Invite
                       </button>
                     </form>
+                  )}
+
+                  {isOwner && joinRequests.filter((r) => r.status === 'pending').length > 0 && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-xs font-semibold text-amber-800 dark:text-amber-200">
+                          Pending Join Requests (
+                          {joinRequests.filter((r) => r.status === 'pending').length})
+                        </h4>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
+                          Approve as
+                          <select
+                            value={approveRole}
+                            onChange={(e) =>
+                              setApproveRole(e.target.value as 'editor' | 'viewer')
+                            }
+                            className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-[#3F3F46] dark:bg-[#09090B]"
+                          >
+                            <option value="editor">Editor</option>
+                            <option value="viewer">Viewer</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="space-y-2">
+                        {joinRequests
+                          .filter((r) => r.status === 'pending')
+                          .map((req) => (
+                            <div
+                              key={req.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                            >
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenCreatorProfile(req.username)}
+                                  className="text-xs font-semibold text-zinc-950 hover:underline dark:text-white cursor-pointer"
+                                >
+                                  {req.fullName}{' '}
+                                  <span className="font-mono font-normal text-zinc-500">
+                                    @{req.username}
+                                  </span>
+                                </button>
+                                {req.message && (
+                                  <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">
+                                    “{req.message}”
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={memberBusy === `jr:${req.id}`}
+                                  onClick={() =>
+                                    void handleReviewJoinRequest(
+                                      req.id,
+                                      'approve',
+                                      req.username
+                                    )
+                                  }
+                                  className="min-h-7 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={memberBusy === `jr:${req.id}`}
+                                  onClick={() =>
+                                    void handleReviewJoinRequest(
+                                      req.id,
+                                      'decline',
+                                      req.username
+                                    )
+                                  }
+                                  className="min-h-7 rounded-md border border-zinc-300 px-2.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-[#3F3F46] dark:text-zinc-300 cursor-pointer"
+                                >
+                                  Decline
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
                   )}
 
                   <div className="divide-y divide-zinc-100 dark:divide-[#27272A]">
