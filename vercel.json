@@ -5,7 +5,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 30,
-      "includeFiles": "{firebase-applet-config.json,server/**/*.ts,src/data/changelogs.ts,src/data/legalVersions.ts,src/types/card.ts,src/types/credits.ts}"
+      "includeFiles": "{firebase-applet-config.json,server/**/*.ts,src/data/changelogs.ts,src/data/legalVersions.ts,src/types/card.ts,src/types/credits.ts,public/og-card.png}"
     }
   },
   "rewrites": [
@@ -28,6 +28,14 @@
     {
       "source": "/image/(.*)",
       "destination": "/api/index?__vpath=/image/$1"
+    },
+    {
+      "source": "/social/og-card.png",
+      "destination": "/api/index?__vpath=/social/og-card.png"
+    },
+    {
+      "source": "/social/og-card",
+      "destination": "/api/index?__vpath=/social/og-card"
     },
     {
       "source": "/changelog/(.*)",

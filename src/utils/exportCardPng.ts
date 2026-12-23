@@ -286,7 +286,7 @@ function resolveAbsoluteActionUrl(raw?: string | null, fallbackPath = '/'): stri
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://logtocard.com';
+      : 'https://logtocard.kontyra.name.ng';
   if (!safe) {
     return `${origin}${fallbackPath.startsWith('/') ? fallbackPath : `/${fallbackPath}`}`;
   }

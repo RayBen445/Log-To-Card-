@@ -21,7 +21,7 @@ export const EmbedCodeModal: React.FC<EmbedCodeModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://logtocard.com';
+    typeof window !== 'undefined' ? window.location.origin : 'https://logtocard.kontyra.name.ng';
   const embedPath =
     embedType === 'scratch'
       ? `/embed/scratch/${encodeURIComponent(cardId)}`
