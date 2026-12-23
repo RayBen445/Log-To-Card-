@@ -1731,4 +1731,140 @@ test('delegated admin role management, person report wording, and cover focus po
   }
 });
 
+test('saving cards supports near-4MB PNG uploads, remixed image layers, and blocks unauthorized layers', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const alice = await signupUser(client, {
+      username: 'alice_save',
+      fullName: 'Alice Save',
+      email: 'alice-save@example.com',
+    });
+    const bob = await signupUser(client, {
+      username: 'bob_save',
+      fullName: 'Bob Save',
+      email: 'bob-save@example.com',
+    });
+
+    // 1. Upload a 3.9 MB PNG payload (>5MB base64 JSON) -> must succeed instead of 413
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bigPng = Buffer.concat([pngMagic, Buffer.alloc(3_900_000, 0x41)]);
+    const bigUpload = await client.request<{ imageKey: string; imageUrl: string }>(
+      'POST',
+      '/api/media/upload',
+      {
+        token: alice.token,
+        body: { pngBase64: `data:image/png;base64,${bigPng.toString('base64')}` },
+      }
+    );
+    assert.equal(bigUpload.status, 201);
+    assert.ok(bigUpload.data.imageKey);
+
+    // 2. Upload an image layer asset for Alice and save a public card
+    const tinyPng = Buffer.concat([pngMagic, Buffer.alloc(64, 0x42)]);
+    const assetUpload = await client.request<{ assetKey: string; assetUrl: string }>(
+      'POST',
+      '/api/media/upload-asset',
+      {
+        token: alice.token,
+        body: { imageBase64: `data:image/png;base64,${tinyPng.toString('base64')}` },
+      }
+    );
+    assert.equal(assetUpload.status, 201);
+
+    const sampleLayer = {
+      id: 'layer_1',
+      name: 'Photo Layer',
+      imageUrl: assetUpload.data.assetUrl,
+      assetKey: assetUpload.data.assetKey,
+      x: 50,
+      y: 50,
+      width: 40,
+      height: 40,
+      fit: 'cover',
+      rotation: 0,
+      opacity: 1,
+      effects: {
+        blur: 0,
+        brightness: 100,
+        contrast: 100,
+        saturation: 100,
+        grayscale: 0,
+        overlayOpacity: 0,
+      },
+    };
+
+    const aliceCard = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: alice.token,
+      body: {
+        quote: 'Original layered milestone',
+        author: '@alice_save',
+        theme: 'midnight-dark',
+        font: 'sans',
+        aspectRatio: '1:1',
+        visibility: 'public',
+        imageKey: bigUpload.data.imageKey,
+        imageUrl: bigUpload.data.imageUrl,
+        imageMedia: { imageLayers: [sampleLayer] },
+      },
+    });
+    assert.equal(aliceCard.status, 201);
+
+    // 3. Unauthorized arbitrary foreign layer without valid remix still rejected with 400
+    const blockedUnowned = await client.request('POST', '/api/cards', {
+      token: bob.token,
+      body: {
+        quote: 'Injected layer test',
+        author: '@bob_save',
+        theme: 'midnight-dark',
+        font: 'sans',
+        aspectRatio: '1:1',
+        imageMedia: { imageLayers: [sampleLayer] },
+      },
+    });
+    assert.equal(blockedUnowned.status, 400);
+
+    // 4. Saving a genuine remix of Alice's public card preserves the layer and updates cleanly
+    const bobRemix = await client.request<{ card: { id: string; imageMedia?: { imageLayers?: unknown[] } } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: bob.token,
+        body: {
+          quote: 'Remixed layered milestone',
+          author: '@bob_save',
+          theme: 'midnight-dark',
+          font: 'sans',
+          aspectRatio: '1:1',
+          remixedFrom: aliceCard.data.card.id,
+          imageMedia: { imageLayers: [sampleLayer] },
+        },
+      }
+    );
+    assert.equal(bobRemix.status, 201);
+    assert.equal(bobRemix.data.card.imageMedia?.imageLayers?.length, 1);
+
+    const bobUpdate = await client.request<{ card: { quote: string; imageMedia?: { imageLayers?: unknown[] } } }>(
+      'PUT',
+      `/api/cards/${bobRemix.data.card.id}`,
+      {
+        token: bob.token,
+        body: {
+          quote: 'Updated remixed milestone',
+          author: '@bob_save',
+          theme: 'midnight-dark',
+          font: 'sans',
+          aspectRatio: '1:1',
+          imageMedia: { imageLayers: [sampleLayer] },
+        },
+      }
+    );
+    assert.equal(bobUpdate.status, 200);
+    assert.equal(bobUpdate.data.card.quote, 'Updated remixed milestone');
+    assert.equal(bobUpdate.data.card.imageMedia?.imageLayers?.length, 1);
+  } finally {
+    await cleanup();
+  }
+});
+
+
 

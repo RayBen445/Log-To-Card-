@@ -42,7 +42,7 @@ service cloud.firestore {
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
         && data.plan is string
-        && data.plan in ['starter', 'pro']
+        && data.plan in ['starter', 'pro', 'business']
         && data.customWatermark is string
         && data.customWatermark.size() <= 48
         && data.createdAt is timestamp
@@ -62,6 +62,63 @@ service cloud.firestore {
         && data.displayName.size() <= 100
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedCardTheme(theme) {
+      return theme is string && theme in [
+        'midnight-dark',
+        'warm-paper',
+        'glass-gradient',
+        'bold-monochrome',
+        'ocean-dusk',
+        'citrus-pop',
+        'blueprint',
+        'rose-clay',
+        'festive-snowfall',
+        'festive-pine',
+        'festive-crimson',
+        'festive-champagne',
+        'pro-obsidian-brass',
+        'pro-nordic-frost',
+        'pro-emerald-atelier',
+        'pro-copper-slate'
+      ];
+    }
+
+    function isValidSavedCardFont(font) {
+      return font is string && font in [
+        'sans',
+        'serif',
+        'mono',
+        'book',
+        'condensed',
+        'fraunces',
+        'cormorant',
+        'bricolage',
+        'ibm-mono'
+      ];
+    }
+
+    function isValidSavedCardOptionalFields(data) {
+      return (!('visibility' in data) || (data.visibility is string && data.visibility in ['private', 'public', 'close_friends', 'early_access']))
+        && (!('customFontFamily' in data) || (data.customFontFamily is string && data.customFontFamily.size() <= 80))
+        && (!('customDimensions' in data) || (
+          data.customDimensions is map
+          && data.customDimensions.keys().hasAll(['width', 'height'])
+          && data.customDimensions.keys().hasOnly(['width', 'height'])
+          && data.customDimensions.width is number
+          && data.customDimensions.width >= 600
+          && data.customDimensions.width <= 2400
+          && data.customDimensions.height is number
+          && data.customDimensions.height >= 600
+          && data.customDimensions.height <= 2400
+        ))
+        && (!('mode' in data) || (data.mode is string && data.mode in ['quote', 'greeting', 'announcement', 'qotd']))
+        && (!('modeMeta' in data) || (data.modeMeta is map && data.modeMeta.keys().size() <= 6))
+        && (!('imageMedia' in data) || (data.imageMedia is map && data.imageMedia.keys().size() <= 4))
+        && (!('layout' in data) || (data.layout is map && data.layout.keys().size() <= 8))
+        && (!('textLayers' in data) || (data.textLayers is list && data.textLayers.size() <= 20 && (data.textLayers.size() == 0 || data.textLayers[0] is map)))
+        && (!('shapes' in data) || (data.shapes is list && data.shapes.size() <= 30 && (data.shapes.size() == 0 || data.shapes[0] is map)));
     }
 
     function isValidSavedCard(data, userId) {
@@ -88,6 +145,15 @@ service cloud.firestore {
           'aspectRatio',
           'showWatermark',
           'archived',
+          'visibility',
+          'customFontFamily',
+          'customDimensions',
+          'mode',
+          'modeMeta',
+          'imageMedia',
+          'layout',
+          'textLayers',
+          'shapes',
           'imageKey',
           'imageUrl',
           'createdAt',
@@ -102,12 +168,10 @@ service cloud.firestore {
         && data.quote.size() <= 260
         && data.author is string
         && data.author.size() <= 48
-        && data.theme is string
-        && data.theme in ['midnight-dark', 'warm-paper', 'glass-gradient', 'bold-monochrome']
-        && data.font is string
-        && data.font in ['sans', 'serif', 'mono']
+        && isValidSavedCardTheme(data.theme)
+        && isValidSavedCardFont(data.font)
         && data.aspectRatio is string
-        && data.aspectRatio in ['1:1', '16:9']
+        && data.aspectRatio in ['1:1', '16:9', '4:5', '9:16', 'custom']
         && data.showWatermark is bool
         && data.archived is bool
         && data.imageKey is string
@@ -115,6 +179,7 @@ service cloud.firestore {
         && data.imageUrl is string
         && data.imageUrl.size() <= 512
         && (data.imageUrl == '' || data.imageUrl.matches('^(/api/media/|https://).*'))
+        && isValidSavedCardOptionalFields(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -196,6 +261,15 @@ service cloud.firestore {
             'aspectRatio',
             'showWatermark',
             'archived',
+            'visibility',
+            'customFontFamily',
+            'customDimensions',
+            'mode',
+            'modeMeta',
+            'imageMedia',
+            'layout',
+            'textLayers',
+            'shapes',
             'imageKey',
             'imageUrl',
             'updatedAt'

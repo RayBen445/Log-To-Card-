@@ -5,7 +5,7 @@
 2. A `SavedCard` cannot exist without a valid parent `UserWorkspace` document (`/users/{userId}`) or without matching `ownerId == request.auth.uid`.
 3. `createdAt` and `ownerId` are immutable once written; `createdAt` on create and `updatedAt` on create/update must equal `request.time`.
 4. Document IDs (`userId`, `cardId`, `docId`) must match `^[a-zA-Z0-9_\-]+$` and be at most 128 characters.
-5. `SavedCard.quote` must be `1..260` characters, `author` `0..48` characters, `theme` in `['midnight-dark', 'warm-paper', 'glass-gradient', 'bold-monochrome']`, `font` in `['sans', 'serif', 'mono']`, and `aspectRatio` in `['1:1', '16:9']`.
+5. `SavedCard.quote` must be `1..260` characters, `author` `0..48` characters, `theme` in the 16 defined Studio theme identifiers, `font` in the 9 defined Studio font identifiers, and `aspectRatio` in `['1:1', '16:9', '4:5', '9:16', 'custom']`.
 6. PII (`email`, `displayName`) is isolated in `/users/{userId}/private/info` and readable only by `userId`.
 
 ## 2. Dirty Dozen Payloads (Expected: PERMISSION_DENIED)

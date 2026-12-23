@@ -468,6 +468,26 @@ export async function updateFirebasePrivateProfile(
   }
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return value;
+    }
+    const cleanObj: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (entry !== undefined) {
+        cleanObj[key] = stripUndefinedDeep(entry);
+      }
+    }
+    return cleanObj as T;
+  }
+  return value;
+}
+
 export async function saveCardToLibrary(
   userId: string,
   card: CardState,
@@ -482,30 +502,32 @@ export async function saveCardToLibrary(
   const imageKey = typeof media?.imageKey === 'string' ? media.imageKey.slice(0, 200) : '';
   const imageUrl = typeof media?.imageUrl === 'string' ? media.imageUrl.slice(0, 512) : '';
 
+  const payload = stripUndefinedDeep({
+    ownerId: uid,
+    quote: clean.quote,
+    author: clean.author,
+    theme: clean.theme,
+    font: clean.font,
+    aspectRatio: clean.aspectRatio,
+    showWatermark: clean.showWatermark,
+    archived: false,
+    visibility: clean.visibility || 'private',
+    ...(clean.customFontFamily ? { customFontFamily: clean.customFontFamily } : {}),
+    ...(clean.customDimensions ? { customDimensions: clean.customDimensions } : {}),
+    mode: clean.mode || 'quote',
+    ...(clean.modeMeta ? { modeMeta: clean.modeMeta } : {}),
+    ...(clean.imageMedia ? { imageMedia: clean.imageMedia } : {}),
+    ...(clean.layout ? { layout: clean.layout } : {}),
+    ...(clean.textLayers && clean.textLayers.length > 0 ? { textLayers: clean.textLayers } : {}),
+    ...(clean.shapes && clean.shapes.length > 0 ? { shapes: clean.shapes } : {}),
+    imageKey,
+    imageUrl,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
   try {
-    await setDoc(newCardRef, {
-      ownerId: uid,
-      quote: clean.quote,
-      author: clean.author,
-      theme: clean.theme,
-      font: clean.font,
-      aspectRatio: clean.aspectRatio,
-      showWatermark: clean.showWatermark,
-      archived: false,
-      visibility: clean.visibility,
-      customFontFamily: clean.customFontFamily,
-      customDimensions: clean.customDimensions,
-      mode: clean.mode,
-      modeMeta: clean.modeMeta,
-      imageMedia: clean.imageMedia,
-      layout: clean.layout,
-      textLayers: clean.textLayers,
-      shapes: clean.shapes,
-      imageKey,
-      imageUrl,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(newCardRef, payload);
     return newCardRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -613,6 +635,22 @@ export function subscribeSavedCards(
           customFontFamily:
             typeof data.customFontFamily === 'string' ? data.customFontFamily : undefined,
           aspectRatio: data.aspectRatio as CardAspectRatio,
+          customDimensions:
+            data.customDimensions && typeof data.customDimensions === 'object'
+              ? (data.customDimensions as SavedCardRecord['customDimensions'])
+              : undefined,
+          mode:
+            data.mode === 'greeting' || data.mode === 'announcement' || data.mode === 'qotd'
+              ? data.mode
+              : 'quote',
+          modeMeta:
+            data.modeMeta && typeof data.modeMeta === 'object'
+              ? (data.modeMeta as SavedCardRecord['modeMeta'])
+              : undefined,
+          imageMedia:
+            data.imageMedia && typeof data.imageMedia === 'object'
+              ? (data.imageMedia as SavedCardRecord['imageMedia'])
+              : undefined,
           showWatermark: true,
           archived: Boolean(data.archived),
           visibility:

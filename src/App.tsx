@@ -112,7 +112,7 @@ import {
 } from './types/card';
 import { AppPage, ClipQueryParams, DocPageId, ParsedRoute, parsePathname } from './types/routes';
 import { registerAllStoredCustomFonts } from './utils/customFonts';
-import { renderCardToDataUrl } from './utils/exportCardPng';
+import { renderCardPngForUpload, renderCardToDataUrl } from './utils/exportCardPng';
 
 const INITIAL_CARD_STATE: CardState = {
   quote: 'Running a milestone beats jogging a few steps',
@@ -203,6 +203,7 @@ function MainApp() {
     message: string;
   } | null>(null);
   const verifiedPaystackRefsRef = useRef<Set<string>>(new Set());
+  const oauthAutoSyncAttemptedRef = useRef<Set<string>>(new Set());
 
   const promptForFeedback = useCallback(() => {
     setShowProAccessNotice(false);
@@ -448,6 +449,42 @@ function MainApp() {
       unsubscribe?.();
     };
   }, []);
+
+  // Automatically restore server session for verified Google/Firebase users on reload or token expiration
+  useEffect(() => {
+    if (!serverAuthReady || !authReady || serverToken || !fbUser || !fbUser.emailVerified) {
+      return;
+    }
+    if (oauthAutoSyncAttemptedRef.current.has(fbUser.uid)) {
+      return;
+    }
+    oauthAutoSyncAttemptedRef.current.add(fbUser.uid);
+
+    let active = true;
+    void (async () => {
+      try {
+        const idToken = await fbUser.getIdToken();
+        const sync = await apiSyncOAuthProfile({
+          idToken,
+          fullName: fbUser.displayName || 'Google User',
+        });
+        if (!active || !sync.token || !sync.user) return;
+        setServerToken(sync.token);
+        setServerUser(sync.user);
+        try {
+          window.localStorage.setItem('logtocard_server_token', sync.token);
+        } catch {
+          // Ignore unavailable storage
+        }
+      } catch {
+        // User may not have accepted legal terms on the server yet; Firestore fallback handles saves safely.
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [serverAuthReady, authReady, serverToken, fbUser]);
 
   const refreshTeams = useCallback(async () => {
     if (!serverToken || !serverUser) {
@@ -998,6 +1035,7 @@ function MainApp() {
         // Best-effort cookie clear
       }
     }
+    oauthAutoSyncAttemptedRef.current.clear();
     window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
@@ -1018,7 +1056,33 @@ function MainApp() {
     saveAsNew?: boolean;
     idempotencyKey?: string;
   }) => {
-    const mediaToken = await getMediaToken();
+    let activeServerToken = serverToken;
+    let activeServerUser = serverUser;
+
+    if ((!activeServerToken || !activeServerUser) && fbUser?.emailVerified) {
+      try {
+        const idToken = await fbUser.getIdToken();
+        const sync = await apiSyncOAuthProfile({
+          idToken,
+          fullName: fbUser.displayName || 'Google User',
+        });
+        if (sync.token && sync.user) {
+          activeServerToken = sync.token;
+          activeServerUser = sync.user;
+          setServerToken(sync.token);
+          setServerUser(sync.user);
+          try {
+            window.localStorage.setItem('logtocard_server_token', sync.token);
+          } catch {
+            // Ignore unavailable storage
+          }
+        }
+      } catch {
+        // Fall through to Firestore if server profile is not provisioned yet
+      }
+    }
+
+    const mediaToken = activeServerToken || (await getMediaToken());
     if (!mediaToken) {
       navigate('signin');
       return;
@@ -1029,31 +1093,47 @@ function MainApp() {
       teamId: activeTeamId || card.teamId || undefined,
     };
 
-    const pngBase64 = await renderCardToDataUrl(cardToSave, {
-      customWatermark: isPaidPlan
-        ? activeBrandKit.watermarkText || activeWatermark
-        : undefined,
-      brandName: isPaidPlan ? activeBrandKit.brandName : undefined,
-      brandAccentColor: isPaidPlan ? activeBrandKit.accentColor : undefined,
-      brandLogoUrl: isPaidPlan ? activeBrandKit.logoUrl : undefined,
-    });
-    const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
+    let uploadedMedia: { imageKey: string; imageUrl: string } | undefined;
+    try {
+      const pngBase64 = await renderCardPngForUpload(cardToSave, {
+        customWatermark: isPaidPlan
+          ? activeBrandKit.watermarkText || activeWatermark
+          : undefined,
+        brandName: isPaidPlan ? activeBrandKit.brandName : undefined,
+        brandAccentColor: isPaidPlan ? activeBrandKit.accentColor : undefined,
+        brandLogoUrl: isPaidPlan ? activeBrandKit.logoUrl : undefined,
+      });
+      const uploaded = await apiUploadCardPng(mediaToken, pngBase64);
+      uploadedMedia = { imageKey: uploaded.imageKey, imageUrl: uploaded.imageUrl };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err || '');
+      if (
+        /banned|suspended|unauthorized|authentication required|session expired/i.test(
+          message
+        )
+      ) {
+        throw err;
+      }
+      console.warn('Card PNG snapshot skipped during save:', err);
+    }
 
-    if (serverToken && serverUser) {
+    if (activeServerToken && activeServerUser) {
       if (editingCardId && !options?.saveAsNew) {
-        const updated = await apiUpdateCard(serverToken, editingCardId, cardToSave, {
-          imageKey: uploaded.imageKey,
-          imageUrl: uploaded.imageUrl,
-        });
+        const updated = await apiUpdateCard(
+          activeServerToken,
+          editingCardId,
+          cardToSave,
+          uploadedMedia
+        );
         setSavedCards((prev) =>
           prev.map((c) => (c.id === editingCardId ? updated : c))
         );
         return;
       }
 
-      const saved = await apiSaveCardWithCredits(serverToken, cardToSave, {
-        imageKey: uploaded.imageKey,
-        imageUrl: uploaded.imageUrl,
+      const saved = await apiSaveCardWithCredits(activeServerToken, cardToSave, {
+        imageKey: uploadedMedia?.imageKey,
+        imageUrl: uploadedMedia?.imageUrl,
         idempotencyKey: options?.idempotencyKey,
       });
       setSavedCards((prev) => {
@@ -1075,8 +1155,8 @@ function MainApp() {
     }
     await ensureUserWorkspace(fbUser);
     await saveCardToLibrary(fbUser.uid, cardToSave, {
-      imageKey: uploaded.imageKey,
-      imageUrl: uploaded.imageUrl,
+      imageKey: uploadedMedia?.imageKey || '',
+      imageUrl: uploadedMedia?.imageUrl || '',
     });
   };
 
@@ -1530,7 +1610,12 @@ function MainApp() {
                 teams={teams}
                 activeTeamId={activeTeamId}
                 activeTeamRole={activeTeamRole}
-                onChangeActiveTeam={setActiveTeamId}
+                onChangeActiveTeam={(nextTeamId) => {
+                  if (nextTeamId !== activeTeamId) {
+                    setEditingCardId(null);
+                  }
+                  setActiveTeamId(nextTeamId);
+                }}
                 onCancelEdit={() => setEditingCardId(null)}
                 onNavigateSignIn={() => navigate('signin')}
                 onNavigateAccount={() => navigate('account')}

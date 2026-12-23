@@ -249,10 +249,29 @@ function drawSeasonalOverlay(
 async function loadImageForCanvas(src: string): Promise<HTMLImageElement | null> {
   if (!src) return null;
   return new Promise((resolve) => {
+    let settled = false;
     const img = new Image();
+    const timer =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            img.onload = null;
+            img.onerror = null;
+            resolve(null);
+          }, 8000)
+        : null;
+    const finish = (result: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timer);
+      }
+      resolve(result);
+    };
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
     img.src = src;
   });
 }
@@ -265,6 +284,7 @@ export interface RenderCardOptions {
   brandAccentColor?: string;
   brandLogoUrl?: string;
   scale?: 1 | 2 | 3 | 4;
+  dimensionMultiplier?: number;
   format?: 'png' | 'jpg' | 'webp';
   quality?: number;
   includeQr?: boolean;
@@ -396,20 +416,27 @@ async function renderCardWithRegions(
   }
 
   const scale = opts.scale === 4 ? 4 : opts.scale === 3 ? 3 : opts.scale === 2 ? 2 : 1;
+  const dimensionMultiplier =
+    typeof opts.dimensionMultiplier === 'number' &&
+    Number.isFinite(opts.dimensionMultiplier) &&
+    opts.dimensionMultiplier > 0 &&
+    opts.dimensionMultiplier <= 1
+      ? opts.dimensionMultiplier
+      : 1;
   const dims = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
   const width = dims.width;
   const height = dims.height;
   const isWide = width > height * 1.15;
 
   const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
+  canvas.width = Math.max(320, Math.round(width * scale * dimensionMultiplier));
+  canvas.height = Math.max(320, Math.round(height * scale * dimensionMultiplier));
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not initialize 2D canvas context');
   }
-  ctx.scale(scale, scale);
+  ctx.scale(scale * dimensionMultiplier, scale * dimensionMultiplier);
 
   const layout = resolveCardLayout(card.layout);
   const glowFactor = layout.backdropStrength / 50;
@@ -1147,6 +1174,33 @@ export async function renderCardToDataUrl(
 ): Promise<string> {
   const rendered = await renderCardWithRegions(card, customWatermarkOrOptions);
   return rendered.dataUrl;
+}
+
+const MAX_UPLOAD_DATA_URL_LENGTH = 3_500_000;
+
+export async function renderCardPngForUpload(
+  card: CardState,
+  customWatermarkOrOptions?: string | RenderCardOptions
+): Promise<string> {
+  const baseOptions: RenderCardOptions =
+    typeof customWatermarkOrOptions === 'string'
+      ? { customWatermark: customWatermarkOrOptions }
+      : { ...(customWatermarkOrOptions || {}) };
+
+  const multipliers = [1, 0.75, 0.55, 0.4];
+  let lastDataUrl = '';
+  for (const multiplier of multipliers) {
+    lastDataUrl = await renderCardToDataUrl(card, {
+      ...baseOptions,
+      format: 'png',
+      scale: 1,
+      dimensionMultiplier: multiplier,
+    });
+    if (lastDataUrl.length <= MAX_UPLOAD_DATA_URL_LENGTH) {
+      return lastDataUrl;
+    }
+  }
+  return lastDataUrl;
 }
 
 function buildDownloadFilename(card: CardState, ext: string): string {

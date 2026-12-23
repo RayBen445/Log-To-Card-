@@ -465,7 +465,26 @@ function isOwnedAssetReference(
   return isOwnedCardImageLayer(imageUrl, assetKey, ownerId, getR2FolderPrefix());
 }
 
-function hasInvalidImageLayerOwnership(raw: unknown, ownerId: string): boolean {
+type AllowedLayerRef = { imageUrl: string; assetKey: string };
+
+function isAllowedImageLayer(
+  imageUrl: unknown,
+  assetKey: unknown,
+  ownerId: string,
+  allowedExternalLayers: AllowedLayerRef[] = []
+): boolean {
+  if (isOwnedAssetReference(imageUrl, assetKey, ownerId)) return true;
+  if (typeof imageUrl !== 'string' || typeof assetKey !== 'string') return false;
+  return allowedExternalLayers.some(
+    (allowed) => allowed.imageUrl === imageUrl && allowed.assetKey === assetKey
+  );
+}
+
+function hasInvalidImageLayerOwnership(
+  raw: unknown,
+  ownerId: string,
+  allowedExternalLayers: AllowedLayerRef[] = []
+): boolean {
   if (!raw || typeof raw !== 'object') return false;
   const layers = (raw as Record<string, unknown>)['imageLayers'];
   if (layers === undefined) return false;
@@ -473,11 +492,20 @@ function hasInvalidImageLayerOwnership(raw: unknown, ownerId: string): boolean {
   return layers.some((layer) => {
     if (!layer || typeof layer !== 'object') return true;
     const value = layer as Record<string, unknown>;
-    return !isOwnedAssetReference(value['imageUrl'], value['assetKey'], ownerId);
+    return !isAllowedImageLayer(
+      value['imageUrl'],
+      value['assetKey'],
+      ownerId,
+      allowedExternalLayers
+    );
   });
 }
 
-function normalizeImageMedia(raw: unknown, ownerId = ''): StoredCardMedia | undefined {
+function normalizeImageMedia(
+  raw: unknown,
+  ownerId = '',
+  allowedExternalLayers: AllowedLayerRef[] = []
+): StoredCardMedia | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const src = raw as Record<string, unknown>;
   const bg =
@@ -491,7 +519,7 @@ function normalizeImageMedia(raw: unknown, ownerId = ''): StoredCardMedia | unde
   const safeBg = bg && isSafeImageUrl(bg) ? bg : '';
   const safeLogo = logo && isSafeImageUrl(logo) ? logo : '';
   const imageLayers = normalizeCardImageLayers(src['imageLayers']).filter((layer) =>
-    isOwnedAssetReference(layer.imageUrl, layer.assetKey, ownerId)
+    isAllowedImageLayer(layer.imageUrl, layer.assetKey, ownerId, allowedExternalLayers)
   );
   const overlayOpacity =
     typeof src['overlayOpacity'] === 'number' && Number.isFinite(src['overlayOpacity'])
@@ -2059,13 +2087,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   wrapExpressAsyncHandlers(app);
   app.use(cookieParser());
 
-  // Large JSON limit ONLY for R2 image uploads; strict 64kb everywhere else
-  app.use('/api/media/upload', express.json({ limit: '5mb' }));
-  app.use('/api/media/upload-asset', express.json({ limit: '5mb' }));
-  app.use('/api/backgrounds/admin', express.json({ limit: '5mb' }));
+  // Large JSON limit ONLY for R2 image uploads; 256kb everywhere else for rich card payloads
+  app.use('/api/media/upload', express.json({ limit: '8mb' }));
+  app.use('/api/media/upload-asset', express.json({ limit: '8mb' }));
+  app.use('/api/backgrounds/admin', express.json({ limit: '8mb' }));
   app.use(
     express.json({
-      limit: '64kb',
+      limit: '256kb',
       verify: (req, _res, buf) => {
         (req as Request & { rawBody?: Buffer }).rawBody = buf;
       },
@@ -4517,11 +4545,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : undefined;
       const mode = normalizeMode(body['mode']);
       const modeMeta = normalizeModeMeta(body['modeMeta']);
-      if (hasInvalidImageLayerOwnership(body['imageMedia'], req.authUser.id)) {
-        res.status(400).json({ error: 'Image layers must reference assets uploaded to your account.' });
-        return;
-      }
-      const imageMedia = normalizeImageMedia(body['imageMedia'], req.authUser.id);
       const archived = Boolean(body['archived']);
       const visibility =
         body['visibility'] === 'public' ||
@@ -4632,6 +4655,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           } as const;
         }
 
+        let allowedRemixedLayers: AllowedLayerRef[] = [];
         if (remixedFrom) {
           const sourceCard = store.cards.find((card) => card.id === remixedFrom);
           if (!sourceCard || sourceCard.archived || !canViewCard(store, sourceCard, userId)) {
@@ -4640,7 +4664,23 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
               error: 'You cannot remix this card.',
             } as const;
           }
+          allowedRemixedLayers = (sourceCard.imageMedia?.imageLayers || []).map((layer) => ({
+            imageUrl: layer.imageUrl,
+            assetKey: layer.assetKey,
+          }));
         }
+
+        if (hasInvalidImageLayerOwnership(body['imageMedia'], userId, allowedRemixedLayers)) {
+          return {
+            errorStatus: 400,
+            error: 'Image layers must reference assets uploaded to your account.',
+          } as const;
+        }
+        const imageMedia = normalizeImageMedia(
+          body['imageMedia'],
+          userId,
+          allowedRemixedLayers
+        );
 
         const personalCardCount = store.cards.filter((c) => c.ownerId === userId && !c.teamId).length;
         const personalScratchCount = (store.scratchCards || []).filter(
@@ -4806,9 +4846,30 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const mode = body['mode'] !== undefined ? normalizeMode(body['mode']) : current.mode;
         const modeMeta =
           body['modeMeta'] !== undefined ? normalizeModeMeta(body['modeMeta']) : current.modeMeta;
+        const remixedSourceCard = current.remixedFrom
+          ? store.cards.find((card) => card.id === current.remixedFrom)
+          : undefined;
+        const allowedExistingLayers: AllowedLayerRef[] = [
+          ...(current.imageMedia?.imageLayers || []).map((layer) => ({
+            imageUrl: layer.imageUrl,
+            assetKey: layer.assetKey,
+          })),
+          ...(remixedSourceCard &&
+          !remixedSourceCard.archived &&
+          canViewCard(store, remixedSourceCard, userId)
+            ? (remixedSourceCard.imageMedia?.imageLayers || []).map((layer) => ({
+                imageUrl: layer.imageUrl,
+                assetKey: layer.assetKey,
+              }))
+            : []),
+        ];
         if (
           body['imageMedia'] !== undefined &&
-          hasInvalidImageLayerOwnership(body['imageMedia'], userId)
+          hasInvalidImageLayerOwnership(
+            body['imageMedia'],
+            userId,
+            allowedExistingLayers
+          )
         ) {
           return {
             errorStatus: 400,
@@ -4817,7 +4878,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
         const imageMedia =
           body['imageMedia'] !== undefined
-            ? normalizeImageMedia(body['imageMedia'], userId)
+            ? normalizeImageMedia(body['imageMedia'], userId, allowedExistingLayers)
             : current.imageMedia;
         const layout =
           body['layout'] !== undefined ? normalizeLayout(body['layout']) : current.layout;

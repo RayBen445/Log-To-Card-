@@ -13,7 +13,7 @@
         },
         "plan": {
           "type": "string",
-          "enum": ["starter", "pro"]
+          "enum": ["starter", "pro", "business"]
         },
         "customWatermark": {
           "type": "string",
@@ -64,7 +64,7 @@
     },
     "SavedCard": {
       "title": "SavedCard",
-      "description": "A user-created quote/highlight card persisted in their LogToCard library, with archive state and optional R2 image reference.",
+      "description": "A user-created quote/highlight card persisted in their LogToCard library, with archive state, styling configuration, and optional R2 image reference.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -85,15 +85,73 @@
         },
         "theme": {
           "type": "string",
-          "enum": ["midnight-dark", "warm-paper", "glass-gradient", "bold-monochrome"]
+          "enum": [
+            "midnight-dark",
+            "warm-paper",
+            "glass-gradient",
+            "bold-monochrome",
+            "ocean-dusk",
+            "citrus-pop",
+            "blueprint",
+            "rose-clay",
+            "festive-snowfall",
+            "festive-pine",
+            "festive-crimson",
+            "festive-champagne",
+            "pro-obsidian-brass",
+            "pro-nordic-frost",
+            "pro-emerald-atelier",
+            "pro-copper-slate"
+          ]
         },
         "font": {
           "type": "string",
-          "enum": ["sans", "serif", "mono"]
+          "enum": [
+            "sans",
+            "serif",
+            "mono",
+            "book",
+            "condensed",
+            "fraunces",
+            "cormorant",
+            "bricolage",
+            "ibm-mono"
+          ]
+        },
+        "customFontFamily": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
         },
         "aspectRatio": {
           "type": "string",
-          "enum": ["1:1", "16:9"]
+          "enum": ["1:1", "16:9", "4:5", "9:16", "custom"]
+        },
+        "customDimensions": {
+          "type": "object"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["quote", "greeting", "announcement", "qotd"]
+        },
+        "modeMeta": {
+          "type": "object"
+        },
+        "imageMedia": {
+          "type": "object"
+        },
+        "layout": {
+          "type": "object"
+        },
+        "textLayers": {
+          "type": "array"
+        },
+        "shapes": {
+          "type": "array"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "public", "close_friends", "early_access"]
         },
         "showWatermark": {
           "type": "boolean"

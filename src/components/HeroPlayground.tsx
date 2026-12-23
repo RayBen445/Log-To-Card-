@@ -375,7 +375,6 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     const idempotencyKey = isCreatingNew ? createIdempotencyKey('card') : undefined;
     try {
       await onSaveCard({ saveAsNew, idempotencyKey });
-      setMobileWorkspaceMode('edit');
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2200);
     } catch (err) {
@@ -911,7 +910,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           </div>
         )}
 
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 md:hidden dark:border-white/10" role="group" aria-label="Studio mobile workspace view">
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 liquid-glass-bar p-1 lg:hidden dark:border-white/10" role="group" aria-label="Studio mobile workspace view">
           <button type="button" aria-pressed={mobileWorkspaceMode === 'edit'} onClick={() => setMobileWorkspaceMode('edit')} className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors ${mobileWorkspaceMode === 'edit' ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white' : 'text-zinc-500'}`}>Edit card</button>
           <button type="button" aria-pressed={mobileWorkspaceMode === 'preview'} onClick={() => setMobileWorkspaceMode('preview')} className={`min-h-10 rounded-lg px-3 text-sm font-medium transition-colors ${mobileWorkspaceMode === 'preview' ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white' : 'text-zinc-500'}`}>Preview</button>
         </div>
