@@ -727,6 +727,25 @@ export interface TeamMember {
 export interface TeamWorkspace {
   id: string;
   name: string;
+  slug?: string;
+  bio?: string;
+  avatarUrl?: string;
+  coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
+  socialLinks?: {
+    website?: string;
+    x?: string;
+    linkedin?: string;
+  };
+  isPublic?: boolean;
+  showMembersPublicly?: boolean;
+  isVerified?: boolean;
+  verifiedAtMs?: number;
+  verifiedSinceLabel?: string;
+  ownerPlan?: 'free' | 'pro' | 'business';
+  cardCount?: number;
+  folderCount?: number;
+  publicCardCount?: number;
   ownerId: string;
   members: TeamMember[];
   brandKit: BrandKitConfig;

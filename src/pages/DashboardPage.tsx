@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { VerifiedBadge } from '../components/VerifiedBadge';
 import {
   Archive,
   ArchiveRestore,
@@ -656,6 +657,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <span className="inline-flex items-center gap-1 font-medium text-zinc-900 dark:text-zinc-100">
                   <Users className="h-3 w-3" />
                   {activeTeam.name}
+                  {activeTeam.isVerified && (
+                    <VerifiedBadge
+                      variant="business"
+                      size={16}
+                      verifiedAtMs={activeTeam.verifiedAtMs}
+                      sinceLabel={activeTeam.verifiedSinceLabel}
+                    />
+                  )}
                   {isViewer && (
                     <span className="text-zinc-500 dark:text-zinc-400">
                       (Read-only)

@@ -586,17 +586,33 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       @{creator.username}
                       {creator.username.toLowerCase() === 'logtocard' ? (
                         <span className="inline-flex items-center gap-1">
-                          <UserBadges isOfficial isPro={creator.isPro} size={21} />
+                          <UserBadges
+                            isOfficial
+                            isPro={creator.isPro}
+                            verifiedAtMs={creator.verifiedAtMs}
+                            verifiedSinceLabel={creator.verifiedSinceLabel}
+                            size={21}
+                          />
                           <span className="font-sans text-[11px] font-semibold text-emerald-300">
                             Official Verified
+                            {creator.verifiedSinceLabel ? ` · ${creator.verifiedSinceLabel}` : ''}
                           </span>
                         </span>
                       ) : (
-                        <UserBadges
-                          isVerified={creator.isVerified}
-                          isPro={creator.isPro}
-                          size={21}
-                        />
+                        <>
+                          <UserBadges
+                            isVerified={creator.isVerified}
+                            isPro={creator.isPro}
+                            verifiedAtMs={creator.verifiedAtMs}
+                            verifiedSinceLabel={creator.verifiedSinceLabel}
+                            size={21}
+                          />
+                          {creator.isVerified && creator.verifiedSinceLabel && (
+                            <span className="font-sans text-[11px] font-semibold text-blue-300">
+                              Verified · {creator.verifiedSinceLabel}
+                            </span>
+                          )}
+                        </>
                       )}
                     </span>
                     <span aria-hidden="true" className="text-white/40">

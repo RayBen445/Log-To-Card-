@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   BookOpen,
+  Building2,
   Check,
   Coins,
   Globe,
@@ -426,6 +427,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <ActiveNavPill active={currentPage === 'close-friends'} />
                     <Users className="relative z-10 h-4 w-4 shrink-0" />
                     <span className="relative z-10 truncate">Close Friends</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('teams')}
+                    className={navBtnClass(currentPage === 'teams' || currentPage === 'team-profile')}
+                  >
+                    <ActiveNavPill active={currentPage === 'teams' || currentPage === 'team-profile'} />
+                    <Building2 className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Teams</span>
                   </button>
 
                   <button
@@ -866,6 +877,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : []),
                   { page: 'explore', label: 'Explore', icon: Globe },
                   { page: 'close-friends', label: 'Close Friends', icon: Users },
+                  { page: 'teams', label: 'Teams', icon: Building2 },
                   { page: 'marketplace', label: 'Marketplace', icon: Store },
                   { page: 'feedback', label: 'Feedback', icon: MessageSquare },
                     ...(isOwner

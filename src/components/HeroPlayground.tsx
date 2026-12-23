@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   AlignCenter,
   AlignLeft,
@@ -747,21 +748,36 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
-            {teams.length > 0 && onChangeActiveTeam && (
-              <select
-                aria-label="Target workspace"
-                value={activeTeamId || ''}
-                onChange={(e) => onChangeActiveTeam(e.target.value || null)}
-                className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100 cursor-pointer"
-              >
-                <option value="">Personal Workspace</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    Team: {t.name}
-                  </option>
-                ))}
-              </select>
-            )}
+            {teams.length > 0 && onChangeActiveTeam && (() => {
+              const selectedTeam = activeTeamId
+                ? teams.find((t) => t.id === activeTeamId) || null
+                : null;
+              return (
+                <div className="inline-flex items-center gap-1.5">
+                  <select
+                    aria-label="Target workspace"
+                    value={activeTeamId || ''}
+                    onChange={(e) => onChangeActiveTeam(e.target.value || null)}
+                    className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100 cursor-pointer"
+                  >
+                    <option value="">Personal Workspace</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        Team: {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedTeam?.isVerified && (
+                    <VerifiedBadge
+                      variant="business"
+                      size={18}
+                      verifiedAtMs={selectedTeam.verifiedAtMs}
+                      sinceLabel={selectedTeam.verifiedSinceLabel}
+                    />
+                  )}
+                </div>
+              );
+            })()}
             <button
               type="button"
               onClick={handleCyclePreset}

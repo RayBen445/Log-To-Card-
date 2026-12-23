@@ -15,6 +15,8 @@ export type AppPage =
   | 'credits'
   | 'pricing'
   | 'close-friends'
+  | 'teams'
+  | 'team-profile'
   | 'brand-kit'
   | 'changelog'
   | 'background-admin'
@@ -48,6 +50,7 @@ export interface ParsedRoute {
   docSection: DocPageId;
   adminTab?: 'inbox' | 'backgrounds';
   profileUsername?: string;
+  teamSlug?: string;
   changelogVersion?: string;
   shareCardId?: string;
   scratchCardId?: string;
@@ -140,6 +143,18 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/credits') return { page: 'credits', docSection: 'docs', clipQuery };
   if (clean === '/pricing') return { page: 'pricing', docSection: 'docs', clipQuery };
   if (clean === '/close-friends') return { page: 'close-friends', docSection: 'docs', clipQuery };
+  if (clean === '/teams') return { page: 'teams', docSection: 'docs', clipQuery };
+  if (clean.startsWith('/team/') && clean.length > '/team/'.length) {
+    const teamSlug = clean
+      .slice('/team/'.length)
+      .toLowerCase()
+      .replace(/^@/, '')
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 48);
+    if (teamSlug) {
+      return { page: 'team-profile', docSection: 'docs', teamSlug, clipQuery };
+    }
+  }
   if (clean === '/brand-kit') return { page: 'brand-kit', docSection: 'docs', clipQuery };
   if (clean === '/changelog') return { page: 'changelog', docSection: 'docs', clipQuery };
   if (clean.startsWith('/changelog/')) {

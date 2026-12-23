@@ -63,6 +63,7 @@ export interface StoredUser {
   isVerified?: boolean;
   verifiedAtMs?: number;
   verifiedByUserId?: string;
+  verifiedSinceLabel?: string;
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;
@@ -208,6 +209,22 @@ export interface StoredTeamMember {
 export interface StoredTeam {
   id: string;
   name: string;
+  slug?: string;
+  bio?: string;
+  avatarUrl?: string;
+  coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
+  socialLinks?: {
+    website?: string;
+    x?: string;
+    linkedin?: string;
+  };
+  isPublic?: boolean;
+  showMembersPublicly?: boolean;
+  isVerified?: boolean;
+  verifiedAtMs?: number;
+  verifiedByUserId?: string;
+  verifiedSinceLabel?: string;
   ownerId: string;
   members: StoredTeamMember[];
   brandKit: StoredBrandKit;

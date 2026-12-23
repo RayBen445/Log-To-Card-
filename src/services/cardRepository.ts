@@ -170,6 +170,8 @@ export interface CreatorProfileData {
     fullName: string;
     isPro: boolean;
     isVerified?: boolean;
+    verifiedAtMs?: number;
+    verifiedSinceLabel?: string;
     bio: string;
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
@@ -234,6 +236,8 @@ export interface ServerUser {
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
   isVerified?: boolean;
+  verifiedAtMs?: number;
+  verifiedSinceLabel?: string;
   accountStatus?: 'active' | 'suspended' | 'banned';
   moderationReason?: string;
   moderatedAtMs?: number;
@@ -286,6 +290,8 @@ export interface AdminManagedUser {
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
   isVerified?: boolean;
+  verifiedAtMs?: number;
+  verifiedSinceLabel?: string;
   accountStatus: 'active' | 'suspended' | 'banned';
   moderationReason: string;
   moderatedAtMs?: number;
@@ -1173,17 +1179,72 @@ export async function apiGetTeams(token: string): Promise<TeamWorkspace[]> {
   return data.teams || [];
 }
 
-export async function apiCreateTeam(token: string, name: string): Promise<TeamWorkspace> {
+export async function apiCreateTeam(
+  token: string,
+  name: string,
+  options?: { slug?: string; bio?: string; isPublic?: boolean; showMembersPublicly?: boolean }
+): Promise<TeamWorkspace> {
   const res = await fetch('/api/teams', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, ...options }),
   });
   const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
   return data.team;
+}
+
+export interface TeamProfileUpdatePayload {
+  name?: string;
+  slug?: string;
+  bio?: string;
+  avatarUrl?: string;
+  coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
+  socialLinks?: CreatorSocialLinks;
+  isPublic?: boolean;
+  showMembersPublicly?: boolean;
+}
+
+export async function apiUpdateTeam(
+  token: string,
+  teamId: string,
+  payload: TeamProfileUpdatePayload
+): Promise<TeamWorkspace> {
+  const res = await fetch(`/api/teams/${encodeURIComponent(teamId)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+export async function apiDeleteTeam(
+  token: string,
+  teamId: string,
+  cardAction: 'move' | 'delete'
+): Promise<{
+  deleted: boolean;
+  teamId: string;
+  cardAction: 'move' | 'delete';
+  affectedCards: number;
+  affectedFolders: number;
+}> {
+  const res = await fetch(`/api/teams/${encodeURIComponent(teamId)}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ cardAction }),
+  });
+  return parseApiResponse(res);
 }
 
 export async function apiInviteTeamMember(
@@ -1200,6 +1261,27 @@ export async function apiInviteTeamMember(
     },
     body: JSON.stringify({ identifier, role }),
   });
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+export async function apiUpdateTeamMemberRole(
+  token: string,
+  teamId: string,
+  memberId: string,
+  role: 'editor' | 'viewer'
+): Promise<TeamWorkspace> {
+  const res = await fetch(
+    `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(memberId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ role }),
+    }
+  );
   const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
   return data.team;
 }
@@ -1235,6 +1317,62 @@ export async function apiUpdateTeamBrandKit(
   });
   const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
   return data.team;
+}
+
+export interface PublicTeamProfileData {
+  team: {
+    id: string;
+    name: string;
+    slug: string;
+    bio: string;
+    avatarUrl?: string;
+    coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
+    socialLinks?: CreatorSocialLinks;
+    isVerified: boolean;
+    verifiedAtMs?: number;
+    verifiedSinceLabel?: string;
+    ownerPlan: WorkspacePlanTier;
+    ownerUsername: string;
+    memberCount: number;
+    showMembersPublicly: boolean;
+    publicCount: number;
+    totalLikes: number;
+    totalViews: number;
+    createdAtMs: number;
+    brandAccentColor?: string;
+  };
+  members: Array<{
+    username: string;
+    fullName: string;
+    profilePhotoUrl?: string;
+    role: TeamMemberRole;
+    isVerified?: boolean;
+    isPro?: boolean;
+  }>;
+  cards: ServerCard[];
+}
+
+export async function apiGetPublicTeam(slug: string): Promise<PublicTeamProfileData> {
+  const res = await fetch(`/api/public-teams/${encodeURIComponent(slug)}`);
+  return parseApiResponse<PublicTeamProfileData>(res);
+}
+
+export interface AdminManagedTeam {
+  id: string;
+  name: string;
+  slug: string;
+  ownerId: string;
+  ownerUsername: string;
+  ownerPlan: WorkspacePlanTier;
+  memberCount: number;
+  cardCount: number;
+  publicCardCount: number;
+  isPublic: boolean;
+  isVerified: boolean;
+  rawIsVerified: boolean;
+  verifiedSinceLabel?: string;
+  createdAtMs: number;
 }
 
 // --- Public Creator Profiles ---
@@ -1504,7 +1642,7 @@ export async function apiOwnerSetUserRole(
 export async function apiOwnerSetUserVerification(
   token: string,
   userIdentifier: string,
-  isVerified: boolean
+  payload: boolean | { isVerified?: boolean; verifiedSinceLabel?: string }
 ): Promise<{
   user: {
     id: string;
@@ -1512,9 +1650,11 @@ export async function apiOwnerSetUserVerification(
     fullName: string;
     email: string;
     isVerified: boolean;
+    verifiedSinceLabel?: string;
     accountStatus: 'active' | 'suspended' | 'banned';
   };
 }> {
+  const body = typeof payload === 'boolean' ? { isVerified: payload } : payload;
   const res = await fetch(
     `/api/owner/users/${encodeURIComponent(userIdentifier.trim())}/verification`,
     {
@@ -1523,7 +1663,43 @@ export async function apiOwnerSetUserVerification(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ isVerified }),
+      body: JSON.stringify(body),
+    }
+  );
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerGetTeams(token: string): Promise<AdminManagedTeam[]> {
+  const res = await fetch('/api/owner/teams', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ teams: AdminManagedTeam[] }>(res);
+  return data.teams || [];
+}
+
+export async function apiOwnerSetTeamVerification(
+  token: string,
+  teamId: string,
+  payload: { isVerified?: boolean; verifiedSinceLabel?: string }
+): Promise<{
+  team: {
+    id: string;
+    name: string;
+    slug: string;
+    ownerPlan: WorkspacePlanTier;
+    isVerified: boolean;
+    verifiedSinceLabel?: string;
+  };
+}> {
+  const res = await fetch(
+    `/api/owner/teams/${encodeURIComponent(teamId)}/verification`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
     }
   );
   return parseApiResponse(res);

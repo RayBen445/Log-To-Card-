@@ -5,8 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createApiApp } from '../server/createApp.ts';
+import { applyUserPlanChange } from '../server/retentionService.ts';
+import type { StoreData } from '../server/storeTypes.ts';
 
 interface TestClient {
+  storePath: string;
   close: () => Promise<void>;
   request: <T = Record<string, unknown>>(
     method: string,
@@ -38,6 +41,7 @@ async function createTestServer(): Promise<{
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   const client: TestClient = {
+    storePath,
     async close() {
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
@@ -228,6 +232,170 @@ test('admin verification toggle, dual badges, and public visibility', async () =
     }>('GET', `/api/public-cards/${cardId}`);
     assert.equal(finalCardRes.status, 200);
     assert.equal(finalCardRes.data.card.ownerIsVerified, false);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('custom verifiedSinceLabel (330BC), Team profile, Business-plan verification, and delete choices', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'owneruser',
+      fullName: 'Primary Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+
+    // Set playful verifiedSinceLabel on owner without touching verified status.
+    const labelRes = await client.request<{
+      user: { isVerified: boolean; verifiedSinceLabel?: string };
+    }>('PATCH', `/api/owner/users/${owner.user.id}/verification`, {
+      token: owner.token,
+      body: { isVerified: true, verifiedSinceLabel: '330BC' },
+    });
+    assert.equal(labelRes.status, 200);
+    assert.equal(labelRes.data.user.verifiedSinceLabel, '330BC');
+
+    const ownerProfile = await client.request<{
+      creator: { isVerified: boolean; verifiedSinceLabel?: string };
+    }>('GET', '/api/creators/owneruser');
+    assert.equal(ownerProfile.status, 200);
+    assert.equal(ownerProfile.data.creator.verifiedSinceLabel, '330BC');
+
+    // Create a free creator and a team they own.
+    const freeCreator = await signupUser(client, {
+      username: 'freelead',
+      fullName: 'Free Lead',
+      email: 'freelead@example.com',
+    });
+    const teamMoveRes = await client.request<{
+      team: { id: string; slug: string; ownerPlan: string; isVerified: boolean };
+    }>('POST', '/api/teams', {
+      token: freeCreator.token,
+      body: { name: 'Alpha Move Studio', bio: 'Cards moved on delete.' },
+    });
+    assert.equal(teamMoveRes.status, 201);
+    const teamMoveId = teamMoveRes.data.team.id;
+    const teamMoveSlug = teamMoveRes.data.team.slug;
+
+    // Non-business team cannot be verified.
+    const blockedVerify = await client.request<{ error: string }>(
+      'PATCH',
+      `/api/owner/teams/${teamMoveId}/verification`,
+      { token: owner.token, body: { isVerified: true, verifiedSinceLabel: '330BC' } }
+    );
+    assert.equal(blockedVerify.status, 400);
+
+    // Upgrade owner to business directly in test store so owner's team can be verified.
+    const rawStore = await fs.readFile(client.storePath, 'utf8');
+    const store = JSON.parse(rawStore) as StoreData;
+    const targetUser = store.users.find((u) => u.id === freeCreator.user.id);
+    assert.ok(targetUser);
+    applyUserPlanChange(store, targetUser, 'business');
+    await fs.writeFile(client.storePath, JSON.stringify(store, null, 2), 'utf8');
+
+    // Now Business-plan team can be verified with a custom label.
+    const teamVerify = await client.request<{
+      team: { isVerified: boolean; verifiedSinceLabel?: string; ownerPlan: string };
+    }>('PATCH', `/api/owner/teams/${teamMoveId}/verification`, {
+      token: owner.token,
+      body: { isVerified: true, verifiedSinceLabel: 'Since 330BC' },
+    });
+    assert.equal(teamVerify.status, 200);
+    assert.equal(teamVerify.data.team.isVerified, true);
+    assert.equal(teamVerify.data.team.verifiedSinceLabel, 'Since 330BC');
+
+    // Update team profile details.
+    const patchTeam = await client.request<{
+      team: { slug: string; bio: string; isPublic: boolean };
+    }>('PATCH', `/api/teams/${teamMoveId}`, {
+      token: freeCreator.token,
+      body: { slug: 'alpha-hq', bio: 'Updated team bio', isPublic: true },
+    });
+    assert.equal(patchTeam.status, 200);
+    assert.equal(patchTeam.data.team.slug, 'alpha-hq');
+
+    // Add a public card inside the team.
+    const cardKeep = await client.request<{ card: { id: string; teamId?: string } }>(
+      'POST',
+      '/api/cards',
+      {
+        token: freeCreator.token,
+        body: {
+          quote: 'Team card that should move home',
+          author: '@freelead',
+          theme: 'midnight-dark',
+          font: 'sans',
+          aspectRatio: '1:1',
+          visibility: 'public',
+          teamId: teamMoveId,
+        },
+      }
+    );
+    assert.equal(cardKeep.status, 201);
+
+    // Public team profile exposes badge, label, and published card.
+    const pubTeam = await client.request<{
+      team: { slug: string; isVerified: boolean; verifiedSinceLabel?: string; publicCount: number };
+      cards: Array<{ id: string }>;
+    }>('GET', '/api/public-teams/alpha-hq');
+    assert.equal(pubTeam.status, 200);
+    assert.equal(pubTeam.data.team.isVerified, true);
+    assert.equal(pubTeam.data.team.verifiedSinceLabel, 'Since 330BC');
+    assert.equal(pubTeam.data.cards.some((c) => c.id === cardKeep.data.card.id), true);
+
+    // Old slug returns 404.
+    const oldSlug = await client.request('GET', `/api/public-teams/${teamMoveSlug}`);
+    assert.equal(oldSlug.status, 404);
+
+    // Delete team with cardAction: 'move' preserves the card in personal workspace.
+    const delMove = await client.request<{ deleted: boolean; affectedCards: number; cardAction: string }>(
+      'DELETE',
+      `/api/teams/${teamMoveId}`,
+      { token: freeCreator.token, body: { cardAction: 'move' } }
+    );
+    assert.equal(delMove.status, 200);
+    assert.equal(delMove.data.cardAction, 'move');
+    assert.equal(delMove.data.affectedCards, 1);
+
+    const personalCardCheck = await client.request<{ card: { id: string; teamId?: string } }>(
+      'GET',
+      `/api/public-cards/${cardKeep.data.card.id}`
+    );
+    assert.equal(personalCardCheck.status, 200);
+    assert.equal(personalCardCheck.data.card.teamId, undefined);
+
+    // Create another team + card and delete with cardAction: 'delete'.
+    const teamDelRes = await client.request<{ team: { id: string } }>('POST', '/api/teams', {
+      token: freeCreator.token,
+      body: { name: 'Temp Delete Team' },
+    });
+    assert.equal(teamDelRes.status, 201);
+    const cardGone = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: freeCreator.token,
+      body: {
+        quote: 'Team card deleted permanently',
+        author: '@freelead',
+        theme: 'midnight-dark',
+        font: 'sans',
+        aspectRatio: '1:1',
+        visibility: 'public',
+        teamId: teamDelRes.data.team.id,
+      },
+    });
+    assert.equal(cardGone.status, 201);
+
+    const delAll = await client.request<{ deleted: boolean; affectedCards: number; cardAction: string }>(
+      'DELETE',
+      `/api/teams/${teamDelRes.data.team.id}`,
+      { token: freeCreator.token, body: { cardAction: 'delete' } }
+    );
+    assert.equal(delAll.status, 200);
+    assert.equal(delAll.data.cardAction, 'delete');
+    assert.equal(delAll.data.affectedCards, 1);
+
+    const goneCheck = await client.request('GET', `/api/public-cards/${cardGone.data.card.id}`);
+    assert.equal(goneCheck.status, 404);
   } finally {
     await cleanup();
   }

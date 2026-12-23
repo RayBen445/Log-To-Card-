@@ -36,6 +36,8 @@ import { ChangelogPage } from './pages/ChangelogPage';
 import { CreatorProfilePage } from './pages/CreatorProfilePage';
 import { CreditsPage } from './pages/CreditsPage';
 import { CloseFriendsPage } from './pages/CloseFriendsPage';
+import { TeamProfilePage } from './pages/TeamProfilePage';
+import { TeamsPage } from './pages/TeamsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DocsPage } from './pages/DocsPage';
 import { EmbedCardPage } from './pages/EmbedCardPage';
@@ -284,6 +286,7 @@ function MainApp() {
         docSection?: DocPageId;
         scrollToId?: string;
         username?: string;
+        teamSlug?: string;
         scratchCardId?: string;
         shareCardId?: string;
         exploreFilter?: 'recent' | 'scratch' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
@@ -316,6 +319,10 @@ function MainApp() {
       else if (page === 'account') targetPath = '/account';
       else if (page === 'credits') targetPath = '/credits';
       else if (page === 'close-friends') targetPath = '/close-friends';
+      else if (page === 'teams') targetPath = '/teams';
+      else if (page === 'team-profile' && options?.teamSlug) {
+        targetPath = `/team/${encodeURIComponent(options.teamSlug.replace(/^@/, '').toLowerCase())}`;
+      }
       else if (page === 'brand-kit') targetPath = '/brand-kit';
       else if (page === 'changelog') {
         targetPath = options?.changelogVersion
@@ -346,6 +353,7 @@ function MainApp() {
               ? 'inbox'
               : options?.adminTab,
         profileUsername: options?.username?.replace(/^@/, '').toLowerCase(),
+        teamSlug: options?.teamSlug?.replace(/^@/, '').toLowerCase(),
         changelogVersion: page === 'changelog' ? options?.changelogVersion : undefined,
         scratchCardId: page === 'scratch' ? options?.scratchCardId : undefined,
         shareCardId: page === 'shared-card' ? options?.shareCardId : undefined,
@@ -1809,6 +1817,53 @@ function MainApp() {
       onOpenScratchCard={(id) => navigate('scratch', { scratchCardId: id })}
     />
 
+          )}
+
+          {route.page === 'teams' && (
+            isSignedIn && serverToken && serverUser ? (
+              <TeamsPage
+                token={serverToken}
+                currentUserId={serverUser.id}
+                userPlan={activePlan}
+                teams={teams}
+                activeTeamId={activeTeamId}
+                onRefreshTeams={refreshTeams}
+                onSelectActiveTeam={(id) => setActiveTeamId(id)}
+                onOpenTeamProfile={(teamSlug) => navigate('team-profile', { teamSlug })}
+                onOpenCreatorProfile={(username) => navigate('profile', { username })}
+                onOpenBrandKit={(teamId) => {
+                  setActiveTeamId(teamId);
+                  navigate('brand-kit');
+                }}
+                onOpenPricing={() => navigate('pricing')}
+                onOpenStudio={() => navigate('studio')}
+                onBack={() => navigate('studio')}
+              />
+            ) : (
+              <div className="mx-auto max-w-md px-4 py-16 text-center">
+                <h1 className="font-display text-2xl font-bold text-zinc-950 dark:text-white">
+                  Sign in to manage Teams
+                </h1>
+                <p className="mt-2 text-sm text-zinc-500">
+                  Create team workspaces, invite collaborators, and customize your public Team Profile.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('signin')}
+                  className="mt-5 inline-flex min-h-10 items-center rounded-lg bg-zinc-950 px-5 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer"
+                >
+                  Sign In
+                </button>
+              </div>
+            )
+          )}
+
+          {route.page === 'team-profile' && route.teamSlug && (
+            <TeamProfilePage
+              slug={route.teamSlug}
+              onBack={() => navigate(isSignedIn ? 'teams' : 'explore')}
+              onOpenCreatorProfile={(username) => navigate('profile', { username })}
+            />
           )}
 
           {route.page === 'brand-kit' && (

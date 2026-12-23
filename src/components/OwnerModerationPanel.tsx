@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Building2,
   CheckCircle2,
   Flag,
   Loader2,
@@ -18,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  AdminManagedTeam,
   AdminManagedUser,
   AppealRecord,
   apiOwnerAdjustUserReports,
@@ -25,15 +27,17 @@ import {
   apiOwnerDeleteReport,
   apiOwnerGetAppeals,
   apiOwnerGetReports,
+  apiOwnerGetTeams,
   apiOwnerGetUsers,
   apiOwnerModerateUser,
   apiOwnerReviewAppeal,
+  apiOwnerSetTeamVerification,
   apiOwnerSetUserRole,
   apiOwnerSetUserVerification,
   apiOwnerUpdateReportStatus,
   SafetyReportRecord,
 } from '../services/cardRepository';
-import { UserBadges } from './VerifiedBadge';
+import { UserBadges, VerifiedBadge } from './VerifiedBadge';
 
 interface OwnerModerationPanelProps {
   getToken: () => Promise<string | null>;
@@ -41,7 +45,7 @@ interface OwnerModerationPanelProps {
   onOpenCreatorProfile: (username: string) => void;
 }
 
-type ModerationSection = 'reports' | 'appeals' | 'users';
+type ModerationSection = 'reports' | 'appeals' | 'users' | 'teams';
 
 export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   getToken,
@@ -52,6 +56,9 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [reports, setReports] = useState<SafetyReportRecord[]>([]);
   const [appeals, setAppeals] = useState<AppealRecord[]>([]);
   const [users, setUsers] = useState<AdminManagedUser[]>([]);
+  const [teams, setTeams] = useState<AdminManagedTeam[]>([]);
+  const [userLabelDrafts, setUserLabelDrafts] = useState<Record<string, string>>({});
+  const [teamLabelDrafts, setTeamLabelDrafts] = useState<Record<string, string>>({});
   const [threshold, setThreshold] = useState(15);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -94,15 +101,31 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
           setError('Admin session token unavailable.');
           return;
         }
-        const [reportsRes, appealsRes, usersRes] = await Promise.all([
+        const [reportsRes, appealsRes, usersRes, teamsRes] = await Promise.all([
           apiOwnerGetReports(token),
           apiOwnerGetAppeals(token),
           apiOwnerGetUsers(token),
+          apiOwnerGetTeams(token),
         ]);
         setReports(reportsRes.reports);
         setThreshold(reportsRes.autoSuspendThreshold || 15);
         setAppeals(appealsRes);
         setUsers(usersRes.users);
+        setTeams(teamsRes);
+        setUserLabelDrafts((prev) => {
+          const next = { ...prev };
+          for (const u of usersRes.users) {
+            if (next[u.id] === undefined) next[u.id] = u.verifiedSinceLabel || '';
+          }
+          return next;
+        });
+        setTeamLabelDrafts((prev) => {
+          const next = { ...prev };
+          for (const t of teamsRes) {
+            if (next[t.id] === undefined) next[t.id] = t.verifiedSinceLabel || '';
+          }
+          return next;
+        });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load moderation data.');
       } finally {
@@ -378,7 +401,8 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const handleSetVerification = async (
     identifier: string,
     nextVerified: boolean,
-    displayLabel?: string
+    displayLabel?: string,
+    verifiedSinceLabel?: string
   ) => {
     const clean = identifier.trim();
     if (!clean) return;
@@ -388,15 +412,52 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
     setError(null);
     setNotice(null);
     try {
-      const res = await apiOwnerSetUserVerification(token, clean, nextVerified);
+      const payload =
+        verifiedSinceLabel !== undefined
+          ? { isVerified: nextVerified, verifiedSinceLabel }
+          : { isVerified: nextVerified };
+      const res = await apiOwnerSetUserVerification(token, clean, payload);
       setNotice(
         nextVerified
-          ? `Granted Verified badge to @${displayLabel || res.user.username}.`
+          ? `Updated Verified badge for @${displayLabel || res.user.username}${
+              res.user.verifiedSinceLabel ? ` (${res.user.verifiedSinceLabel})` : ''
+            }.`
           : `Removed Verified badge from @${displayLabel || res.user.username}.`
       );
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update verification badge.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSetTeamVerification = async (
+    teamId: string,
+    nextVerified: boolean,
+    teamName: string,
+    verifiedSinceLabel?: string
+  ) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`team-verify:${teamId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerSetTeamVerification(token, teamId, {
+        isVerified: nextVerified,
+        verifiedSinceLabel,
+      });
+      setNotice(
+        nextVerified
+          ? `Verified team "${teamName}"${
+              res.team.verifiedSinceLabel ? ` (${res.team.verifiedSinceLabel})` : ''
+            }.`
+          : `Removed verification from team "${teamName}".`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update team verification.');
     } finally {
       setBusyKey(null);
     }
@@ -463,6 +524,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
             { id: 'reports', label: 'Reports', count: stats.openReports, Icon: Flag },
             { id: 'appeals', label: 'Appeals', count: stats.pendingAppeals, Icon: Scale },
             { id: 'users', label: 'Users', count: users.length, Icon: Users },
+            { id: 'teams', label: 'Teams', count: teams.length, Icon: Building2 },
           ] as const
         ).map(({ id, label, count, Icon }) => (
           <button
@@ -1183,11 +1245,46 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
 
                   {user.username.toLowerCase() !== 'logtocard' && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {user.isVerified && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            maxLength={24}
+                            value={userLabelDrafts[user.id] ?? user.verifiedSinceLabel ?? ''}
+                            onChange={(e) =>
+                              setUserLabelDrafts((prev) => ({ ...prev, [user.id]: e.target.value }))
+                            }
+                            placeholder="e.g. 330BC"
+                            aria-label={`Verified date label for ${user.username}`}
+                            className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={busyKey === `verify:${user.id}`}
+                            onClick={() =>
+                              void handleSetVerification(
+                                user.id,
+                                true,
+                                user.username,
+                                userLabelDrafts[user.id] ?? ''
+                              )
+                            }
+                            className="inline-flex min-h-8 items-center rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-500/15 dark:text-blue-300 cursor-pointer disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         disabled={busyKey === `verify:${user.id}`}
                         onClick={() =>
-                          void handleSetVerification(user.id, !user.isVerified, user.username)
+                          void handleSetVerification(
+                            user.id,
+                            !user.isVerified,
+                            user.username,
+                            !user.isVerified ? userLabelDrafts[user.id] ?? '' : undefined
+                          )
                         }
                         className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                           user.isVerified
@@ -1293,6 +1390,127 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {section === 'teams' && (
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] sm:p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+              Team Verification (Business Plan Required)
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Verified Business Teams display the slate scalloped tick and optional custom label (like 330BC).
+            </p>
+          </div>
+          {teams.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-zinc-200 p-8 text-center text-xs text-zinc-500 dark:border-[#3F3F46]">
+              No team workspaces created yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {teams.map((team) => {
+                const isBusiness = team.ownerPlan === 'business';
+                const busy = busyKey === `team-verify:${team.id}`;
+                return (
+                  <div
+                    key={team.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 p-4 dark:border-[#27272A]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-zinc-950 dark:text-white">
+                          {team.name}
+                        </span>
+                        {team.isVerified && (
+                          <VerifiedBadge
+                            variant="business"
+                            size={18}
+                            sinceLabel={team.verifiedSinceLabel}
+                          />
+                        )}
+                        <span className="font-mono text-xs text-zinc-500">/team/{team.slug}</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                            isBusiness
+                              ? 'bg-slate-600 text-white'
+                              : 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                          }`}
+                        >
+                          {team.ownerPlan}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-zinc-500">
+                        Owner: @{team.ownerUsername || 'unknown'} · {team.memberCount} member
+                        {team.memberCount === 1 ? '' : 's'} · {team.cardCount} card
+                        {team.cardCount === 1 ? '' : 's'}
+                        {team.verifiedSinceLabel ? ` · Label: ${team.verifiedSinceLabel}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isBusiness ? (
+                        <>
+                          <input
+                            type="text"
+                            maxLength={24}
+                            value={teamLabelDrafts[team.id] ?? team.verifiedSinceLabel ?? ''}
+                            onChange={(e) =>
+                              setTeamLabelDrafts((prev) => ({ ...prev, [team.id]: e.target.value }))
+                            }
+                            placeholder="e.g. 330BC"
+                            aria-label={`Verified date label for team ${team.name}`}
+                            className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          />
+                          {team.isVerified && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleSetTeamVerification(
+                                  team.id,
+                                  true,
+                                  team.name,
+                                  teamLabelDrafts[team.id] ?? ''
+                                )
+                              }
+                              className="inline-flex min-h-8 items-center rounded-lg border border-slate-500/30 bg-slate-500/10 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                            >
+                              Save
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleSetTeamVerification(
+                                team.id,
+                                !team.isVerified,
+                                team.name,
+                                !team.isVerified ? teamLabelDrafts[team.id] ?? '' : undefined
+                              )
+                            }
+                            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                              team.isVerified
+                                ? 'border-slate-500/40 bg-slate-600/15 text-slate-800 dark:text-slate-200'
+                                : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200'
+                            }`}
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            {team.isVerified ? 'Unverify' : 'Verify Team'}
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-medium text-zinc-500">
+                          Business plan required
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

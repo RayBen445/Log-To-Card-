@@ -1162,6 +1162,85 @@ function isVerifiedUserAccount(user?: StoredUser | null): boolean {
   return user.id === OFFICIAL_CHANGELOG_USER_ID || isPrimaryOwnerUser(user);
 }
 
+function sanitizeVerifiedSinceLabel(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  return cleaned || undefined;
+}
+
+function slugifyTeamName(raw: string): string {
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return slug || 'team';
+}
+
+function getTeamSlugBase(team: StoredTeam): string {
+  return team.slug ? slugifyTeamName(team.slug) : slugifyTeamName(team.name);
+}
+
+function ensureUniqueTeamSlug(store: StoreData, desired: string, excludeTeamId?: string): string {
+  const base = slugifyTeamName(desired);
+  let candidate = base;
+  let suffix = 2;
+  const taken = (slug: string) =>
+    store.teams.some(
+      (t) => t.id !== excludeTeamId && getTeamSlugBase(t) === slug
+    );
+  while (taken(candidate)) {
+    const tail = `-${suffix}`;
+    candidate = `${base.slice(0, Math.max(1, 40 - tail.length))}${tail}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
+function isTeamVerifiedAccount(
+  team: StoredTeam,
+  owner?: StoredUser | null,
+  now = Date.now(),
+  globalTrialExpiry?: number | null
+): boolean {
+  if (!team.isVerified || !owner) return false;
+  return getEffectiveUserPlan(owner, now, globalTrialExpiry) === 'business';
+}
+
+function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Date.now()) {
+  const cfg = normalizePlatformConfig(store.platformConfig);
+  const owner = store.users.find((u) => u.id === team.ownerId);
+  const ownerPlan = owner
+    ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
+    : 'free';
+  const teamCards = store.cards.filter((c) => c.teamId === team.id);
+  const folderCount = store.folders.filter((f) => f.teamId === team.id).length;
+  const publicCardCount = teamCards.filter((c) => c.visibility === 'public' && !c.archived).length;
+  return {
+    ...team,
+    slug: getTeamSlugBase(team),
+    bio: team.bio || '',
+    avatarUrl: team.avatarUrl || '',
+    coverPhotoUrl: team.coverPhotoUrl || '',
+    coverPhotoPosition:
+      team.coverPhotoPosition === 'top' || team.coverPhotoPosition === 'bottom'
+        ? team.coverPhotoPosition
+        : 'center',
+    socialLinks: team.socialLinks || {},
+    isPublic: team.isPublic !== false,
+    showMembersPublicly: team.showMembersPublicly !== false,
+    ownerPlan,
+    isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
+    verifiedAtMs: team.verifiedAtMs,
+    verifiedSinceLabel: team.verifiedSinceLabel || undefined,
+    cardCount: teamCards.length,
+    folderCount,
+    publicCardCount,
+  };
+}
+
 const AUTO_SUSPEND_REPORT_THRESHOLD = 15;
 const RESTRICTED_ACCOUNT_ALLOWED_PATHS = new Set([
   '/api/auth/me',
@@ -1279,6 +1358,8 @@ function toPublicUser(
     isPrimaryOwner: isPrimaryOwnerUser(user),
     isAdmin: user.isAdmin === true,
     isVerified: isVerifiedUserAccount(user),
+    verifiedAtMs: isVerifiedUserAccount(user) ? user.verifiedAtMs || user.createdAt : undefined,
+    verifiedSinceLabel: isVerifiedUserAccount(user) ? user.verifiedSinceLabel || undefined : undefined,
     accountStatus: getEffectiveAccountStatus(user, now),
     moderationReason:
       getEffectiveAccountStatus(user, now) !== 'active' ? user.moderationReason || '' : '',
@@ -5674,9 +5755,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const store = await readStoreAsync();
-      const teams = store.teams.filter((t) =>
-        t.members.some((m) => m.userId === req.authUser?.id)
-      );
+      const now = Date.now();
+      const teams = store.teams
+        .filter((t) => t.members.some((m) => m.userId === req.authUser?.id))
+        .map((t) => serializeTeamForWorkspace(store, t, now));
       res.json({ teams });
     }
   );
@@ -5698,11 +5780,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(400).json({ error: 'Team name must be at least 2 characters.' });
         return;
       }
+      const requestedSlug =
+        typeof body['slug'] === 'string' && body['slug'].trim()
+          ? body['slug'].trim()
+          : name;
+      const bio =
+        typeof body['bio'] === 'string' ? body['bio'].trim().slice(0, 280) : '';
 
       const team = await withStoreLock((store) => {
+        const slug = ensureUniqueTeamSlug(store, requestedSlug);
         const created: StoredTeam = {
           id: `team_${crypto.randomBytes(8).toString('hex')}`,
           name,
+          slug,
+          bio,
+          isPublic: body['isPublic'] !== false,
+          showMembersPublicly: body['showMembersPublicly'] !== false,
           ownerId: userId,
           members: [
             {
@@ -5716,9 +5809,247 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           createdAtMs: Date.now(),
         };
         store.teams.push(created);
-        return created;
+        return serializeTeamForWorkspace(store, created);
       });
       res.status(201).json({ team });
+    }
+  );
+
+  app.patch(
+    '/api/teams/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const teamId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+
+      const result = await withStoreLock((store) => {
+        const team = store.teams.find((t) => t.id === teamId);
+        if (!team) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const caller = team.members.find((m) => m.userId === userId);
+        if (!caller || caller.role !== 'owner') {
+          return { errorStatus: 403, error: 'Only team owners can update team profile settings.' } as const;
+        }
+
+        if (Object.hasOwn(body, 'name')) {
+          const nextName =
+            typeof body['name'] === 'string' ? body['name'].trim().slice(0, 60) : '';
+          if (nextName.length < 2) {
+            return { errorStatus: 400, error: 'Team name must be at least 2 characters.' } as const;
+          }
+          team.name = nextName;
+        }
+
+        if (Object.hasOwn(body, 'slug')) {
+          const rawSlug =
+            typeof body['slug'] === 'string' ? body['slug'].trim().replace(/^@/, '') : '';
+          if (rawSlug.length < 2) {
+            return { errorStatus: 400, error: 'Team handle must be at least 2 characters.' } as const;
+          }
+          const cleanSlug = slugifyTeamName(rawSlug);
+          const duplicate = store.teams.some(
+            (t) => t.id !== team.id && getTeamSlugBase(t) === cleanSlug
+          );
+          if (duplicate) {
+            return { errorStatus: 409, error: `The team handle "@${cleanSlug}" is already taken.` } as const;
+          }
+          team.slug = cleanSlug;
+        } else if (!team.slug) {
+          team.slug = ensureUniqueTeamSlug(store, team.name, team.id);
+        }
+
+        if (Object.hasOwn(body, 'bio')) {
+          team.bio = typeof body['bio'] === 'string' ? body['bio'].trim().slice(0, 280) : '';
+        }
+
+        if (Object.hasOwn(body, 'avatarUrl')) {
+          const nextAvatar =
+            typeof body['avatarUrl'] === 'string' ? body['avatarUrl'].trim().slice(0, 2048) : '';
+          if (nextAvatar && !isSafeImageUrl(nextAvatar)) {
+            return {
+              errorStatus: 400,
+              error: 'Team logo must use a secure HTTPS or LogToCard asset URL.',
+            } as const;
+          }
+          team.avatarUrl = nextAvatar;
+        }
+
+        if (Object.hasOwn(body, 'coverPhotoUrl')) {
+          const nextCover =
+            typeof body['coverPhotoUrl'] === 'string'
+              ? body['coverPhotoUrl'].trim().slice(0, 2048)
+              : '';
+          if (nextCover && !isSafeImageUrl(nextCover)) {
+            return {
+              errorStatus: 400,
+              error: 'Cover image must use a secure HTTPS or LogToCard asset URL.',
+            } as const;
+          }
+          team.coverPhotoUrl = nextCover;
+        }
+
+        if (Object.hasOwn(body, 'coverPhotoPosition')) {
+          const rawPos = body['coverPhotoPosition'];
+          if (rawPos !== 'top' && rawPos !== 'center' && rawPos !== 'bottom') {
+            return {
+              errorStatus: 400,
+              error: 'Cover focus position must be top, center, or bottom.',
+            } as const;
+          }
+          team.coverPhotoPosition = rawPos;
+        }
+
+        if (Object.hasOwn(body, 'socialLinks')) {
+          const input =
+            typeof body['socialLinks'] === 'object' &&
+            body['socialLinks'] !== null &&
+            !Array.isArray(body['socialLinks'])
+              ? (body['socialLinks'] as Record<string, unknown>)
+              : null;
+          if (!input) {
+            return { errorStatus: 400, error: 'Invalid social links.' } as const;
+          }
+          const website = Object.hasOwn(input, 'website')
+            ? normalizePublicProfileLink(input['website'])
+            : team.socialLinks?.website || '';
+          const x = Object.hasOwn(input, 'x')
+            ? normalizePublicProfileLink(input['x'])
+            : team.socialLinks?.x || '';
+          const linkedin = Object.hasOwn(input, 'linkedin')
+            ? normalizePublicProfileLink(input['linkedin'])
+            : team.socialLinks?.linkedin || '';
+          if (website === null || x === null || linkedin === null) {
+            return {
+              errorStatus: 400,
+              error: 'Social links must use valid http:// or https:// URLs.',
+            } as const;
+          }
+          team.socialLinks = { website, x, linkedin };
+        }
+
+        if (typeof body['isPublic'] === 'boolean') {
+          team.isPublic = body['isPublic'];
+        }
+        if (typeof body['showMembersPublicly'] === 'boolean') {
+          team.showMembersPublicly = body['showMembersPublicly'];
+        }
+
+        return { team: serializeTeamForWorkspace(store, team) } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.delete(
+    '/api/teams/:id',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const teamId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawAction =
+        typeof body['cardAction'] === 'string'
+          ? body['cardAction']
+          : typeof req.query['cardAction'] === 'string'
+            ? String(req.query['cardAction'])
+            : 'move';
+      if (rawAction !== 'move' && rawAction !== 'delete') {
+        res.status(400).json({ error: 'cardAction must be "move" or "delete".' });
+        return;
+      }
+      const cardAction: 'move' | 'delete' = rawAction;
+
+      const result = await withStoreLock((store) => {
+        const idx = store.teams.findIndex((t) => t.id === teamId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const team = store.teams[idx];
+        if (team.ownerId !== userId) {
+          return { errorStatus: 403, error: 'Only the team owner can delete this team.' } as const;
+        }
+
+        const teamCards = store.cards.filter((c) => c.teamId === team.id);
+        const teamFolders = store.folders.filter((f) => f.teamId === team.id);
+        const deletedImageKeys: string[] = [];
+
+        if (cardAction === 'delete') {
+          for (const card of teamCards) {
+            if (card.imageKey) deletedImageKeys.push(card.imageKey);
+          }
+          store.cards = store.cards.filter((c) => c.teamId !== team.id);
+          store.folders = store.folders.filter((f) => f.teamId !== team.id);
+        } else {
+          for (const card of teamCards) {
+            delete card.teamId;
+            card.ownerId = team.ownerId;
+          }
+          for (const folder of teamFolders) {
+            delete folder.teamId;
+            folder.ownerId = team.ownerId;
+          }
+        }
+
+        store.teams.splice(idx, 1);
+
+        const actorName = req.authUser?.fullName || req.authUser?.username || 'The owner';
+        for (const member of team.members) {
+          if (member.userId === userId) continue;
+          createNotification(store, {
+            userId: member.userId,
+            type: 'team_membership',
+            title: `${team.name} was deleted`,
+            message: `${actorName} deleted the ${team.name} team workspace.`,
+            referenceId: team.id,
+          });
+        }
+
+        return {
+          deleted: true,
+          teamId: team.id,
+          cardAction,
+          affectedCards: teamCards.length,
+          affectedFolders: teamFolders.length,
+          deletedImageKeys,
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+
+      if (result.deletedImageKeys.length > 0 && !options?.disableR2) {
+        for (const key of result.deletedImageKeys) {
+          try {
+            await deleteCardAssetObject(key);
+          } catch {
+            // Best-effort cleanup after team deletion.
+          }
+        }
+      }
+
+      res.json({
+        deleted: result.deleted,
+        teamId: result.teamId,
+        cardAction: result.cardAction,
+        affectedCards: result.affectedCards,
+        affectedFolders: result.affectedFolders,
+      });
     }
   );
 
@@ -5890,7 +6221,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             referenceId: team.id,
           });
         }
-        return { team } as const;
+        return { team: serializeTeamForWorkspace(store, team) } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
@@ -5899,6 +6230,145 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       res.json({ team: result.team });
     }
   );
+
+  app.patch(
+    '/api/teams/:id/members/:memberId',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const teamId = String(req.params['id'] || '');
+      const memberId = String(req.params['memberId'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const role = body['role'] === 'viewer' ? 'viewer' : body['role'] === 'editor' ? 'editor' : null;
+      if (!role) {
+        res.status(400).json({ error: 'Role must be "editor" or "viewer".' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const team = store.teams.find((t) => t.id === teamId);
+        if (!team) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        if (team.ownerId !== userId) {
+          return { errorStatus: 403, error: 'Only the team owner can change member roles.' } as const;
+        }
+        if (memberId === team.ownerId) {
+          return { errorStatus: 400, error: 'The workspace owner role cannot be changed.' } as const;
+        }
+        const member = team.members.find((m) => m.userId === memberId);
+        if (!member) {
+          return { errorStatus: 404, error: 'Team member not found.' } as const;
+        }
+        member.role = role;
+        createNotification(store, {
+          userId: member.userId,
+          type: 'team_membership',
+          title: `Role updated in ${team.name}`,
+          message: `Your role in ${team.name} was changed to ${role}.`,
+          referenceId: team.id,
+        });
+        return { team: serializeTeamForWorkspace(store, team) } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json({ team: result.team });
+    }
+  );
+
+  // --- Public Team Profiles API ---
+  app.get('/api/public-teams/:slug', async (req: Request, res: Response) => {
+    const clean = slugifyTeamName(String(req.params['slug'] || ''));
+    if (!clean) {
+      res.status(400).json({ error: 'Team handle required.' });
+      return;
+    }
+    const store = await readStoreAsync();
+    const now = Date.now();
+    const team = store.teams.find(
+      (t) => getTeamSlugBase(t) === clean || t.id === req.params['slug']
+    );
+    if (!team || team.isPublic === false) {
+      res.status(404).json({ error: 'Team profile not found.' });
+      return;
+    }
+    const cfg = normalizePlatformConfig(store.platformConfig);
+    const owner = store.users.find((u) => u.id === team.ownerId);
+    const ownerPlan = owner
+      ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
+      : 'free';
+    const isTeamVerified = isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs);
+    const publicCards = store.cards
+      .filter((c) => c.teamId === team.id && c.visibility === 'public' && !c.archived)
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+      .map((c) => {
+        const cardOwner = store.users.find((u) => u.id === c.ownerId);
+        return {
+          ...c,
+          ownerUsername: cardOwner?.username || c.ownerUsername || owner?.username || '',
+          ownerIsPro: cardOwner
+            ? isPaidPlan(getEffectiveUserPlan(cardOwner, now, cfg.globalProTrialExpiresAtMs))
+            : false,
+          ownerIsVerified: isVerifiedUserAccount(cardOwner),
+        };
+      });
+
+    const members =
+      team.showMembersPublicly === false
+        ? []
+        : team.members.map((m) => {
+            const u = store.users.find((usr) => usr.id === m.userId);
+            return {
+              username: u?.username || m.username,
+              fullName: u?.fullName || m.fullName,
+              profilePhotoUrl: u?.profilePhotoUrl || '',
+              role: m.role,
+              isVerified: isVerifiedUserAccount(u),
+              isPro: u
+                ? isPaidPlan(getEffectiveUserPlan(u, now, cfg.globalProTrialExpiresAtMs))
+                : false,
+            };
+          });
+
+    const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
+    const totalViews = publicCards.reduce((acc, c) => acc + (c.viewCount || 0), 0);
+
+    res.json({
+      team: {
+        id: team.id,
+        name: team.name,
+        slug: getTeamSlugBase(team),
+        bio: team.bio || '',
+        avatarUrl: team.avatarUrl || '',
+        coverPhotoUrl: team.coverPhotoUrl || '',
+        coverPhotoPosition:
+          team.coverPhotoPosition === 'top' || team.coverPhotoPosition === 'bottom'
+            ? team.coverPhotoPosition
+            : 'center',
+        socialLinks: team.socialLinks || {},
+        isVerified: isTeamVerified,
+        verifiedAtMs: isTeamVerified ? team.verifiedAtMs : undefined,
+        verifiedSinceLabel: isTeamVerified ? team.verifiedSinceLabel || undefined : undefined,
+        ownerPlan,
+        ownerUsername: owner?.username || '',
+        memberCount: team.members.length,
+        showMembersPublicly: team.showMembersPublicly !== false,
+        publicCount: publicCards.length,
+        totalLikes,
+        totalViews,
+        createdAtMs: team.createdAtMs,
+        brandAccentColor: team.brandKit?.accentColor || '',
+      },
+      members,
+      cards: publicCards,
+    });
+  });
 
   // --- Public Creator Profiles API ---
   app.get('/api/creators/:username', async (req: Request, res: Response) => {
@@ -6000,6 +6470,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         fullName: user.fullName,
         isPro: isCreatorPro,
         isVerified: isCreatorVerified,
+        verifiedAtMs: isCreatorVerified ? user.verifiedAtMs || user.createdAt : undefined,
+        verifiedSinceLabel: isCreatorVerified ? user.verifiedSinceLabel || undefined : undefined,
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         coverPhotoUrl: user.coverPhotoUrl || '',
@@ -7276,6 +7748,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isPrimaryOwner: isPrimaryOwnerUser(u),
             isAdmin: u.isAdmin === true,
             isVerified: isVerifiedUserAccount(u),
+            verifiedAtMs: isVerifiedUserAccount(u) ? u.verifiedAtMs || u.createdAt : undefined,
+            verifiedSinceLabel: isVerifiedUserAccount(u) ? u.verifiedSinceLabel || '' : '',
             accountStatus,
             moderationReason: accountStatus !== 'active' ? u.moderationReason || '' : '',
             moderatedAtMs: u.moderatedAtMs,
@@ -7550,11 +8024,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const actor = req.authUser;
       const targetParam = String(req.params['userId'] || '').trim();
       const body = (req.body || {}) as Record<string, unknown>;
-      if (typeof body['isVerified'] !== 'boolean') {
-        res.status(400).json({ error: 'isVerified must be true or false.' });
+      const hasIsVerified = typeof body['isVerified'] === 'boolean';
+      const hasLabel = Object.hasOwn(body, 'verifiedSinceLabel');
+      if (!hasIsVerified && !hasLabel) {
+        res.status(400).json({ error: 'Provide isVerified or verifiedSinceLabel.' });
         return;
       }
-      const nextVerified = body['isVerified'];
 
       const result = await withStoreLock((store) => {
         const cleanQuery = targetParam.replace(/^@/, '').toLowerCase();
@@ -7567,6 +8042,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!user) {
           return { errorStatus: 404, error: 'User account not found.' } as const;
         }
+        const wasVerified = isVerifiedUserAccount(user);
+        const nextVerified = hasIsVerified ? (body['isVerified'] as boolean) : wasVerified;
         if (user.id === OFFICIAL_CHANGELOG_USER_ID && !nextVerified) {
           return {
             errorStatus: 400,
@@ -7574,26 +8051,38 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           } as const;
         }
         const now = Date.now();
-        user.isVerified = nextVerified;
-        if (nextVerified) {
-          user.verifiedAtMs = now;
-          user.verifiedByUserId = actor.id;
-        } else {
-          user.verifiedAtMs = undefined;
-          user.verifiedByUserId = undefined;
+        if (hasIsVerified) {
+          user.isVerified = nextVerified;
+          if (nextVerified && !wasVerified) {
+            user.verifiedAtMs = now;
+            user.verifiedByUserId = actor.id;
+          } else if (!nextVerified) {
+            user.verifiedAtMs = undefined;
+            user.verifiedByUserId = undefined;
+            user.verifiedSinceLabel = undefined;
+          }
+        }
+        if (hasLabel) {
+          user.verifiedSinceLabel = nextVerified
+            ? sanitizeVerifiedSinceLabel(body['verifiedSinceLabel'])
+            : undefined;
         }
 
-        store.notifications.unshift({
-          id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
-          userId: user.id,
-          type: 'system',
-          title: nextVerified ? 'Account verified' : 'Verification badge removed',
-          message: nextVerified
-            ? 'Your profile now displays the blue Verified badge.'
-            : 'The blue Verified badge has been removed from your profile.',
-          read: false,
-          createdAtMs: now,
-        });
+        if (hasIsVerified && nextVerified !== wasVerified) {
+          store.notifications.unshift({
+            id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+            userId: user.id,
+            type: 'system',
+            title: nextVerified ? 'Account verified' : 'Verification badge removed',
+            message: nextVerified
+              ? user.verifiedSinceLabel
+                ? `Your profile now displays the blue Verified badge (${user.verifiedSinceLabel}).`
+                : 'Your profile now displays the blue Verified badge.'
+              : 'The blue Verified badge has been removed from your profile.',
+            read: false,
+            createdAtMs: now,
+          });
+        }
 
         return {
           user: {
@@ -7602,7 +8091,140 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             fullName: user.fullName,
             email: user.email,
             isVerified: isVerifiedUserAccount(user),
+            verifiedAtMs: isVerifiedUserAccount(user) ? user.verifiedAtMs || user.createdAt : undefined,
+            verifiedSinceLabel: isVerifiedUserAccount(user) ? user.verifiedSinceLabel || '' : '',
             accountStatus: getEffectiveAccountStatus(user, now),
+          },
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.get(
+    '/api/owner/teams',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
+      const store = await readStoreAsync();
+      const now = Date.now();
+      const cfg = normalizePlatformConfig(store.platformConfig);
+      const teams = store.teams
+        .map((team) => {
+          const owner = store.users.find((u) => u.id === team.ownerId);
+          const ownerPlan = owner
+            ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
+            : 'free';
+          const serialized = serializeTeamForWorkspace(store, team, now);
+          return {
+            id: serialized.id,
+            name: serialized.name,
+            slug: serialized.slug,
+            ownerId: serialized.ownerId,
+            ownerUsername: owner?.username || '',
+            ownerPlan,
+            memberCount: serialized.members.length,
+            cardCount: serialized.cardCount,
+            publicCardCount: serialized.publicCardCount,
+            isPublic: serialized.isPublic,
+            isVerified: serialized.isVerified,
+            rawIsVerified: Boolean(team.isVerified),
+            verifiedSinceLabel: team.verifiedSinceLabel || '',
+            createdAtMs: team.createdAtMs,
+          };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      res.json({ teams });
+    }
+  );
+
+  app.patch(
+    '/api/owner/teams/:teamId/verification',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const teamId = String(req.params['teamId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const hasIsVerified = typeof body['isVerified'] === 'boolean';
+      const hasLabel = Object.hasOwn(body, 'verifiedSinceLabel');
+      if (!hasIsVerified && !hasLabel) {
+        res.status(400).json({ error: 'Provide isVerified or verifiedSinceLabel.' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const team = store.teams.find(
+          (t) => t.id === teamId || getTeamSlugBase(t) === teamId.toLowerCase()
+        );
+        if (!team) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const now = Date.now();
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const owner = store.users.find((u) => u.id === team.ownerId);
+        const ownerPlan = owner
+          ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
+          : 'free';
+
+        const nextVerified = hasIsVerified
+          ? (body['isVerified'] as boolean)
+          : Boolean(team.isVerified);
+
+        if (nextVerified && ownerPlan !== 'business') {
+          return {
+            errorStatus: 400,
+            error: 'Team verification requires the team owner to be on the Business plan.',
+          } as const;
+        }
+
+        const wasVerified = Boolean(team.isVerified);
+        if (hasIsVerified) {
+          team.isVerified = nextVerified;
+          if (nextVerified && !wasVerified) {
+            team.verifiedAtMs = now;
+            team.verifiedByUserId = actor.id;
+          } else if (!nextVerified) {
+            team.verifiedAtMs = undefined;
+            team.verifiedByUserId = undefined;
+            team.verifiedSinceLabel = undefined;
+          }
+        }
+        if (hasLabel) {
+          team.verifiedSinceLabel = nextVerified
+            ? sanitizeVerifiedSinceLabel(body['verifiedSinceLabel'])
+            : undefined;
+        }
+
+        if (hasIsVerified && nextVerified !== wasVerified) {
+          createNotification(store, {
+            userId: team.ownerId,
+            type: 'team_updated',
+            title: nextVerified ? `${team.name} verified` : `${team.name} verification removed`,
+            message: nextVerified
+              ? team.verifiedSinceLabel
+                ? `${team.name} now displays the Verified Business Team badge (${team.verifiedSinceLabel}).`
+                : `${team.name} now displays the Verified Business Team badge.`
+              : `The Verified Business Team badge was removed from ${team.name}.`,
+            referenceId: team.id,
+          });
+        }
+
+        return {
+          team: {
+            id: team.id,
+            name: team.name,
+            slug: getTeamSlugBase(team),
+            ownerPlan,
+            isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
+            verifiedSinceLabel: team.verifiedSinceLabel || '',
           },
         } as const;
       });
