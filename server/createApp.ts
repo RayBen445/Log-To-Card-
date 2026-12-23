@@ -19,6 +19,7 @@ import {
 import {
   deleteCardPng,
   deleteCardAssetObject,
+  ensurePublicBrandAsset,
   ensureStorageFolderInitialized,
   getR2PublicMeta,
   isOwnedImageKey,
@@ -3066,6 +3067,49 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   // --- Cloudflare R2 / Media Endpoints ---
   app.get('/api/storage/status', (_req: Request, res: Response) => {
     res.json(getR2PublicMeta());
+  });
+
+  // Social share card: serves the bundled 1200x630 PNG from the app origin and
+  // mirrors it into R2 so link-preview crawlers never hit a cross-origin host.
+  const OG_CARD_RELATIVE_KEY = 'brand/og-card.png';
+  const OG_CARD_FILE_CANDIDATES = [
+    path.resolve(process.cwd(), 'public', 'og-card.png'),
+    path.resolve(process.cwd(), 'dist', 'og-card.png'),
+  ];
+  let ogCardPromise: Promise<{ buffer: Buffer; r2Url: string | null } | null> | null = null;
+
+  const loadOgCard = () => {
+    if (!ogCardPromise) {
+      ogCardPromise = (async () => {
+        const filePath = OG_CARD_FILE_CANDIDATES.find((candidate) => fs.existsSync(candidate));
+        if (!filePath) return null;
+        const buffer = fs.readFileSync(filePath);
+        const published = await ensurePublicBrandAsset(
+          OG_CARD_RELATIVE_KEY,
+          buffer,
+          'image/png'
+        ).catch((err) => {
+          console.warn('OG card mirror failed:', err);
+          return null;
+        });
+        return { buffer, r2Url: published?.publicUrl ?? null };
+      })();
+    }
+    return ogCardPromise;
+  };
+
+  app.get(['/social/og-card.png', '/social/og-card'], async (_req: Request, res: Response) => {
+    const card = await loadOgCard();
+    if (!card) {
+      res.status(404).json({ error: 'Social card image not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Length', String(card.buffer.length));
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (card.r2Url) res.setHeader('X-OG-Card-Origin', card.r2Url);
+    res.end(card.buffer);
   });
 
   const readBackgroundCatalog = async (): Promise<StoredLibraryBackground[]> => {

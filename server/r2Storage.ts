@@ -83,6 +83,77 @@ export function isOwnedImageKey(imageKey: string, ownerId: string): boolean {
   );
 }
 
+/**
+ * Mirrors a static brand asset (e.g. the social share card) into R2 under the
+ * app folder and returns its public URL. Skips the upload when the object is
+ * already publicly reachable so repeated cold starts stay cheap.
+ */
+export async function ensurePublicBrandAsset(
+  relativeKey: string,
+  buffer: Buffer,
+  contentType: string
+): Promise<{ publicUrl: string; uploaded: boolean } | null> {
+  const cleanRelative = relativeKey
+    .replace(/^\/+/, '')
+    .replace(/\.\./g, '')
+    .replace(/[^a-zA-Z0-9/_.-]/g, '');
+  if (!cleanRelative) return null;
+
+  const { accountId, apiToken, bucketName, publicUrl, folderPrefix } = getR2Env();
+  const key = `${folderPrefix}/${cleanRelative}`;
+  const publicObjectUrl = `${publicUrl}/${key}`;
+
+  try {
+    const probe = await fetch(publicObjectUrl, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (probe.ok) return { publicUrl: publicObjectUrl, uploaded: false };
+  } catch {
+    // Public probe is best-effort; fall through to the upload attempt.
+  }
+
+  const r2 = getR2Client();
+  if (r2) {
+    try {
+      await r2.client.send(
+        new PutObjectCommand({
+          Bucket: r2.bucketName,
+          Key: key,
+          Body: buffer,
+          ContentType: contentType,
+          CacheControl: 'public, max-age=86400',
+        }),
+        { abortSignal: AbortSignal.timeout(9000) }
+      );
+      return { publicUrl: publicObjectUrl, uploaded: true };
+    } catch (err) {
+      console.warn('R2 brand asset upload failed:', err);
+    }
+  }
+
+  if (apiToken && accountId && bucketName) {
+    try {
+      const restUrl = buildRestObjectUrl(accountId, bucketName, key);
+      const resp = await fetch(restUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=86400',
+        },
+        body: new Uint8Array(buffer),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (resp.ok) return { publicUrl: publicObjectUrl, uploaded: true };
+    } catch (err) {
+      console.warn('R2 brand asset REST upload failed:', err);
+    }
+  }
+
+  return null;
+}
+
 let cachedClient: S3Client | null = null;
 let cachedConfigSig = '';
 let ensuredFolderKey = '';
