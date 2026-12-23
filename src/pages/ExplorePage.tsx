@@ -14,7 +14,7 @@ import {
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
-import { ProBadge } from '../components/ProBadge';
+import { UserBadges } from '../components/VerifiedBadge';
 import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 import {
   apiFetchExploreFeed,
@@ -441,7 +441,12 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                       >
                         <User className="h-3 w-3 shrink-0" />
                         <span className="truncate">@{scratch.ownerUsername}</span>
-                        {scratch.ownerIsPro && <ProBadge />}
+                        <UserBadges
+                          isOfficial={scratch.ownerUsername.toLowerCase() === 'logtocard'}
+                          isVerified={scratch.ownerIsVerified}
+                          isPro={scratch.ownerIsPro}
+                          size={18}
+                        />
                       </button>
                     )}
                   </div>
@@ -541,7 +546,12 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                     >
                       <User className="h-3 w-3 shrink-0" />
                       <span className="truncate">@{card.ownerUsername}</span>
-                      {card.ownerIsPro && <ProBadge />}
+                      <UserBadges
+                        isOfficial={card.ownerUsername.toLowerCase() === 'logtocard'}
+                        isVerified={card.ownerIsVerified}
+                        isPro={card.ownerIsPro}
+                        size={18}
+                      />
                     </button>
                   )}
                 </div>

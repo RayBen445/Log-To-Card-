@@ -29,9 +29,11 @@ import {
   apiOwnerModerateUser,
   apiOwnerReviewAppeal,
   apiOwnerSetUserRole,
+  apiOwnerSetUserVerification,
   apiOwnerUpdateReportStatus,
   SafetyReportRecord,
 } from '../services/cardRepository';
+import { UserBadges } from './VerifiedBadge';
 
 interface OwnerModerationPanelProps {
   getToken: () => Promise<string | null>;
@@ -368,6 +370,33 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update admin access.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSetVerification = async (
+    identifier: string,
+    nextVerified: boolean,
+    displayLabel?: string
+  ) => {
+    const clean = identifier.trim();
+    if (!clean) return;
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`verify:${clean}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerSetUserVerification(token, clean, nextVerified);
+      setNotice(
+        nextVerified
+          ? `Granted Verified badge to @${displayLabel || res.user.username}.`
+          : `Removed Verified badge from @${displayLabel || res.user.username}.`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update verification badge.');
     } finally {
       setBusyKey(null);
     }
@@ -1097,9 +1126,15 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenCreatorProfile(user.username)}
-                        className="text-sm font-semibold text-zinc-950 hover:underline dark:text-white cursor-pointer"
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-950 hover:underline dark:text-white cursor-pointer"
                       >
-                        {user.fullName}
+                        <span>{user.fullName}</span>
+                        <UserBadges
+                          isOfficial={user.username.toLowerCase() === 'logtocard'}
+                          isVerified={user.isVerified}
+                          isPro={user.plan === 'pro' || user.plan === 'business'}
+                          size={19}
+                        />
                       </button>
                       <span className="font-mono text-xs text-zinc-500">@{user.username}</span>
                       {user.isPrimaryOwner ? (
@@ -1146,26 +1181,43 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                     )}
                   </div>
 
-                  {!user.isPrimaryOwner && user.id !== currentUserId && (
+                  {user.username.toLowerCase() !== 'logtocard' && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        disabled={isBusy}
+                        disabled={busyKey === `verify:${user.id}`}
                         onClick={() =>
-                          setReportAdjustTarget({
-                            userId: user.id,
-                            username: user.username,
-                            currentCount: user.openReportCount,
-                            count: 1,
-                            reason: 'spam',
-                            details: '',
-                          })
+                          void handleSetVerification(user.id, !user.isVerified, user.username)
                         }
-                        className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                          user.isVerified
+                            ? 'border-blue-500/30 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 dark:text-blue-300'
+                            : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200'
+                        }`}
                       >
-                        <Flag className="h-3.5 w-3.5" />
-                        Reports{user.openReportCount > 0 ? ` (${user.openReportCount}/${threshold})` : ''}
+                        <UserCheck className="h-3.5 w-3.5" />
+                        {user.isVerified ? 'Unverify' : 'Verify'}
                       </button>
+                      {!user.isPrimaryOwner && user.id !== currentUserId && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              setReportAdjustTarget({
+                                userId: user.id,
+                                username: user.username,
+                                currentCount: user.openReportCount,
+                                count: 1,
+                                reason: 'spam',
+                                details: '',
+                              })
+                            }
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                          >
+                            <Flag className="h-3.5 w-3.5" />
+                            Reports{user.openReportCount > 0 ? ` (${user.openReportCount}/${threshold})` : ''}
+                          </button>
                       {user.isOwner ? (
                         <button
                           type="button"
@@ -1232,6 +1284,8 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           <UserCheck className="h-3.5 w-3.5" />
                           Reinstate
                         </button>
+                      )}
+                        </>
                       )}
                     </div>
                   )}

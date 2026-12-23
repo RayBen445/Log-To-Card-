@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, Loader2, Search, UserPlus, Users } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
-import { ProBadge } from '../components/ProBadge';
+import { UserBadges } from '../components/VerifiedBadge';
 import {
   apiAddCloseFriend,
   apiDecideCloseFriendRequest,
@@ -426,7 +426,12 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                         className="inline-flex min-w-0 items-center gap-1.5 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white cursor-pointer"
                       >
                         <span className="truncate">@{friend.username} · {friend.fullName}</span>
-                        {friend.isPro && <ProBadge />}
+                        <UserBadges
+                          isOfficial={friend.username.toLowerCase() === 'logtocard'}
+                          isVerified={friend.isVerified}
+                          isPro={friend.isPro}
+                          size={18}
+                        />
                       </button>
                       <button
                         type="button"

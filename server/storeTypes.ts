@@ -60,6 +60,9 @@ export interface StoredUser {
   isAdmin?: boolean;
   adminGrantedAtMs?: number;
   adminGrantedByUserId?: string;
+  isVerified?: boolean;
+  verifiedAtMs?: number;
+  verifiedByUserId?: string;
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;

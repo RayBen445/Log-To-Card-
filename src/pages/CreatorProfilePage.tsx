@@ -26,13 +26,12 @@ import {
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
-import { ProBadge } from '../components/ProBadge';
+import { UserBadges } from '../components/VerifiedBadge';
 import { ReportModal } from '../components/ReportModal';
 import { ShareCreatorCardModal } from '../components/ShareCreatorCardModal';
 import { BrandMark } from '../components/BrandLogo';
 import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 import {
-  apiAddCloseFriend,
   apiGetCreatorProfile,
   apiGetCloseFriendStatus,
   apiRecommendCloseFriend,
@@ -190,38 +189,6 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
       );
     } catch (err) {
       setCloseFriendMessage(err instanceof Error ? err.message : 'Could not send request.');
-    } finally {
-      setCloseFriendBusy(false);
-    }
-  };
-
-  const handleDirectAddFriend = async () => {
-    if (!serverToken) {
-      onRequireSignIn();
-      return;
-    }
-    setCloseFriendBusy(true);
-    setCloseFriendMessage(null);
-    try {
-      await apiAddCloseFriend(serverToken, username);
-      setCloseFriendMessage(`Added @${username} as your Close Friend.`);
-      setCloseFriendStatus((current) =>
-        current
-          ? {
-              ...current,
-              isCloseFriend: true,
-              canRequest: false,
-              canRecommend: true,
-              requestStatus: 'accepted',
-            }
-          : current
-      );
-      const refreshed = await apiGetCreatorProfile(username);
-      setProfile(refreshed);
-    } catch (err) {
-      setCloseFriendMessage(
-        err instanceof Error ? err.message : 'Could not add Close Friend.'
-      );
     } finally {
       setCloseFriendBusy(false);
     }
@@ -619,13 +586,17 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       @{creator.username}
                       {creator.username.toLowerCase() === 'logtocard' ? (
                         <span className="inline-flex items-center gap-1">
-                          <ProBadge official />
+                          <UserBadges isOfficial isPro={creator.isPro} size={21} />
                           <span className="font-sans text-[11px] font-semibold text-emerald-300">
                             Official Verified
                           </span>
                         </span>
                       ) : (
-                        creator.isPro && <ProBadge />
+                        <UserBadges
+                          isVerified={creator.isVerified}
+                          isPro={creator.isPro}
+                          size={21}
+                        />
                       )}
                     </span>
                     <span aria-hidden="true" className="text-white/40">
@@ -679,83 +650,44 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       Close Friend
                     </span>
                   ) : closeFriendStatus.requestStatus === 'pending' ? (
-                    <>
-                      <span className="inline-flex min-h-10 items-center rounded-lg border border-white/20 bg-black/30 px-3.5 text-xs font-medium text-white/85 whitespace-nowrap shrink-0">
-                        Request pending
-                      </span>
-                      <button
-                        type="button"
-                        disabled={closeFriendBusy}
-                        onClick={() => void handleDirectAddFriend()}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Add as Close Friend
-                      </button>
-                    </>
+                    <span className="inline-flex min-h-10 items-center rounded-lg border border-white/20 bg-black/30 px-3.5 text-xs font-medium text-white/85 whitespace-nowrap shrink-0">
+                      Request pending
+                    </span>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={closeFriendBusy}
-                        onClick={() => void handleDirectAddFriend()}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                      >
+                    <button
+                      type="button"
+                      disabled={closeFriendBusy || !closeFriendStatus.canRequest}
+                      onClick={() => void handleCloseFriendRequest()}
+                      title={
+                        closeFriendStatus.canRequest
+                          ? `Send a Close Friend request to @${creator.username}`
+                          : !closeFriendStatus.requestsEnabled
+                            ? 'Not accepting Close Friend requests'
+                            : `Remix ${closeFriendStatus.remixThreshold} card${closeFriendStatus.remixThreshold === 1 ? '' : 's'} to unlock (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold})`
+                      }
+                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        closeFriendStatus.canRequest
+                          ? 'bg-white text-[#09090B] hover:bg-zinc-200 cursor-pointer'
+                          : 'border border-white/15 bg-black/25 text-white/50 cursor-not-allowed'
+                      }`}
+                    >
+                      {closeFriendStatus.canRequest ? (
                         <UserPlus className="h-3.5 w-3.5" />
-                        Add as Close Friend
-                      </button>
-                      <button
-                        type="button"
-                        disabled={closeFriendBusy || !closeFriendStatus.canRequest}
-                        onClick={() => void handleCloseFriendRequest()}
-                        title={
-                          closeFriendStatus.canRequest
-                            ? `Send a Close Friend request to @${creator.username}`
-                            : !closeFriendStatus.requestsEnabled
-                              ? 'Not accepting Close Friend requests'
-                              : `Remix ${closeFriendStatus.remixThreshold} card${closeFriendStatus.remixThreshold === 1 ? '' : 's'} to unlock (${closeFriendStatus.remixCount}/${closeFriendStatus.remixThreshold})`
-                        }
-                        className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                          closeFriendStatus.canRequest
-                            ? 'border border-white/30 bg-black/35 text-white hover:bg-black/55 cursor-pointer'
-                            : 'border border-white/15 bg-black/25 text-white/50 cursor-not-allowed'
-                        }`}
-                      >
-                        {closeFriendStatus.canRequest ? (
-                          <UserPlus className="h-3.5 w-3.5" />
-                        ) : (
-                          <Lock className="h-3.5 w-3.5" />
-                        )}
-                        Request Close Friend
-                      </button>
-                    </>
-                  )
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={closeFriendBusy}
-                      onClick={() => {
-                        if (!isSignedIn || !serverToken) {
-                          onRequireSignIn();
-                        } else {
-                          void handleDirectAddFriend();
-                        }
-                      }}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      Add as Close Friend
-                    </button>
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/15 bg-black/25 px-4 text-xs font-semibold text-white/50 cursor-not-allowed whitespace-nowrap shrink-0"
-                    >
-                      <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
                       Request Close Friend
                     </button>
-                  </>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onRequireSignIn}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-zinc-200 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Request Close Friend
+                  </button>
                 )}
 
                 {!isOwnProfile && (
@@ -1179,7 +1111,12 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1 truncate text-xs font-semibold text-zinc-950 dark:text-white">
                       <span className="truncate">{friend.fullName}</span>
-                      {friend.isPro && <ProBadge />}
+                      <UserBadges
+                        isOfficial={friend.username.toLowerCase() === 'logtocard'}
+                        isVerified={friend.isVerified}
+                        isPro={friend.isPro}
+                        size={18}
+                      />
                     </span>
                     <span className="block truncate font-mono text-[11px] text-zinc-500">
                       @{friend.username}

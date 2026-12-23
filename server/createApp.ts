@@ -1155,6 +1155,13 @@ function isOwnerAccount(user?: StoredUser | null): boolean {
   return isOwnerUser(user);
 }
 
+function isVerifiedUserAccount(user?: StoredUser | null): boolean {
+  if (!user) return false;
+  if (user.isVerified === true) return true;
+  if (user.isVerified === false) return false;
+  return user.id === OFFICIAL_CHANGELOG_USER_ID || isPrimaryOwnerUser(user);
+}
+
 const AUTO_SUSPEND_REPORT_THRESHOLD = 15;
 const RESTRICTED_ACCOUNT_ALLOWED_PATHS = new Set([
   '/api/auth/me',
@@ -1271,6 +1278,7 @@ function toPublicUser(
     isOwner: isOwnerAccount(user),
     isPrimaryOwner: isPrimaryOwnerUser(user),
     isAdmin: user.isAdmin === true,
+    isVerified: isVerifiedUserAccount(user),
     accountStatus: getEffectiveAccountStatus(user, now),
     moderationReason:
       getEffectiveAccountStatus(user, now) !== 'active' ? user.moderationReason || '' : '',
@@ -1736,6 +1744,7 @@ function getAcceptedCloseFriendsForUser(
   fullName: string;
   profilePhotoUrl: string;
   isPro: boolean;
+  isVerified: boolean;
 }> {
   const userById = new Map(store.users.map((user) => [user.id, user]));
   const cfg = normalizePlatformConfig(store.platformConfig);
@@ -1747,6 +1756,7 @@ function getAcceptedCloseFriendsForUser(
     fullName: string;
     profilePhotoUrl: string;
     isPro: boolean;
+    isVerified: boolean;
   }> = [];
 
   for (const request of store.closeFriendRequests) {
@@ -1766,6 +1776,7 @@ function getAcceptedCloseFriendsForUser(
       isPro: isPaidPlan(
         getEffectiveUserPlan(friend, now, cfg.globalProTrialExpiresAtMs)
       ),
+      isVerified: isVerifiedUserAccount(friend),
     });
   }
   return result;
@@ -3634,6 +3645,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ...c,
           ownerUsername: c.ownerUsername || owner?.username || undefined,
           ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, now, globalTrialExpiry))),
+          ownerIsVerified: isVerifiedUserAccount(owner),
         };
       });
 
@@ -3652,6 +3664,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ...sanitizeScratchCardForResponse(s),
           ownerUsername: s.ownerUsername || owner?.username || undefined,
           ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, now, globalTrialExpiry))),
+          ownerIsVerified: isVerifiedUserAccount(owner),
         };
       });
 
@@ -3684,6 +3697,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       id: card.id,
       ownerUsername: card.ownerUsername || owner?.username || '',
       ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, Date.now(), globalTrialExpiry))),
+      ownerIsVerified: isVerifiedUserAccount(owner),
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -5946,6 +5960,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
     const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
     const isCreatorPro = isPaidPlan(getEffectiveUserPlan(user, now, globalTrialExpiry));
+    const isCreatorVerified = isVerifiedUserAccount(user);
     const publicCards = store.cards
       .filter((c) => c.ownerId === user.id && c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
@@ -5953,6 +5968,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ...c,
         ownerUsername: user.username,
         ownerIsPro: isCreatorPro,
+        ownerIsVerified: isCreatorVerified,
       }));
 
     const publicScratchCards = (store.scratchCards || [])
@@ -5968,6 +5984,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ...sanitizeScratchCardForResponse(s),
         ownerUsername: user.username,
         ownerIsPro: isCreatorPro,
+        ownerIsVerified: isCreatorVerified,
       }));
 
     const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
@@ -5982,6 +5999,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         username: user.username,
         fullName: user.fullName,
         isPro: isCreatorPro,
+        isVerified: isCreatorVerified,
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         coverPhotoUrl: user.coverPhotoUrl || '',
@@ -7257,6 +7275,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isOwner: isOwnerAccount(u),
             isPrimaryOwner: isPrimaryOwnerUser(u),
             isAdmin: u.isAdmin === true,
+            isVerified: isVerifiedUserAccount(u),
             accountStatus,
             moderationReason: accountStatus !== 'active' ? u.moderationReason || '' : '',
             moderatedAtMs: u.moderatedAtMs,
@@ -7507,6 +7526,82 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isOwner: isOwnerAccount(user),
             isPrimaryOwner: isPrimaryOwnerUser(user),
             isAdmin: user.isAdmin === true,
+            accountStatus: getEffectiveAccountStatus(user, now),
+          },
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.patch(
+    '/api/owner/users/:userId/verification',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const targetParam = String(req.params['userId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (typeof body['isVerified'] !== 'boolean') {
+        res.status(400).json({ error: 'isVerified must be true or false.' });
+        return;
+      }
+      const nextVerified = body['isVerified'];
+
+      const result = await withStoreLock((store) => {
+        const cleanQuery = targetParam.replace(/^@/, '').toLowerCase();
+        const user = store.users.find(
+          (u) =>
+            u.id === targetParam ||
+            u.username.toLowerCase() === cleanQuery ||
+            u.email.trim().toLowerCase() === cleanQuery
+        );
+        if (!user) {
+          return { errorStatus: 404, error: 'User account not found.' } as const;
+        }
+        if (user.id === OFFICIAL_CHANGELOG_USER_ID && !nextVerified) {
+          return {
+            errorStatus: 400,
+            error: 'The official system account must remain verified.',
+          } as const;
+        }
+        const now = Date.now();
+        user.isVerified = nextVerified;
+        if (nextVerified) {
+          user.verifiedAtMs = now;
+          user.verifiedByUserId = actor.id;
+        } else {
+          user.verifiedAtMs = undefined;
+          user.verifiedByUserId = undefined;
+        }
+
+        store.notifications.unshift({
+          id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+          userId: user.id,
+          type: 'system',
+          title: nextVerified ? 'Account verified' : 'Verification badge removed',
+          message: nextVerified
+            ? 'Your profile now displays the blue Verified badge.'
+            : 'The blue Verified badge has been removed from your profile.',
+          read: false,
+          createdAtMs: now,
+        });
+
+        return {
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+            email: user.email,
+            isVerified: isVerifiedUserAccount(user),
             accountStatus: getEffectiveAccountStatus(user, now),
           },
         } as const;

@@ -5,7 +5,7 @@ import { apiGetPublicCard } from '../services/cardRepository';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
-import { ProBadge } from '../components/ProBadge';
+import { UserBadges } from '../components/VerifiedBadge';
 import { PublicCardComments } from '../components/PublicCardComments';
 import { ReportModal } from '../components/ReportModal';
 import { CardExportFormat, exportCardToImage } from '../utils/exportCardPng';
@@ -93,7 +93,12 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
             ) : (
               'Public card'
             )}
-            {card.ownerIsPro && <ProBadge />}
+            <UserBadges
+              isOfficial={card.ownerUsername?.toLowerCase() === 'logtocard'}
+              isVerified={card.ownerIsVerified}
+              isPro={card.ownerIsPro}
+              size={19}
+            />
           </span>
         </header>
         <CardPreview

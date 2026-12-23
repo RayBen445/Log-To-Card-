@@ -1,0 +1,4 @@
+<div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+  <span>{user.name}</span>
+  {user.isVerified && <VerifiedBadge size={18} />}
+</div>

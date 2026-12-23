@@ -82,6 +82,7 @@ export interface ServerCard extends CardState {
   ownerId?: string;
   ownerUsername?: string;
   ownerIsPro?: boolean;
+  ownerIsVerified?: boolean;
   visibility: CardVisibility;
   likedBy?: string[];
   bookmarkedBy?: string[];
@@ -103,6 +104,7 @@ export interface CloseFriendUser {
   fullName: string;
   profilePhotoUrl: string;
   isPro?: boolean;
+  isVerified?: boolean;
 }
 
 export interface CloseFriendRequestRecord {
@@ -167,6 +169,7 @@ export interface CreatorProfileData {
     username: string;
     fullName: string;
     isPro: boolean;
+    isVerified?: boolean;
     bio: string;
     profilePhotoUrl?: string;
     coverPhotoUrl?: string;
@@ -230,6 +233,7 @@ export interface ServerUser {
   isOwner?: boolean;
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
+  isVerified?: boolean;
   accountStatus?: 'active' | 'suspended' | 'banned';
   moderationReason?: string;
   moderatedAtMs?: number;
@@ -281,6 +285,7 @@ export interface AdminManagedUser {
   isOwner: boolean;
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
+  isVerified?: boolean;
   accountStatus: 'active' | 'suspended' | 'banned';
   moderationReason: string;
   moderatedAtMs?: number;
@@ -1496,6 +1501,34 @@ export async function apiOwnerSetUserRole(
   return parseApiResponse(res);
 }
 
+export async function apiOwnerSetUserVerification(
+  token: string,
+  userIdentifier: string,
+  isVerified: boolean
+): Promise<{
+  user: {
+    id: string;
+    username: string;
+    fullName: string;
+    email: string;
+    isVerified: boolean;
+    accountStatus: 'active' | 'suspended' | 'banned';
+  };
+}> {
+  const res = await fetch(
+    `/api/owner/users/${encodeURIComponent(userIdentifier.trim())}/verification`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ isVerified }),
+    }
+  );
+  return parseApiResponse(res);
+}
+
 export async function apiOwnerGetAppeals(token: string): Promise<AppealRecord[]> {
   const res = await fetch('/api/owner/appeals', {
     headers: { Authorization: `Bearer ${token}` },
@@ -2025,6 +2058,7 @@ export interface ScratchCardRecord {
 
 export interface PublicScratchCardRecord extends ScratchCardRecord {
   ownerIsPro?: boolean;
+  ownerIsVerified?: boolean;
 }
 
 export interface ScratchHistoryEntry {
