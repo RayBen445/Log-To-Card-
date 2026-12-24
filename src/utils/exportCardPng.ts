@@ -25,9 +25,9 @@ import {
   badgeSealFill,
   badgeSealGradient,
   badgeSealStroke,
-  officialSealVariant,
   type BadgeSealVariant,
 } from '../components/VerifiedBadge';
+import { resolveCardOwnerSeal } from './cardOwnerSeal';
 import { registerAllStoredCustomFonts } from './customFonts';
 
 function getCanvasFontFamily(font: CardFontId, customFontFamily?: string): string {
@@ -960,17 +960,9 @@ async function renderCardWithRegions(
     isPro: opts.ownerBadge?.isPro ?? card.ownerIsPro,
     isOfficial: opts.ownerBadge?.isOfficial ?? card.ownerIsOfficial,
     officialBadge: opts.ownerBadge?.officialBadge ?? card.ownerOfficialBadge,
+    preferredBadge: opts.ownerBadge?.preferredBadge ?? card.ownerPreferredBadge,
   };
-  const ownerIsOfficial =
-    Boolean(ownerBadgeInfo.isOfficial) ||
-    (ownerBadgeInfo.username || '').trim().toLowerCase() === 'logtocard';
-  const footerSealVariant: BadgeSealVariant | null = ownerIsOfficial
-    ? officialSealVariant(ownerBadgeInfo.officialBadge)
-    : ownerBadgeInfo.isVerified
-      ? 'verified'
-      : ownerBadgeInfo.isPro
-        ? 'pro'
-        : null;
+  const footerSealVariant = resolveCardOwnerSeal(ownerBadgeInfo);
 
   if (footerAuthor) {
     ctx.font = `500 26px "Plus Jakarta Sans", system-ui, sans-serif`;

@@ -102,6 +102,7 @@ import {
 import {
   BrandKitConfig,
   CARD_THEMES,
+  CardBadgePreference,
   CardMode,
   CardOwnerBadge,
   CardState,
@@ -733,6 +734,7 @@ function MainApp() {
         isVerified: Boolean(serverUser.isVerified),
         isPro: activePlan === 'pro' || activePlan === 'business',
         isOfficial: serverUser.username.toLowerCase() === 'logtocard',
+        preferredBadge: serverUser.preferredCardBadge ?? undefined,
       }
     : fbUser && defaultAuthorHandle
       ? {
@@ -1359,6 +1361,7 @@ function MainApp() {
     coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
+    preferredCardBadge?: CardBadgePreference | null;
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -1956,6 +1959,9 @@ function MainApp() {
               coverPhotoPosition={serverUser?.coverPhotoPosition || 'center'}
               socialLinks={serverUser?.socialLinks}
               featuredCardIds={serverUser?.featuredCardIds}
+              isVerified={Boolean(serverUser?.isVerified)}
+              isOfficialAccount={serverUser?.username.toLowerCase() === 'logtocard'}
+              preferredCardBadge={serverUser?.preferredCardBadge ?? null}
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}

@@ -64,6 +64,8 @@ export interface StoredUser {
   verifiedAtMs?: number;
   verifiedByUserId?: string;
   verifiedSinceLabel?: string;
+  /** Which seal to show on public cards; 'none' hides the seal entirely. Unset = automatic. */
+  preferredCardBadge?: 'official' | 'verified' | 'pro' | 'none';
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;

@@ -613,12 +613,16 @@ export interface CardThemeConfig {
   isLight: boolean;
 }
 
+export type CardBadgePreference = 'official' | 'verified' | 'pro' | 'none';
+
 export interface CardOwnerBadge {
   username?: string;
   isVerified?: boolean;
   isPro?: boolean;
   isOfficial?: boolean;
   officialBadge?: 'gold' | 'silver';
+  /** Owner's chosen seal; 'none' hides the seal. Unset = automatic. */
+  preferredBadge?: CardBadgePreference;
 }
 
 /** Creator credit renders as a plain name, so drop any @ users type in attribution fields. */
@@ -645,6 +649,7 @@ export interface CardState {
   ownerIsPro?: boolean;
   ownerIsOfficial?: boolean;
   ownerOfficialBadge?: 'gold' | 'silver';
+  ownerPreferredBadge?: CardBadgePreference;
   textLayers?: CardTextLayer[];
   shapes?: CardShapeElement[];
   visibility?: CardVisibility;

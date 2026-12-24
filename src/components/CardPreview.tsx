@@ -13,7 +13,8 @@ import {
 } from '../types/card';
 import { CardShapeView } from './CardShapeView';
 import { MOTION_BASE, MOTION_EASE } from './MotionPrimitives';
-import { VerifiedBadge, officialSealVariant, type BadgeSealVariant } from './VerifiedBadge';
+import { VerifiedBadge } from './VerifiedBadge';
+import { resolveCardOwnerSeal } from '../utils/cardOwnerSeal';
 
 interface CardPreviewProps {
   card: CardState;
@@ -119,17 +120,14 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   const isBoldMono = card.theme === 'bold-monochrome';
   const customBrandLabel =
     stripAttributionAt(customWatermark || '') || stripAttributionAt(brandName || '');
-  const ownerUsername = (ownerBadge?.username ?? card.ownerUsername ?? '').trim();
-  const ownerIsOfficial =
-    Boolean(ownerBadge?.isOfficial ?? card.ownerIsOfficial) ||
-    ownerUsername.toLowerCase() === 'logtocard';
-  const ownerSealVariant: BadgeSealVariant | null = ownerIsOfficial
-    ? officialSealVariant(ownerBadge?.officialBadge ?? card.ownerOfficialBadge)
-    : (ownerBadge?.isVerified ?? card.ownerIsVerified)
-      ? 'verified'
-      : (ownerBadge?.isPro ?? card.ownerIsPro)
-        ? 'pro'
-        : null;
+  const ownerSealVariant = resolveCardOwnerSeal({
+    username: ownerBadge?.username ?? card.ownerUsername,
+    isOfficial: ownerBadge?.isOfficial ?? card.ownerIsOfficial,
+    officialBadge: ownerBadge?.officialBadge ?? card.ownerOfficialBadge,
+    isVerified: ownerBadge?.isVerified ?? card.ownerIsVerified,
+    isPro: ownerBadge?.isPro ?? card.ownerIsPro,
+    preferredBadge: ownerBadge?.preferredBadge ?? card.ownerPreferredBadge,
+  });
   const activeLogoUrl = card.imageMedia?.logoImageUrl || brandLogoUrl || '';
   const bgImageUrl = card.imageMedia?.backgroundImageUrl || '';
   const overlayOpacity =

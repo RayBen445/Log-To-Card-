@@ -1358,6 +1358,14 @@ function getTeamOfficialBadge(team: StoredTeam): 'gold' | 'silver' {
   return team.officialBadge === 'silver' ? 'silver' : 'gold';
 }
 
+type CardBadgePreference = 'official' | 'verified' | 'pro' | 'none';
+
+function normalizeCardBadgePreference(value: unknown): CardBadgePreference | undefined {
+  return value === 'official' || value === 'verified' || value === 'pro' || value === 'none'
+    ? value
+    : undefined;
+}
+
 function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Date.now()) {
   const cfg = normalizePlatformConfig(store.platformConfig);
   const owner = store.users.find((u) => u.id === team.ownerId);
@@ -1483,6 +1491,7 @@ function toPublicUser(
         : 'center',
     socialLinks: user.socialLinks || {},
     featuredCardIds: user.featuredCardIds || [],
+    preferredCardBadge: user.preferredCardBadge ?? null,
     provider: user.provider,
     hasPassword: Boolean(user.passwordHash),
     plan,
@@ -3138,6 +3147,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           }
           nextCoverPhotoPosition = rawPos;
         }
+        let nextPreferredCardBadge = current.preferredCardBadge;
+        if (Object.hasOwn(body, 'preferredCardBadge')) {
+          const rawBadge = body['preferredCardBadge'];
+          if (rawBadge === null || rawBadge === 'auto') {
+            nextPreferredCardBadge = undefined;
+          } else {
+            const normalizedBadge = normalizeCardBadgePreference(rawBadge);
+            if (!normalizedBadge) {
+              return {
+                errorStatus: 400,
+                error: 'Badge preference must be official, verified, pro, or none.',
+              } as const;
+            }
+            nextPreferredCardBadge = normalizedBadge;
+          }
+        }
 
         const socialLinksInput =
           typeof body['socialLinks'] === 'object' &&
@@ -3234,6 +3259,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           coverPhotoPosition: nextCoverPhotoPosition,
           socialLinks,
           featuredCardIds,
+          preferredCardBadge: nextPreferredCardBadge,
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
           brandKit: nextBrandKit,
         };
@@ -3884,6 +3910,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerUsername: c.ownerUsername || owner?.username || undefined,
           ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, now, globalTrialExpiry))),
           ownerIsVerified: isVerifiedUserAccount(owner),
+          ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
+          ownerPreferredBadge: owner?.preferredCardBadge,
         };
       });
 
@@ -3903,6 +3931,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerUsername: s.ownerUsername || owner?.username || undefined,
           ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, now, globalTrialExpiry))),
           ownerIsVerified: isVerifiedUserAccount(owner),
+          ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
+          ownerPreferredBadge: owner?.preferredCardBadge,
         };
       });
 
@@ -3936,6 +3966,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       ownerUsername: card.ownerUsername || owner?.username || '',
       ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, Date.now(), globalTrialExpiry))),
       ownerIsVerified: isVerifiedUserAccount(owner),
+      ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
+      ownerPreferredBadge: owner?.preferredCardBadge,
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -6520,6 +6552,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             ? isPaidPlan(getEffectiveUserPlan(cardOwner, now, cfg.globalProTrialExpiresAtMs))
             : false,
           ownerIsVerified: isVerifiedUserAccount(cardOwner),
+          ownerIsOfficial: cardOwner?.username === OFFICIAL_CHANGELOG_USERNAME,
+          ownerPreferredBadge: cardOwner?.preferredCardBadge,
         };
       });
 
@@ -6880,6 +6914,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerUsername: user.username,
         ownerIsPro: isCreatorPro,
         ownerIsVerified: isCreatorVerified,
+        ownerIsOfficial: user.username === OFFICIAL_CHANGELOG_USERNAME,
+        ownerPreferredBadge: user.preferredCardBadge,
       }));
 
     const publicScratchCards = (store.scratchCards || [])
@@ -6896,6 +6932,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerUsername: user.username,
         ownerIsPro: isCreatorPro,
         ownerIsVerified: isCreatorVerified,
+        ownerIsOfficial: user.username === OFFICIAL_CHANGELOG_USERNAME,
+        ownerPreferredBadge: user.preferredCardBadge,
       }));
 
     const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);

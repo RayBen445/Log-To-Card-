@@ -35,8 +35,10 @@ import {
 } from '../services/cardRepository';
 import {
   BrandKitConfig,
+  CardBadgePreference,
   TeamWorkspace,
 } from '../types/card';
+import { VerifiedBadge, type BadgeSealVariant } from '../components/VerifiedBadge';
 import {
   checkUsernameFormat,
   evaluatePasswordChecks,
@@ -72,6 +74,9 @@ interface AccountPageProps {
   coverPhotoPosition?: 'top' | 'center' | 'bottom';
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
+  isVerified?: boolean;
+  isOfficialAccount?: boolean;
+  preferredCardBadge?: CardBadgePreference | null;
   providerLabel: string | null;
   plan: PlanTier;
   customWatermark: string;
@@ -96,6 +101,7 @@ interface AccountPageProps {
     coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
+    preferredCardBadge?: CardBadgePreference | null;
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -130,6 +136,9 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   coverPhotoPosition: initialCoverPhotoPosition = 'center',
   socialLinks: initialSocialLinks = EMPTY_SOCIAL_LINKS,
   featuredCardIds: initialFeaturedCardIds = EMPTY_FEATURED_CARD_IDS,
+  isVerified = false,
+  isOfficialAccount = false,
+  preferredCardBadge: initialPreferredCardBadge = null,
   providerLabel,
   plan: initialPlan,
   customWatermark: initialWatermark,
@@ -171,6 +180,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [coverPreviewFailed, setCoverPreviewFailed] = useState(false);
   const [profileCards, setProfileCards] = useState(ownPublicCards);
   const [profileCardsError, setProfileCardsError] = useState<string | null>(null);
+  const [sealChoice, setSealChoice] = useState<CardBadgePreference | null>(initialPreferredCardBadge);
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -208,6 +218,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setSocialLinks(initialSocialLinks);
     setFeaturedCardIds(initialFeaturedCardIds);
     setPlan(initialPlan);
+    setSealChoice(initialPreferredCardBadge);
   }, [
     initialFullName,
     initialUsername,
@@ -215,7 +226,49 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     initialSocialLinks,
     initialFeaturedCardIds,
     initialPlan,
+    initialPreferredCardBadge,
   ]);
+
+  const availableCardSeals: Array<{
+    id: Exclude<CardBadgePreference, 'none'>;
+    variant: BadgeSealVariant;
+    label: string;
+    description: string;
+  }> = [];
+  if (isOfficialAccount) {
+    availableCardSeals.push({
+      id: 'official',
+      variant: 'official',
+      label: 'Official seal',
+      description: 'The gold LogToCard official seal.',
+    });
+  }
+  if (isVerified) {
+    availableCardSeals.push({
+      id: 'verified',
+      variant: 'verified',
+      label: 'Verified tick',
+      description: 'The blue verified creator tick.',
+    });
+  }
+  if (plan === 'pro' || plan === 'business') {
+    availableCardSeals.push({
+      id: 'pro',
+      variant: 'pro',
+      label: 'Pro seal',
+      description: 'Included with your active paid plan.',
+    });
+  }
+  const displayedCardSeal: CardBadgePreference | null =
+    sealChoice === 'none'
+      ? 'none'
+      : (availableCardSeals.find((seal) => seal.id === sealChoice)?.id ??
+        availableCardSeals[0]?.id ??
+        null);
+  const submittedCardSeal: CardBadgePreference | null =
+    sealChoice === 'none' || availableCardSeals.some((seal) => seal.id === sealChoice)
+      ? sealChoice
+      : null;
 
   useEffect(() => {
     setProfilePhotoUrl(initialProfilePhotoUrl);
@@ -366,6 +419,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         coverPhotoPosition,
         socialLinks,
         featuredCardIds,
+        preferredCardBadge: submittedCardSeal,
         plan,
         customWatermark: cleanedWatermark,
         brandKit: nextBrandKit,
@@ -1107,6 +1161,93 @@ export const AccountPage: React.FC<AccountPageProps> = ({
             )}
           </div>
         </div>
+
+        {isServerUser && availableCardSeals.length > 0 && (
+          <div className="rounded-2xl border liquid-glass p-4 sm:p-7">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
+                <Shield className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Seal on your cards
+                </h2>
+                <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-500">
+                  {availableCardSeals.length > 1
+                    ? 'You hold more than one badge. Pick the single seal that appears on your public cards and exports.'
+                    : 'Choose whether this badge appears on your public cards and exports.'}
+                </p>
+              </div>
+            </div>
+            <fieldset className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <legend className="sr-only">Seal shown on your cards</legend>
+              {availableCardSeals.map((seal) => {
+                const checked = displayedCardSeal === seal.id;
+                return (
+                  <label
+                    key={seal.id}
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
+                      checked
+                        ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-900 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:border-zinc-700'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="preferredCardBadge"
+                      value={seal.id}
+                      checked={checked}
+                      onChange={() => setSealChoice(seal.id)}
+                      className="h-4 w-4 shrink-0 accent-zinc-950 dark:accent-white"
+                    />
+                    <VerifiedBadge variant={seal.variant} size={22} interactive={false} />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{seal.label}</span>
+                      <span
+                        className={`block text-xs leading-relaxed ${
+                          checked ? 'opacity-80' : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {seal.description}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+              <label
+                className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors ${
+                  displayedCardSeal === 'none'
+                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-900 hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:hover:border-zinc-700'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="preferredCardBadge"
+                  value="none"
+                  checked={displayedCardSeal === 'none'}
+                  onChange={() => setSealChoice('none')}
+                  className="h-4 w-4 shrink-0 accent-zinc-950 dark:accent-white"
+                />
+                <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-dashed border-current opacity-70">
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold">No seal</span>
+                  <span
+                    className={`block text-xs leading-relaxed ${
+                      displayedCardSeal === 'none'
+                        ? 'opacity-80'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    Hide the badge on your cards. Your account keeps its status.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+          </div>
+        )}
 
         {/* Workspace Plan & Storage Allocation */}
         <div className="rounded-2xl border liquid-glass p-4 sm:p-7">
