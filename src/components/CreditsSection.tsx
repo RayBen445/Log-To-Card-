@@ -32,6 +32,7 @@ interface CreditsSectionProps {
   summary: CreditSummary | null;
   loading?: boolean;
   variant?: 'account' | 'dashboard';
+  initialRedeemCode?: string;
   onRefresh: () => Promise<void>;
   onSummaryUpdate: (summary: CreditSummary) => void;
 }
@@ -57,10 +58,13 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   summary,
   loading = false,
   variant = 'dashboard',
+  initialRedeemCode,
   onRefresh,
   onSummaryUpdate,
 }) => {
-  const [panel, setPanel] = useState<ActiveCreditPanel>('ledger');
+  const [panel, setPanel] = useState<ActiveCreditPanel>(
+    initialRedeemCode ? 'redeem' : 'ledger'
+  );
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'credit' | 'debit'>('all');
   const [ledgerLimit, setLedgerLimit] = useState(5);
   const [redemptionsLimit, setRedemptionsLimit] = useState(5);
@@ -70,13 +74,20 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   const [codesError, setCodesError] = useState<string | null>(null);
 
   // Redeem code state
-  const [redeemInput, setRedeemInput] = useState('');
+  const [redeemInput, setRedeemInput] = useState(initialRedeemCode || '');
   const [redeemKey, setRedeemKey] = useState(() => createIdempotencyKey('rdm'));
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [redeemFeedback, setRedeemFeedback] = useState<{
     kind: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!initialRedeemCode) return;
+    setRedeemInput(initialRedeemCode.toUpperCase());
+    setRedeemFeedback(null);
+    setPanel('redeem');
+  }, [initialRedeemCode]);
 
   // Transfer state (two-step confirmation)
   const [recipientQuery, setRecipientQuery] = useState('');

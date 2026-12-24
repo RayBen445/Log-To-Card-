@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Ticket,
   Trash2,
 } from 'lucide-react';
 import {
@@ -33,12 +34,18 @@ interface OwnerCreditsAdminProps {
   getToken: () => Promise<string | null>;
   mode: 'codes' | 'config';
   onEntitlementsUpdated?: () => Promise<void>;
+  onCreateScratchFromCode?: (params: {
+    code: string;
+    creditReward: number;
+    note?: string;
+  }) => void;
 }
 
 export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   getToken,
   mode,
   onEntitlementsUpdated,
+  onCreateScratchFromCode,
 }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +69,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [selectedCodeIds, setSelectedCodeIds] = useState<string[]>([]);
   const [deletingCodes, setDeletingCodes] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [lastCreatedCodes, setLastCreatedCodes] = useState<RedeemCodeRecord[]>([]);
 
   // Admin credit adjustment
   const [adjUsername, setAdjUsername] = useState('');
@@ -178,6 +186,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         isPublic: publishToCredits,
       });
       setCodes((prev) => [...res.codes, ...prev]);
+      setLastCreatedCodes(res.codes);
       setSingleCode('');
       setCodeNote('');
       setNotice(
@@ -396,9 +405,28 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         </p>
       )}
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
-          <Check className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+          <div className="flex items-center gap-2 min-w-0">
+            <Check className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </div>
+          {onCreateScratchFromCode && lastCreatedCodes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const first = lastCreatedCodes[0];
+                onCreateScratchFromCode({
+                  code: first.code,
+                  creditReward: first.creditReward,
+                  note: first.note,
+                });
+              }}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer whitespace-nowrap"
+            >
+              <Ticket className="h-3.5 w-3.5" />
+              Send as Scratch Card ({lastCreatedCodes[0].code})
+            </button>
+          )}
         </div>
       )}
 
@@ -704,6 +732,23 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                         </td>
                         <td className="px-3 py-2.5 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            {onCreateScratchFromCode && c.active && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onCreateScratchFromCode({
+                                    code: c.code,
+                                    creditReward: c.creditReward,
+                                    note: c.note,
+                                  })
+                                }
+                                title="Turn this redeem code into an interactive Scratch Card"
+                                className="inline-flex min-h-[30px] items-center gap-1 rounded border border-zinc-300 bg-zinc-950 px-2 text-[11px] font-medium text-white hover:bg-zinc-800 dark:border-white/20 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                              >
+                                <Ticket className="h-3 w-3" />
+                                Scratch Card
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -711,7 +756,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                                 setCopiedId(c.id);
                                 setTimeout(() => setCopiedId(null), 1500);
                               }}
-                              className="inline-flex min-h-[30px] items-center gap-1 rounded border border-zinc-200 px-2 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:border-[#27272A] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded border border-zinc-200 px-2 text-[11px] text-zinc-600 hover:bg-zinc-100 dark:border-[#27272A] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                             >
                               {copiedId === c.id ? (
                                 <Check className="h-3 w-3" />
@@ -724,7 +769,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                               type="button"
                               disabled={togglingId === c.id}
                               onClick={() => void handleToggleCode(c)}
-                              className="inline-flex min-h-[30px] items-center gap-1 rounded border border-zinc-200 px-2 text-[11px] font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded border border-zinc-200 px-2 text-[11px] font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
                               <Power className="h-3 w-3" />
                               {c.active ? 'Deactivate' : 'Activate'}

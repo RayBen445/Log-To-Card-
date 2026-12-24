@@ -12,6 +12,20 @@ import unifiedLogoImg from '../assets/images/logtocard_unified_logo_179759182756
 import fourMarkGridImg from '../assets/images/logtocard_four_mark_grid_1797591828253.jpg';
 import { CHANGELOG_RELEASES, type ChangelogRelease } from '../data/changelogs';
 import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
+import {
+  BUSINESS_MONTHLY_PRICE_NGN,
+  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_SAVED_CARD_LIMIT,
+  BUSINESS_TEAM_MEMBER_LIMIT,
+  DOWNGRADE_GRACE_DAYS,
+  FREE_MONTHLY_PROMO_CREDITS,
+  FREE_PROMO_CREDIT_CAP,
+  FREE_STARTER_CREDITS,
+  PRO_MONTHLY_PRICE_NGN,
+  PRO_MONTHLY_PRICE_USD,
+  PRO_SAVED_CARD_LIMIT,
+  STARTER_SAVED_CARD_LIMIT,
+} from '../types/credits';
 import { DocPageId } from '../types/routes';
 import { buildZipBlob, dataUrlToUint8Array } from '../utils/zipExport';
 
@@ -335,7 +349,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   Documentation
                 </h1>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Everything you need to capture highlights, balance card typography, archive past drafts, and export crisp PNGs with LogToCard.
+                  Everything you need to design Studio and Scratch Cards, attach redeem codes, embed interactive cards on websites, collaborate with teams, and export up to 4× PNG/JPG/WebP assets.
                 </p>
               </div>
 
@@ -344,10 +358,10 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   1. Quickstart Guide
                 </h2>
                 <ol className="mt-2.5 list-decimal pl-5 space-y-2 text-zinc-600 dark:text-zinc-400">
-                  <li>Enter or paste any quote, engineering note, or highlight into the generator canvas.</li>
-                  <li>Optionally attach an author handle or source link in the attribution field.</li>
-                  <li>Pick a Core, Festive Season, or Pro Studio theme, choose a font pairing (or upload a custom font on Pro), and adjust alignment or layering.</li>
-                  <li>Click <strong className="text-zinc-950 dark:text-white">Export PNG</strong> (1× Free, up to 4× Pro &amp; Business) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save to Account</strong> to store it to your Dashboard and Cloudflare R2.</li>
+                  <li>Enter or paste any quote, engineering note, announcement, or holiday greeting into the Studio canvas.</li>
+                  <li>Optionally attach an author handle or source link in the attribution field and organize Image, Shape, and Text layers inside collapsible Studio sections.</li>
+                  <li>Pick from 16+ Core, Festive Season, or Pro Studio themes, choose a font pairing (or upload custom fonts on Pro), and set visibility (Private, Close Friends, Early Access, or Public).</li>
+                  <li>Click <strong className="text-zinc-950 dark:text-white">Export</strong> (1× Free, up to 4× Pro &amp; Business in PNG, JPG, or WebP) to download locally, or click <strong className="text-zinc-950 dark:text-white">Save</strong> to store it to your Dashboard and Cloudflare R2.</li>
                 </ol>
               </div>
 
@@ -398,7 +412,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   3. Export, Asset &amp; Cloud Storage Specs
                 </h2>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
-                  <li>Format: Uncompressed lossless PNG (sRGB) + Multi-Card Bulk ZIP</li>
+                  <li>Export Formats: PNG, JPG, and WebP (1× Free, up to 4× Pro &amp; Business) + Multi-Card Bulk ZIP</li>
                   <li>Uploaded Assets: PNG, JPEG, WebP &amp; sanitized SVG vector logos/backdrops</li>
                   <li>Square 1:1 Dimensions: 1200 × 1200 px (up to 4800 × 4800 px at 4×)</li>
                   <li>Wide 16:9 Dimensions: 1600 × 900 px (up to 6400 × 3600 px at 4×)</li>
@@ -406,25 +420,52 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 4320 × 7680 px at 4×)</li>
                   <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
-                  <li>Storage Allowance: 100 saved cards (Free) · 500 saved cards (Pro, $9.99/mo) · 2,500 saved cards &amp; up to 5 team members (Business, $24.99/mo)</li>
+                  <li>Storage Allowance: {STARTER_SAVED_CARD_LIMIT} saved cards (Free) · {PRO_SAVED_CARD_LIMIT} saved cards (Pro, ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${PRO_MONTHLY_PRICE_USD}/mo) · {BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards &amp; up to {BUSINESS_TEAM_MEMBER_LIMIT} team members (Business, ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${BUSINESS_MONTHLY_PRICE_USD}/mo)</li>
                   <li>Cloud Save: Cloudflare R2 PNG snapshots, backdrop/logo assets &amp; metadata</li>
                 </ul>
               </div>
 
               <div>
                 <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                  4. Credit Economy, Plans &amp; 30-Day Downgrade Policy
+                  4. Credit Economy, Plans &amp; {DOWNGRADE_GRACE_DAYS}-Day Downgrade Policy
                 </h2>
                 <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-                  Every new Free account receives <strong className="text-zinc-950 dark:text-white">30 starter credits</strong> plus <strong className="text-zinc-950 dark:text-white">10 promotional credits each month</strong> (capped at 30 unused promotional credits). Promotional, redeemed, and purchased credit buckets are tracked separately, and purchased credits are never deleted when changing plans. Active <strong className="text-zinc-950 dark:text-white">Pro ($9.99/mo)</strong> and <strong className="text-zinc-950 dark:text-white">Business ($24.99/mo)</strong> subscribers save and renew at 0 credits (subject to fair-use protections).
+                  Every new Free account receives <strong className="text-zinc-950 dark:text-white">{FREE_STARTER_CREDITS} starter credits</strong> plus <strong className="text-zinc-950 dark:text-white">{FREE_MONTHLY_PROMO_CREDITS} promotional credits each month</strong> (capped at {FREE_PROMO_CREDIT_CAP} unused promotional credits). Promotional, redeemed, and purchased credit buckets are tracked separately, and purchased credits are never deleted when changing plans. Active <strong className="text-zinc-950 dark:text-white">Pro (₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${PRO_MONTHLY_PRICE_USD}/mo)</strong> and <strong className="text-zinc-950 dark:text-white">Business (₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${BUSINESS_MONTHLY_PRICE_USD}/mo)</strong> subscribers save and renew at 0 credits (subject to fair-use protections).
                 </p>
                 <ul className="mt-2.5 space-y-1.5 text-zinc-600 dark:text-zinc-400 font-mono text-xs">
                   <li>New Studio or Scratch Card / Duplicate / Renew 30d (Free): 2 credits · Pro &amp; Business: 0 credits</li>
-                  <li>Edit existing card, preview, export PNG (within tier limits), share link/QR, or scratch reveal: 0 credits across all tiers</li>
+                  <li>Edit existing card, preview, export (within tier limits), share link/QR, or scratch reveal: 0 credits across all tiers</li>
                   <li>Free Card Retention: 30 days with 7d, 3d &amp; 24h alerts before auto-deletion</li>
                   <li>Pro &amp; Business Retention: Cards remain retained while your subscription is active</li>
-                  <li>30-Day Downgrade Policy: Downgrading (e.g. Business → Pro 500, Business → Free 100, Pro → Free 100) starts a 30-day grace countdown so you can pick cards to keep or download extras before excess personal slots are automatically deleted (shared team cards remain protected).</li>
+                  <li>{DOWNGRADE_GRACE_DAYS}-Day Downgrade Policy: Downgrading (e.g. Business → Pro {PRO_SAVED_CARD_LIMIT}, Business → Free {STARTER_SAVED_CARD_LIMIT}, Pro → Free {STARTER_SAVED_CARD_LIMIT}) starts a {DOWNGRADE_GRACE_DAYS}-day grace countdown so you can pick cards to keep or download extras before excess personal slots are automatically deleted (shared team cards remain protected).</li>
                 </ul>
+              </div>
+
+              <div>
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  5. Interactive Scratch Cards &amp; Redeem Code Drops
+                </h2>
+                <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+                  Design reveal cards in Scratch Card Studio (<code className="font-mono text-xs text-zinc-950 dark:text-white">/scratch</code>) with brushed foil layers, custom reveal copy, and public or link-only visibility. Official credit <strong className="text-zinc-950 dark:text-white">Redeem Code</strong> drops are attached exclusively from the Admin Redeem Codes console in one click. Once a viewer scratches an admin-backed drop open, an interactive bar appears underneath with 1-click Copy and direct credit redemption (<code className="font-mono text-xs text-zinc-950 dark:text-white">/credits?code=…</code>).
+                </p>
+              </div>
+
+              <div>
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  6. Website Iframe Embeds
+                </h2>
+                <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+                  Any public Studio Card or Scratch Card can be embedded cleanly on blogs, changelogs, or portfolios without navigation chrome using <code className="font-mono text-xs text-zinc-950 dark:text-white">/embed/card/:id</code> or <code className="font-mono text-xs text-zinc-950 dark:text-white">/embed/scratch/:id</code>. Open the Embed Code modal from Explore, Shared Links, Dashboard, or Scratch Studio to copy a responsive iframe snippet with optional <code className="font-mono text-xs text-zinc-950 dark:text-white">?theme=light|dark|auto</code> styling.
+                </p>
+              </div>
+
+              <div>
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  7. Official Teams, Verification &amp; Close Friends
+                </h2>
+                <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+                  Teams on Business and Official Kontyra teams—such as <code className="font-mono text-xs text-zinc-950 dark:text-white">@logtocard</code>—have verified handles, public or private <code className="font-mono text-xs text-zinc-950 dark:text-white">/team/:slug</code> pages, shared Brand Kits, and Creator Team Affiliation so members can display an official team seal on their cards. For trusted audiences, switch Studio Card visibility to <strong className="text-zinc-950 dark:text-white">Close Friends</strong> or <strong className="text-zinc-950 dark:text-white">Early Access</strong>.
+                </p>
               </div>
             </div>
           )}

@@ -37,6 +37,8 @@ import {
   resolveCardLayout,
   stripAttributionAt,
   CardBadgePreference,
+  CreatorAffiliation,
+  OfficialTeamFunction,
   TeamJoinRequest,
   TeamMemberRole,
   TeamWorkspace,
@@ -86,6 +88,7 @@ export interface ServerCard extends CardState {
   ownerUsername?: string;
   ownerIsPro?: boolean;
   ownerIsVerified?: boolean;
+  ownerAffiliation?: CreatorAffiliation | null;
   visibility: CardVisibility;
   likedBy?: string[];
   bookmarkedBy?: string[];
@@ -187,6 +190,7 @@ export interface CreatorProfileData {
     closeFriendsPublic: boolean;
     closeFriendsCount: number;
     closeFriends: CloseFriendUser[];
+    affiliation?: CreatorAffiliation | null;
     joinedAt: number;
     publicCount: number;
     publicScratchCount?: number;
@@ -218,6 +222,8 @@ export interface ServerUser {
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
   preferredCardBadge?: CardBadgePreference | null;
+  affiliatedTeamId?: string | null;
+  affiliation?: CreatorAffiliation | null;
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   themePreference?: 'light' | 'dark';
@@ -848,6 +854,7 @@ export async function apiUpdateAccount(
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     preferredCardBadge?: CardBadgePreference | null;
+    affiliatedTeamId?: string | null;
     plan?: WorkspacePlanTier;
     themePreference?: 'light' | 'dark';
     customWatermark?: string;
@@ -1365,6 +1372,8 @@ export interface PublicTeamProfileData {
     isVerified: boolean;
     isOfficial?: boolean;
     officialBadge?: 'gold' | 'silver';
+    officialFunction?: OfficialTeamFunction;
+    ownedByLogtocard?: boolean;
     verifiedAtMs?: number;
     verifiedSinceLabel?: string;
     ownerPlan: WorkspacePlanTier;
@@ -1389,6 +1398,44 @@ export interface PublicTeamProfileData {
   cards: ServerCard[];
 }
 
+export interface PublicTeamDirectoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  bio: string;
+  avatarUrl?: string;
+  coverPhotoUrl?: string;
+  coverPhotoPosition?: 'top' | 'center' | 'bottom';
+  isVerified: boolean;
+  isOfficial?: boolean;
+  officialBadge?: 'gold' | 'silver';
+  officialFunction?: OfficialTeamFunction;
+  ownedByLogtocard?: boolean;
+  verifiedSinceLabel?: string;
+  ownerUsername: string;
+  memberCount: number;
+  publicCount: number;
+  allowJoinRequests: boolean;
+  createdAtMs: number;
+  viewerIsMember?: boolean;
+  viewerRequestStatus?: 'pending' | null;
+}
+
+export async function apiListPublicTeams(params?: {
+  q?: string;
+  filter?: 'all' | 'official' | 'verified' | 'open';
+  token?: string | null;
+}): Promise<{ teams: PublicTeamDirectoryItem[]; total: number }> {
+  const qs = new URLSearchParams();
+  if (params?.q && params.q.trim()) qs.set('q', params.q.trim());
+  if (params?.filter && params.filter !== 'all') qs.set('filter', params.filter);
+  const headers: Record<string, string> = {};
+  if (params?.token) headers.Authorization = `Bearer ${params.token}`;
+  const query = qs.toString();
+  const res = await fetch(`/api/public-teams${query ? `?${query}` : ''}`, { headers });
+  return parseApiResponse<{ teams: PublicTeamDirectoryItem[]; total: number }>(res);
+}
+
 export async function apiGetPublicTeam(slug: string): Promise<PublicTeamProfileData> {
   const res = await fetch(`/api/public-teams/${encodeURIComponent(slug)}`);
   return parseApiResponse<PublicTeamProfileData>(res);
@@ -1396,7 +1443,19 @@ export async function apiGetPublicTeam(slug: string): Promise<PublicTeamProfileD
 
 export interface OfficialIdentityData {
   account: { username: string; fullName: string } | null;
-  team: { name: string; slug: string; badge: 'gold' | 'silver' } | null;
+  team: {
+    name: string;
+    slug: string;
+    badge: 'gold' | 'silver';
+    officialFunction?: OfficialTeamFunction;
+  } | null;
+  teams?: Array<{
+    name: string;
+    slug: string;
+    badge: 'gold' | 'silver';
+    officialFunction?: OfficialTeamFunction;
+    ownerUsername?: string;
+  }>;
 }
 
 export async function apiGetOfficialIdentity(): Promise<OfficialIdentityData> {
@@ -1482,7 +1541,9 @@ export interface AdminManagedTeam {
   isPublic: boolean;
   isOfficial?: boolean;
   officialBadge?: 'gold' | 'silver';
+  officialFunction?: OfficialTeamFunction;
   isAutoOfficial?: boolean;
+  ownedByLogtocard?: boolean;
   isVerified: boolean;
   rawIsVerified: boolean;
   verifiedSinceLabel?: string;
@@ -1799,16 +1860,22 @@ export async function apiOwnerSetTeamVerification(
     verifiedSinceLabel?: string;
     isOfficial?: boolean;
     officialBadge?: 'gold' | 'silver';
+    officialFunction?: OfficialTeamFunction | null;
+    assignToLogtocard?: boolean;
   }
 ): Promise<{
   team: {
     id: string;
     name: string;
     slug: string;
+    ownerId?: string;
+    ownerUsername?: string;
     ownerPlan: WorkspacePlanTier;
     isOfficial: boolean;
     officialBadge: 'gold' | 'silver';
+    officialFunction?: OfficialTeamFunction;
     isAutoOfficial?: boolean;
+    ownedByLogtocard?: boolean;
     isVerified: boolean;
     verifiedSinceLabel?: string;
   };
@@ -1824,6 +1891,28 @@ export async function apiOwnerSetTeamVerification(
       body: JSON.stringify(payload),
     }
   );
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerCreateOfficialTeam(
+  token: string,
+  payload: {
+    name: string;
+    slug?: string;
+    bio?: string;
+    officialFunction?: OfficialTeamFunction;
+    officialBadge?: 'gold' | 'silver';
+    assignToLogtocard?: boolean;
+  }
+): Promise<{ team: AdminManagedTeam; workspaceTeam: TeamWorkspace }> {
+  const res = await fetch('/api/owner/teams/official', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
   return parseApiResponse(res);
 }
 
@@ -2342,6 +2431,7 @@ export interface ScratchCardRecord {
   foilStyle: ScratchFoilStyle;
   logoVariant: ScratchLogoVariant;
   revealMessage: string;
+  redeemCode?: string;
   attribution: string;
   theme: CardThemeId;
   font: CardFontId;
@@ -2449,6 +2539,7 @@ export interface ScratchCardPayload {
   foilStyle: ScratchFoilStyle;
   logoVariant: ScratchLogoVariant;
   revealMessage: string;
+  redeemCode?: string;
   attribution?: string;
   theme: CardThemeId;
   font: CardFontId;

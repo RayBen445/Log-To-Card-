@@ -75,9 +75,9 @@ export const WallOfCardsSection: React.FC<WallOfCardsSectionProps> = ({
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <RevealSection className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-6 mb-7 sm:mb-12">
-          <div className="max-w-xl">
+          <div id="styles" className="max-w-xl scroll-mt-24">
             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-              Wall of Cards
+              Wall of Cards &amp; Styles
             </p>
             <h2
               className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]"

@@ -12,6 +12,7 @@ interface CreditsPageProps {
   serverToken: string | null;
   summary: CreditSummary | null;
   currentPlan?: PlanTier;
+  initialRedeemCode?: string;
   loading: boolean;
   onRefresh: () => Promise<void>;
   onSummaryUpdate: (summary: CreditSummary) => void;
@@ -23,6 +24,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
   serverToken,
   summary,
   currentPlan,
+  initialRedeemCode,
   loading,
   onRefresh,
   onSummaryUpdate,
@@ -83,6 +85,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
         summary={summary}
         loading={loading}
         variant="account"
+        initialRedeemCode={initialRedeemCode}
         onRefresh={onRefresh}
         onSummaryUpdate={onSummaryUpdate}
       />

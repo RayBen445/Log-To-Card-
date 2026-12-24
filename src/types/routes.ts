@@ -45,15 +45,26 @@ export interface ClipQueryParams {
   isClip?: boolean;
 }
 
+export type AdminTab =
+  | 'inbox'
+  | 'codes'
+  | 'moderation'
+  | 'backgrounds'
+  | 'config'
+  | 'announcements';
+
 export interface ParsedRoute {
   page: AppPage;
   docSection: DocPageId;
-  adminTab?: 'inbox' | 'backgrounds';
+  adminTab?: AdminTab;
   profileUsername?: string;
   teamSlug?: string;
   changelogVersion?: string;
   shareCardId?: string;
   scratchCardId?: string;
+  scratchRedeemCode?: string;
+  scratchRedeemReward?: number;
+  creditsCode?: string;
   embedType?: 'card' | 'scratch';
   embedId?: string;
   embedTheme?: 'auto' | 'light' | 'dark';
@@ -114,7 +125,23 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     return { page: 'explore', docSection: 'docs', exploreFilter, clipQuery };
   }
   if (clean === '/marketplace') return { page: 'marketplace', docSection: 'docs', clipQuery };
-  if (clean === '/scratch') return { page: 'scratch', docSection: 'docs', clipQuery };
+  if (clean === '/scratch') {
+    const params = new URLSearchParams(search);
+    const rawCode = (params.get('redeemCode') || params.get('code') || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 40);
+    const rawReward = Number(params.get('reward'));
+    return {
+      page: 'scratch',
+      docSection: 'docs',
+      scratchRedeemCode: rawCode.length >= 2 ? rawCode : undefined,
+      scratchRedeemReward:
+        Number.isFinite(rawReward) && rawReward > 0 ? Math.floor(rawReward) : undefined,
+      clipQuery,
+    };
+  }
   if (clean.startsWith('/scratch/') && clean.length > '/scratch/'.length) {
     const scratchCardId = clean
       .slice('/scratch/'.length)
@@ -128,10 +155,20 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/feedback') return { page: 'feedback', docSection: 'docs', clipQuery };
   if (clean === '/admin') {
     const tab = new URLSearchParams(search).get('tab');
+    const validAdminTabs: AdminTab[] = [
+      'inbox',
+      'codes',
+      'moderation',
+      'backgrounds',
+      'config',
+      'announcements',
+    ];
+    const resolvedTab: AdminTab =
+      tab && validAdminTabs.includes(tab as AdminTab) ? (tab as AdminTab) : 'inbox';
     return {
       page: 'admin',
       docSection: 'docs',
-      adminTab: tab === 'backgrounds' ? 'backgrounds' : 'inbox',
+      adminTab: resolvedTab,
       clipQuery,
     };
   }
@@ -140,7 +177,19 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/signup') return { page: 'signup', docSection: 'docs', clipQuery };
   if (clean === '/dashboard') return { page: 'dashboard', docSection: 'docs', clipQuery };
   if (clean === '/account') return { page: 'account', docSection: 'docs', clipQuery };
-  if (clean === '/credits') return { page: 'credits', docSection: 'docs', clipQuery };
+  if (clean === '/credits') {
+    const rawCode = (new URLSearchParams(search).get('code') || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 40);
+    return {
+      page: 'credits',
+      docSection: 'docs',
+      creditsCode: rawCode.length >= 2 ? rawCode : undefined,
+      clipQuery,
+    };
+  }
   if (clean === '/pricing') return { page: 'pricing', docSection: 'docs', clipQuery };
   if (clean === '/close-friends') return { page: 'close-friends', docSection: 'docs', clipQuery };
   if (clean === '/teams') return { page: 'teams', docSection: 'docs', clipQuery };

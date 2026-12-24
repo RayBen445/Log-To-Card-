@@ -26,7 +26,7 @@ import {
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
-import { UserBadges } from '../components/VerifiedBadge';
+import { UserBadges, VerifiedBadge } from '../components/VerifiedBadge';
 import { ReportModal } from '../components/ReportModal';
 import { ShareCreatorCardModal } from '../components/ShareCreatorCardModal';
 import { BrandMark } from '../components/BrandLogo';
@@ -60,6 +60,7 @@ interface CreatorProfilePageProps {
   onOpenCardPermalink?: (cardId: string) => void;
   onOpenScratchCard?: (scratchCardId: string) => void;
   onOpenCreatorProfile?: (username: string) => void;
+  onOpenTeamProfile?: (teamSlug: string) => void;
   onRequireSignIn: () => void;
   onPromptFeedback: () => void;
 }
@@ -75,6 +76,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   onOpenCardPermalink,
   onOpenScratchCard,
   onOpenCreatorProfile,
+  onOpenTeamProfile,
   onRequireSignIn,
   onPromptFeedback,
 }) => {
@@ -265,6 +267,13 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         showWatermark: true,
         customWatermark: card.customWatermark,
         layout: card.layout,
+        ownerUsername: card.ownerUsername ?? creator.username,
+        ownerIsVerified: card.ownerIsVerified ?? creator.isVerified,
+        ownerIsPro: card.ownerIsPro ?? creator.isPro,
+        ownerIsOfficial:
+          card.ownerIsOfficial ?? creator.username.toLowerCase() === 'logtocard',
+        ownerOfficialBadge: card.ownerOfficialBadge,
+        ownerPreferredBadge: card.ownerPreferredBadge,
       });
       void apiTrackCardEvent(card.id, 'export');
       onPromptFeedback();
@@ -386,6 +395,15 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         <CardPreview
           pulseKey={0}
           interactiveLinks
+          ownerBadge={{
+            username: card.ownerUsername ?? creator.username,
+            isVerified: card.ownerIsVerified ?? creator.isVerified,
+            isPro: card.ownerIsPro ?? creator.isPro,
+            isOfficial:
+              card.ownerIsOfficial ?? creator.username.toLowerCase() === 'logtocard',
+            officialBadge: card.ownerOfficialBadge,
+            preferredBadge: card.ownerPreferredBadge,
+          }}
           attributionHref={`/@${encodeURIComponent(creator.username)}`}
           card={{
             quote: card.quote,
@@ -594,8 +612,8 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                             verifiedSinceLabel={creator.verifiedSinceLabel}
                             size={21}
                           />
-                          <span className="font-sans text-[11px] font-semibold text-emerald-300">
-                            Official Verified
+                          <span className="font-sans text-[11px] font-semibold text-amber-300">
+                            Official Account
                             {creator.verifiedSinceLabel ? ` · ${creator.verifiedSinceLabel}` : ''}
                           </span>
                         </span>
@@ -624,6 +642,33 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       Joined {new Date(creator.joinedAt).toLocaleDateString()}
                     </span>
                   </div>
+                  {creator.affiliation && creator.username.toLowerCase() !== 'logtocard' && (
+                    <div className="pt-0.5">
+                      <a
+                        href={`/team/${encodeURIComponent(creator.affiliation.teamSlug)}`}
+                        onClick={(event) => {
+                          if (onOpenTeamProfile) {
+                            event.preventDefault();
+                            onOpenTeamProfile(creator.affiliation!.teamSlug);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/90 transition-colors hover:border-white/40 hover:bg-white/20"
+                      >
+                        <Users className="h-3 w-3 text-white/75" />
+                        <span>
+                          Affiliated with{' '}
+                          <span className="font-semibold text-white">
+                            {creator.affiliation.teamName}
+                          </span>
+                        </span>
+                        <VerifiedBadge
+                          variant={creator.affiliation.badgeVariant}
+                          size={14}
+                          interactive={false}
+                        />
+                      </a>
+                    </div>
+                  )}
                   {creator.bio && (
                     <p className="max-w-2xl text-sm leading-relaxed text-white/85">
                       {creator.bio}

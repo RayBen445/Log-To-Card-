@@ -44,3 +44,21 @@ test('embed routes resolve card and scratch types with theme override and explor
   assert.equal(parsePathname('/explore', '?tab=scratch').exploreFilter, 'scratch');
 });
 
+test('admin tabs, scratch redeemCode prefill, and credits prefill code parse cleanly', () => {
+  const adminCodes = parsePathname('/admin', '?tab=codes');
+  assert.equal(adminCodes.page, 'admin');
+  assert.equal(adminCodes.adminTab, 'codes');
+
+  const adminInvalid = parsePathname('/admin', '?tab=unknown');
+  assert.equal(adminInvalid.page, 'admin');
+  assert.equal(adminInvalid.adminTab, 'inbox');
+
+  const scratchDrop = parsePathname('/scratch', '?redeemCode=promo_2027!&reward=25');
+  assert.equal(scratchDrop.page, 'scratch');
+  assert.equal(scratchDrop.scratchRedeemCode, 'PROMO_2027');
+  assert.equal(scratchDrop.scratchRedeemReward, 25);
+
+  const creditsFill = parsePathname('/credits', '?code=holiday-50');
+  assert.equal(creditsFill.page, 'credits');
+  assert.equal(creditsFill.creditsCode, 'HOLIDAY-50');
+});

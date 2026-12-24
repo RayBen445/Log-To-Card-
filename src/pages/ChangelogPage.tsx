@@ -26,6 +26,8 @@ function releaseToCardState(release: ChangelogRelease): CardState {
   return {
     quote: release.cardQuote,
     author: 'Kontyra Engineering',
+    ownerUsername: 'logtocard',
+    ownerIsOfficial: true,
     theme: release.cardTheme,
     font: release.cardFont,
     aspectRatio: '1:1',

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, Gift, Loader2 } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
 import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 import {
@@ -29,6 +29,7 @@ export const EmbedCardPage: React.FC<EmbedCardPageProps> = ({
   const [card, setCard] = useState<ServerCard | null>(null);
   const [scratchCard, setScratchCard] = useState<ScratchCardRecord | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -183,6 +184,14 @@ export const EmbedCardPage: React.FC<EmbedCardPageProps> = ({
             <CardPreview
               pulseKey={0}
               interactiveLinks
+              ownerBadge={{
+                username: card.ownerUsername,
+                isVerified: card.ownerIsVerified,
+                isPro: card.ownerIsPro,
+                isOfficial: card.ownerIsOfficial,
+                officialBadge: card.ownerOfficialBadge,
+                preferredBadge: card.ownerPreferredBadge,
+              }}
               attributionHref={targetHref}
               card={{
                 quote: card.quote,
@@ -203,6 +212,40 @@ export const EmbedCardPage: React.FC<EmbedCardPageProps> = ({
               }}
             />
           ) : null}
+
+          {embedType === 'scratch' && scratchCard?.redeemCode && revealed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white/95 px-3 py-2 text-xs dark:border-[#27272A] dark:bg-[#121215]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Gift className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="font-mono font-bold tracking-wide text-zinc-950 dark:text-white truncate">
+                  {scratchCard.redeemCode}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(scratchCard.redeemCode!);
+                    setCopiedCode(true);
+                    window.setTimeout(() => setCopiedCode(false), 1500);
+                  }}
+                  className="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer whitespace-nowrap"
+                >
+                  {copiedCode ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedCode ? 'Copied' : 'Copy'}
+                </button>
+                <a
+                  href={`/credits?code=${encodeURIComponent(scratchCard.redeemCode)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-7 items-center gap-1 rounded-md bg-zinc-950 px-2.5 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] whitespace-nowrap"
+                >
+                  Redeem
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center justify-end px-1">
             <a

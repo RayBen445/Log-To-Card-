@@ -721,6 +721,12 @@ function normalizeScratchOptions(raw: Record<string, unknown>): Pick<StoredScrat
   };
 }
 
+function normalizeScratchRedeemCode(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+  return cleaned.length >= 2 ? cleaned : undefined;
+}
+
 function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCard {
   const foilStyle = normalizeScratchFoilStyle(raw.foilStyle);
   const logoVariant: StoredLogoVariant =
@@ -762,6 +768,7 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
     foilStyle,
     logoVariant,
     revealMessage: typeof raw.revealMessage === 'string' ? raw.revealMessage.slice(0, 600) : '',
+    redeemCode: normalizeScratchRedeemCode(raw.redeemCode),
     attribution: typeof raw.attribution === 'string' ? raw.attribution.slice(0, 64) : '',
     theme: typeof raw.theme === 'string' && VALID_THEMES.has(raw.theme) ? raw.theme : 'midnight-dark',
     font: typeof raw.font === 'string' && VALID_FONTS.has(raw.font) ? raw.font : 'sans',
@@ -877,25 +884,46 @@ function getAllMergedChangelogs(store: StoreData): ChangelogRelease[] {
   return Array.from(byVersion.values()).sort((a, b) => b.releasedAtMs - a.releasedAtMs);
 }
 
+function ensureOfficialLogtocardAccount(store: StoreData): { user: StoredUser; created: boolean } {
+  const existing = store.users.find((u) => u.id === OFFICIAL_CHANGELOG_USER_ID);
+  if (existing) {
+    return { user: existing, created: false };
+  }
+  const created: StoredUser = {
+    id: OFFICIAL_CHANGELOG_USER_ID,
+    username: OFFICIAL_CHANGELOG_USERNAME,
+    fullName: 'LogToCard · Kontyra',
+    email: 'hello@kontyra.name.ng',
+    bio: 'Official LogToCard product changelogs, release announcements, and design system dispatches.',
+    provider: 'kontyra',
+    plan: 'pro',
+    customWatermark: 'LogToCard · Kontyra',
+    salt: '',
+    passwordHash: '',
+    createdAt: 1765430400000,
+  };
+  store.users.push(created);
+  return { user: created, created: true };
+}
+
 function syncChangelogCardsIntoStore(store: StoreData): boolean {
   let dirty = false;
 
-  if (!store.users.some((u) => u.id === OFFICIAL_CHANGELOG_USER_ID)) {
-    store.users.push({
-      id: OFFICIAL_CHANGELOG_USER_ID,
-      username: OFFICIAL_CHANGELOG_USERNAME,
-      fullName: 'LogToCard · Kontyra',
-      email: 'hello@kontyra.name.ng',
-      bio: 'Official LogToCard product changelogs, release announcements, and design system dispatches.',
-      provider: 'kontyra',
-      plan: 'pro',
-      customWatermark: 'LogToCard · Kontyra',
-      salt: '',
-      passwordHash: '',
-      createdAt: 1765430400000,
-    });
+  if (ensureOfficialLogtocardAccount(store).created) {
     dirty = true;
   }
+
+  const changelogTeam =
+    store.teams.find((t) => {
+      const owner = store.users.find((u) => u.id === t.ownerId);
+      return isOfficialTeamAccount(t, owner) && t.officialFunction === 'changelogs';
+    }) ||
+    store.teams.find(
+      (t) =>
+        t.ownerId === OFFICIAL_CHANGELOG_USER_ID &&
+        (t.officialFunction === 'platform' || !t.officialFunction)
+    );
+  const targetTeamId = changelogTeam?.id;
 
   const byCardId = new Map(store.cards.map((c, idx) => [c.id, idx]));
   const releases = getAllMergedChangelogs(store);
@@ -919,10 +947,12 @@ function syncChangelogCardsIntoStore(store: StoreData): boolean {
         existing.font !== targetFont ||
         existing.modeMeta?.badge !== targetBadge ||
         (existing.modeMeta?.ctaUrl || '') !== targetCtaUrl ||
+        existing.teamId !== targetTeamId ||
         existing.expiresAtMs !== null
       ) {
         store.cards[existingIdx] = {
           ...existing,
+          teamId: targetTeamId,
           quote: targetQuote,
           theme: targetTheme,
           font: targetFont,
@@ -945,6 +975,7 @@ function syncChangelogCardsIntoStore(store: StoreData): boolean {
       id: cardId,
       ownerId: OFFICIAL_CHANGELOG_USER_ID,
       ownerUsername: OFFICIAL_CHANGELOG_USERNAME,
+      teamId: targetTeamId,
       quote: targetQuote,
       author: 'Kontyra Engineering',
       theme: targetTheme,
@@ -1346,6 +1377,20 @@ function isTeamVerifiedAccount(
   return getEffectiveUserPlan(owner, now, globalTrialExpiry) === 'business';
 }
 
+type OfficialTeamFunctionValue = 'platform' | 'changelogs' | 'background_designer' | 'brand';
+
+function normalizeOfficialTeamFunction(value: unknown): OfficialTeamFunctionValue | undefined {
+  if (
+    value === 'platform' ||
+    value === 'changelogs' ||
+    value === 'background_designer' ||
+    value === 'brand'
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
 function isAutoOfficialTeam(team: StoredTeam, owner?: StoredUser | null): boolean {
   if (!owner || team.ownerId !== owner.id) return false;
   return isPrimaryOwnerUser(owner) || owner.id === OFFICIAL_CHANGELOG_USER_ID;
@@ -1359,6 +1404,101 @@ function getTeamOfficialBadge(team: StoredTeam): 'gold' | 'silver' {
   return team.officialBadge === 'silver' ? 'silver' : 'gold';
 }
 
+function isLogtocardTeamAdmin(
+  user: StoredUser | null | undefined,
+  team: StoredTeam
+): boolean {
+  return Boolean(user && team.ownerId === OFFICIAL_CHANGELOG_USER_ID && isPrimaryOwnerUser(user));
+}
+
+function getTeamMemberRoleForUser(
+  user: StoredUser | null | undefined,
+  team: StoredTeam
+): 'owner' | 'editor' | 'viewer' | null {
+  if (!user) return null;
+  if (isLogtocardTeamAdmin(user, team)) return 'owner';
+  if (team.ownerId === user.id) return 'owner';
+  const member = team.members.find((m) => m.userId === user.id);
+  return member?.role || null;
+}
+
+function canAccessTeamWorkspace(
+  user: StoredUser | null | undefined,
+  team: StoredTeam
+): boolean {
+  return getTeamMemberRoleForUser(user, team) !== null;
+}
+
+function canEditTeamWorkspace(
+  user: StoredUser | null | undefined,
+  team: StoredTeam
+): boolean {
+  const role = getTeamMemberRoleForUser(user, team);
+  return role === 'owner' || role === 'editor';
+}
+
+function canActAsTeamOwner(
+  user: StoredUser | null | undefined,
+  team: StoredTeam
+): boolean {
+  return getTeamMemberRoleForUser(user, team) === 'owner';
+}
+
+interface ResolvedCreatorAffiliation {
+  teamId: string;
+  teamName: string;
+  teamSlug: string;
+  badgeVariant: 'official' | 'officialSilver' | 'business';
+  officialFunction?: OfficialTeamFunctionValue;
+  avatarUrl?: string;
+}
+
+function isTeamEligibleForAffiliation(
+  store: StoreData,
+  team: StoredTeam,
+  now = Date.now()
+): boolean {
+  if (team.isPublic === false) return false;
+  const cfg = normalizePlatformConfig(store.platformConfig);
+  const owner = store.users.find((u) => u.id === team.ownerId);
+  return (
+    isOfficialTeamAccount(team, owner) ||
+    isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs)
+  );
+}
+
+function userIsActiveAffiliateMember(user: StoredUser, team: StoredTeam): boolean {
+  return getTeamMemberRoleForUser(user, team) !== null;
+}
+
+function resolveUserAffiliation(
+  store: StoreData,
+  user?: StoredUser | null,
+  now = Date.now()
+): ResolvedCreatorAffiliation | null {
+  if (!user || !user.affiliatedTeamId) return null;
+  const team = store.teams.find((t) => t.id === user.affiliatedTeamId);
+  if (!team) return null;
+  if (!isTeamEligibleForAffiliation(store, team, now)) return null;
+  if (!userIsActiveAffiliateMember(user, team)) return null;
+  const owner = store.users.find((u) => u.id === team.ownerId);
+  const isOfficial = isOfficialTeamAccount(team, owner);
+  const badgeVariant: ResolvedCreatorAffiliation['badgeVariant'] = isOfficial
+    ? getTeamOfficialBadge(team) === 'silver'
+      ? 'officialSilver'
+      : 'official'
+    : 'business';
+  const officialFunction = isOfficial ? normalizeOfficialTeamFunction(team.officialFunction) : undefined;
+  return {
+    teamId: team.id,
+    teamName: team.name,
+    teamSlug: getTeamSlugBase(team),
+    badgeVariant,
+    ...(officialFunction ? { officialFunction } : {}),
+    ...(team.avatarUrl ? { avatarUrl: team.avatarUrl } : {}),
+  };
+}
+
 type CardBadgePreference = 'official' | 'verified' | 'pro' | 'none';
 
 function normalizeCardBadgePreference(value: unknown): CardBadgePreference | undefined {
@@ -1367,13 +1507,19 @@ function normalizeCardBadgePreference(value: unknown): CardBadgePreference | und
     : undefined;
 }
 
-function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Date.now()) {
+function serializeTeamForWorkspace(
+  store: StoreData,
+  team: StoredTeam,
+  now = Date.now(),
+  viewerUser?: StoredUser | null
+) {
   const cfg = normalizePlatformConfig(store.platformConfig);
   const owner = store.users.find((u) => u.id === team.ownerId);
   const ownerPlan = owner
     ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
     : 'free';
   const isOfficial = isOfficialTeamAccount(team, owner);
+  const officialFunction = isOfficial ? normalizeOfficialTeamFunction(team.officialFunction) : undefined;
   const teamCards = store.cards.filter((c) => c.teamId === team.id);
   const folderCount = store.folders.filter((f) => f.teamId === team.id).length;
   const publicCardCount = teamCards.filter((c) => c.visibility === 'public' && !c.archived).length;
@@ -1396,8 +1542,12 @@ function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Dat
     allowJoinRequests: !isOfficial && team.allowJoinRequests !== false,
     pendingJoinRequestsCount,
     ownerPlan,
+    ownerUsername: owner?.username || '',
+    ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
+    canManage: viewerUser ? canActAsTeamOwner(viewerUser, team) : undefined,
     isOfficial,
     officialBadge: getTeamOfficialBadge(team),
+    officialFunction,
     isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
     verifiedAtMs: team.verifiedAtMs,
     verifiedSinceLabel: team.verifiedSinceLabel || undefined,
@@ -1465,7 +1615,8 @@ function toPublicUser(
   proStorageLimit = 500,
   starterStorageLimit = STARTER_SAVED_CARD_LIMIT,
   globalProTrialExpiresAtMs?: number | null,
-  businessStorageLimit = BUSINESS_SAVED_CARD_LIMIT
+  businessStorageLimit = BUSINESS_SAVED_CARD_LIMIT,
+  affiliation?: ResolvedCreatorAffiliation | null
 ) {
   const now = Date.now();
   const plan = getEffectiveUserPlan(user, now, globalProTrialExpiresAtMs);
@@ -1493,6 +1644,8 @@ function toPublicUser(
     socialLinks: user.socialLinks || {},
     featuredCardIds: user.featuredCardIds || [],
     preferredCardBadge: user.preferredCardBadge ?? null,
+    affiliatedTeamId: affiliation ? affiliation.teamId : null,
+    affiliation: affiliation ?? null,
     provider: user.provider,
     hasPassword: Boolean(user.passwordHash),
     plan,
@@ -1694,6 +1847,22 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
     }
   }
 
+  function isAuthorizedBackgroundDesigner(store: StoreData, user?: StoredUser | null): boolean {
+    if (!user) return false;
+    if (user.email?.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+      return true;
+    }
+    if (getEffectiveAccountStatus(user, Date.now()) !== 'active') {
+      return false;
+    }
+    return store.teams.some((team) => {
+      const owner = store.users.find((u) => u.id === team.ownerId);
+      if (!isOfficialTeamAccount(team, owner)) return false;
+      if (team.officialFunction !== 'background_designer') return false;
+      return canEditTeamWorkspace(user, team);
+    });
+  }
+
   async function requireBackgroundAdminAuth(
     req: AuthedRequest,
     res: Response,
@@ -1712,14 +1881,15 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
         const user =
           store.users.find((candidate) => candidate.id === serverPayload.uid) ||
           (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-        if (user?.email?.trim().toLowerCase() === BACKGROUND_LIBRARY_ADMIN_EMAIL) {
+        if (isAuthorizedBackgroundDesigner(store, user)) {
           req.authUser = user;
-          req.authIdentity = { uid: user.id, kind: 'server' };
+          req.authIdentity = { uid: user!.id, kind: 'server' };
           next();
           return;
         }
         res.status(403).json({
-          error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.`,
+          error:
+            'Background Library access is restricted to the platform owner and Log To Card Background Designer team editors.',
         });
         return;
       }
@@ -1728,15 +1898,21 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
         res.status(401).json({ error: 'Invalid or expired authentication token.' });
         return;
       }
-      if (
-        !verified.emailVerified ||
-        verified.email.trim().toLowerCase() !== BACKGROUND_LIBRARY_ADMIN_EMAIL
-      ) {
+      const store = await storeManager.readStoreAsync();
+      const normalizedVerifiedEmail = verified.email?.trim().toLowerCase() || '';
+      const matchedUser = normalizedVerifiedEmail
+        ? store.users.find((u) => u.email.trim().toLowerCase() === normalizedVerifiedEmail)
+        : undefined;
+      const isPrimaryEmail =
+        verified.emailVerified && normalizedVerifiedEmail === BACKGROUND_LIBRARY_ADMIN_EMAIL;
+      if (!isPrimaryEmail && !(verified.emailVerified && isAuthorizedBackgroundDesigner(store, matchedUser))) {
         res.status(403).json({
-          error: `Background Library access is restricted to ${BACKGROUND_LIBRARY_ADMIN_EMAIL}.`,
+          error:
+            'Background Library access is restricted to the platform owner and Log To Card Background Designer team editors.',
         });
         return;
       }
+      req.authUser = matchedUser;
       req.authIdentity = { uid: verified.uid, kind: 'firebase' };
       next();
     } catch (err) {
@@ -2114,9 +2290,8 @@ function userCanEditCard(store: StoreData, card: StoredCard, userId: string): bo
   if (card.teamId) {
     const team = store.teams.find((t) => t.id === card.teamId);
     if (!team) return false;
-    return team.members.some(
-      (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
-    );
+    const user = store.users.find((u) => u.id === userId);
+    return canEditTeamWorkspace(user, team);
   }
   return card.ownerId === userId;
 }
@@ -2567,7 +2742,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
 
-    const { user, proStorageLimit, starterStorageLimit, globalProTrialExpiresAtMs, businessStorageLimit } = await withStoreLock((store) => {
+    const {
+      user,
+      proStorageLimit,
+      starterStorageLimit,
+      globalProTrialExpiresAtMs,
+      businessStorageLimit,
+      affiliation,
+    } = await withStoreLock((store) => {
       let existing = store.users.find((u) => u.id === session.userId);
       if (!existing) {
         existing = {
@@ -2592,6 +2774,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         starterStorageLimit: cfg.starterSavedCardLimit,
         globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         businessStorageLimit: cfg.businessStorageLimit,
+        affiliation: resolveUserAffiliation(store, existing),
       };
     });
 
@@ -2604,7 +2787,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         proStorageLimit,
         starterStorageLimit,
         globalProTrialExpiresAtMs,
-        businessStorageLimit
+        businessStorageLimit,
+        affiliation
       ),
     });
   });
@@ -2810,6 +2994,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       let starterStorageLimit = currentConfig.starterSavedCardLimit;
       let globalProTrialExpiresAtMs = currentConfig.globalProTrialExpiresAtMs;
       let businessStorageLimit = currentConfig.businessStorageLimit;
+      let affiliation = resolveUserAffiliation(store, user);
       const needsGlobalTrialSync = Boolean(
         user.plan === 'starter' &&
           globalProTrialExpiresAtMs &&
@@ -2829,6 +3014,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             starterStorageLimit: lockedCfg.starterSavedCardLimit,
             globalProTrialExpiresAtMs: lockedCfg.globalProTrialExpiresAtMs,
             businessStorageLimit: lockedCfg.businessStorageLimit,
+            affiliation: resolveUserAffiliation(lockedStore, matched),
           };
         });
         if (synced.user) user = synced.user;
@@ -2836,6 +3022,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         starterStorageLimit = synced.starterStorageLimit;
         globalProTrialExpiresAtMs = synced.globalProTrialExpiresAtMs;
         businessStorageLimit = synced.businessStorageLimit;
+        affiliation = synced.affiliation;
       }
 
       const token = signToken(user);
@@ -2846,7 +3033,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           proStorageLimit,
           starterStorageLimit,
           globalProTrialExpiresAtMs,
-          businessStorageLimit
+          businessStorageLimit,
+          affiliation
         ),
       });
     } catch (err) {
@@ -2946,6 +3134,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+          affiliation: resolveUserAffiliation(store, newUser),
         } as const;
       });
 
@@ -2963,7 +3152,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           oauthResult.proStorageLimit,
           oauthResult.starterStorageLimit,
           oauthResult.globalProTrialExpiresAtMs,
-          oauthResult.businessStorageLimit
+          oauthResult.businessStorageLimit,
+          oauthResult.affiliation
         ),
       });
     } catch (err) {
@@ -2989,7 +3179,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           cfg.proStorageLimit,
           cfg.starterSavedCardLimit,
           cfg.globalProTrialExpiresAtMs,
-          cfg.businessStorageLimit
+          cfg.businessStorageLimit,
+          resolveUserAffiliation(store, freshUser)
         ),
       });
     }
@@ -3038,6 +3229,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+          affiliation: resolveUserAffiliation(store, store.users[idx]),
         } as const;
       });
       if ('error' in result) {
@@ -3050,7 +3242,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           result.proStorageLimit,
           result.starterStorageLimit,
           result.globalProTrialExpiresAtMs,
-          result.businessStorageLimit
+          result.businessStorageLimit,
+          result.affiliation
         ),
       });
     }
@@ -3241,6 +3434,37 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           } as const;
         }
         const featuredCardIds = uniqueFeaturedIds.filter((id) => publicCardIds.has(id));
+        let nextAffiliatedTeamId = current.affiliatedTeamId ?? null;
+        if (Object.hasOwn(body, 'affiliatedTeamId')) {
+          const rawAffiliate = body['affiliatedTeamId'];
+          if (rawAffiliate === null || rawAffiliate === '') {
+            nextAffiliatedTeamId = null;
+          } else if (typeof rawAffiliate === 'string') {
+            const cleanTarget = rawAffiliate.trim();
+            const targetTeam = store.teams.find(
+              (t) => t.id === cleanTarget || getTeamSlugBase(t) === cleanTarget.toLowerCase()
+            );
+            if (!targetTeam) {
+              return { errorStatus: 404, error: 'Selected affiliation team was not found.' } as const;
+            }
+            if (!userIsActiveAffiliateMember(current, targetTeam)) {
+              return {
+                errorStatus: 403,
+                error: 'You must be a member of a team to showcase it as your affiliation.',
+              } as const;
+            }
+            if (!isTeamEligibleForAffiliation(store, targetTeam, Date.now())) {
+              return {
+                errorStatus: 400,
+                error: 'Only public Official Teams and Verified Business Teams can be selected for affiliation.',
+              } as const;
+            }
+            nextAffiliatedTeamId = targetTeam.id;
+          } else {
+            return { errorStatus: 400, error: 'Invalid team affiliation selection.' } as const;
+          }
+        }
+
         const nextWatermark =
           typeof body['customWatermark'] === 'string'
             ? stripAttributionAt(body['customWatermark'])
@@ -3261,6 +3485,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           socialLinks,
           featuredCardIds,
           preferredCardBadge: nextPreferredCardBadge,
+          affiliatedTeamId: nextAffiliatedTeamId,
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
           brandKit: nextBrandKit,
         };
@@ -3275,6 +3500,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+          affiliation: resolveUserAffiliation(store, store.users[idx]),
         } as const;
       });
       if ('error' in result) {
@@ -3287,7 +3513,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           result.proStorageLimit,
           result.starterStorageLimit,
           result.globalProTrialExpiresAtMs,
-          result.businessStorageLimit
+          result.businessStorageLimit,
+          result.affiliation
         ),
       });
     }
@@ -3349,6 +3576,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+          affiliation: resolveUserAffiliation(store, store.users[idx]),
         } as const;
       });
       if ('error' in result) {
@@ -3362,7 +3590,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           result.proStorageLimit,
           result.starterStorageLimit,
           result.globalProTrialExpiresAtMs,
-          result.businessStorageLimit
+          result.businessStorageLimit,
+          result.affiliation
         ),
       });
     }
@@ -3900,8 +4129,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
     const now = Date.now();
     const userById = new Map(store.users.map((u) => [u.id, u]));
+    const privateTeamIds = new Set(
+      store.teams.filter((t) => t.isPublic === false).map((t) => t.id)
+    );
     const cards = store.cards
-      .filter((c) => c.visibility === 'public' && !c.archived)
+      .filter((c) => c.visibility === 'public' && !c.archived && (!c.teamId || !privateTeamIds.has(c.teamId)))
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
       .slice(0, 100)
       .map((c) => {
@@ -3913,6 +4145,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerIsVerified: isVerifiedUserAccount(owner),
           ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
           ownerPreferredBadge: owner?.preferredCardBadge,
+          ownerAffiliation: resolveUserAffiliation(store, owner, now),
         };
       });
 
@@ -3934,6 +4167,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerIsVerified: isVerifiedUserAccount(owner),
           ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
           ownerPreferredBadge: owner?.preferredCardBadge,
+          ownerAffiliation: resolveUserAffiliation(store, owner, now),
         };
       });
 
@@ -3955,7 +4189,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       });
     }
     const card = store.cards.find((item) => item.id === id && item.visibility === 'public' && !item.archived);
-    if (!card) {
+    const belongsToPrivateTeam = Boolean(
+      card?.teamId && store.teams.some((t) => t.id === card.teamId && t.isPublic === false)
+    );
+    if (!card || belongsToPrivateTeam) {
       res.status(404).json({ error: 'This card is private, archived, or unavailable.' });
       return;
     }
@@ -3969,6 +4206,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       ownerIsVerified: isVerifiedUserAccount(owner),
       ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
       ownerPreferredBadge: owner?.preferredCardBadge,
+      ownerAffiliation: resolveUserAffiliation(store, owner),
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -4700,6 +4938,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const store = await readStoreAsync();
       const userId = req.authUser.id;
       const userById = new Map(store.users.map((user) => [user.id, user]));
+      const now = Date.now();
+      const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
       const cards = store.cards
         .filter(
           (card) =>
@@ -4709,28 +4949,35 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isAcceptedCloseFriend(store, userId, card.ownerId)
         )
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-        .map((card) => ({
-          id: card.id,
-          ownerUsername: userById.get(card.ownerId)?.username || card.ownerUsername || '',
-          quote: card.quote,
-          author: card.author,
-          theme: card.theme,
-          font: card.font,
-          customFontFamily: card.customFontFamily,
-          aspectRatio: card.aspectRatio,
-          customDimensions: card.customDimensions,
-          mode: card.mode,
-          modeMeta: card.modeMeta,
-          showWatermark: true,
-          visibility: card.visibility,
-          remixCount: card.remixCount || 0,
-          exportCount: card.exportCount || 0,
-          viewCount: card.viewCount || 0,
-          layout: card.layout,
-          textLayers: card.textLayers || [],
-          shapes: card.shapes || [],
-        }));
-      const now = Date.now();
+        .map((card) => {
+          const owner = userById.get(card.ownerId);
+          return {
+            id: card.id,
+            ownerUsername: owner?.username || card.ownerUsername || '',
+            ownerIsPro: Boolean(owner && isPaidPlan(getEffectiveUserPlan(owner, now, globalTrialExpiry))),
+            ownerIsVerified: isVerifiedUserAccount(owner),
+            ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
+            ownerPreferredBadge: owner?.preferredCardBadge,
+            ownerAffiliation: resolveUserAffiliation(store, owner, now),
+            quote: card.quote,
+            author: card.author,
+            theme: card.theme,
+            font: card.font,
+            customFontFamily: card.customFontFamily,
+            aspectRatio: card.aspectRatio,
+            customDimensions: card.customDimensions,
+            mode: card.mode,
+            modeMeta: card.modeMeta,
+            showWatermark: true,
+            visibility: card.visibility,
+            remixCount: card.remixCount || 0,
+            exportCount: card.exportCount || 0,
+            viewCount: card.viewCount || 0,
+            layout: card.layout,
+            textLayers: card.textLayers || [],
+            shapes: card.shapes || [],
+          };
+        });
       const scratchCards = (store.scratchCards || [])
         .filter(
           (card) =>
@@ -4771,9 +5018,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
       if (teamId) {
         const team = store.teams.find(
-          (t) =>
-            t.id === teamId &&
-            t.members.some((m) => m.userId === req.authUser?.id)
+          (t) => t.id === teamId && canAccessTeamWorkspace(req.authUser, t)
         );
         if (!team) {
           res.status(403).json({ error: 'You do not have access to this team workspace.' });
@@ -4924,8 +5169,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
         if (teamId) {
           const team = store.teams.find((t) => t.id === teamId);
-          const member = team?.members.find((m) => m.userId === userId);
-          if (!team || !member || member.role === 'viewer') {
+          if (!team || !canEditTeamWorkspace(ownerUser, team)) {
             return {
               errorStatus: 403,
               error: 'You cannot add cards to this team workspace.',
@@ -5831,9 +6075,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const store = await readStoreAsync();
       if (teamId) {
         const team = store.teams.find(
-          (t) =>
-            t.id === teamId &&
-            t.members.some((m) => m.userId === req.authUser?.id)
+          (t) => t.id === teamId && canAccessTeamWorkspace(req.authUser, t)
         );
         if (!team) {
           res.status(403).json({ error: 'You do not have access to this team workspace.' });
@@ -5868,10 +6110,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
 
       const result = await withStoreLock((store) => {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
         if (teamId) {
           const team = store.teams.find((t) => t.id === teamId);
-          const member = team?.members.find((m) => m.userId === userId);
-          if (!team || !member || member.role === 'viewer') {
+          if (!team || !canEditTeamWorkspace(actorUser, team)) {
             return { errorStatus: 403, error: 'Forbidden' } as const;
           }
         }
@@ -5909,14 +6151,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!target) {
           return { errorStatus: 404, error: 'Folder not found.' } as const;
         }
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        const targetTeam = target.teamId
+          ? store.teams.find((t) => t.id === target.teamId)
+          : undefined;
         const canDelete = target.teamId
-          ? Boolean(
-              store.teams
-                .find((t) => t.id === target.teamId)
-                ?.members.some(
-                  (m) => m.userId === userId && (m.role === 'owner' || m.role === 'editor')
-                )
-            )
+          ? Boolean(targetTeam && canEditTeamWorkspace(actorUser, targetTeam))
           : target.ownerId === userId;
         if (!canDelete) {
           return { errorStatus: 403, error: 'Forbidden' } as const;
@@ -5946,9 +6186,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
       const store = await readStoreAsync();
       const now = Date.now();
+      const actor = store.users.find((u) => u.id === req.authUser?.id) || req.authUser;
       const teams = store.teams
-        .filter((t) => t.members.some((m) => m.userId === req.authUser?.id))
-        .map((t) => serializeTeamForWorkspace(store, t, now));
+        .filter((t) => canAccessTeamWorkspace(actor, t))
+        .map((t) => serializeTeamForWorkspace(store, t, now, actor));
       res.json({ teams });
     }
   );
@@ -5989,6 +6230,19 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const isOfficialOwner = isPrimaryOwnerUser(req.authUser);
 
       const result = await withStoreLock((store) => {
+        const now = Date.now();
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const actor = store.users.find((u) => u.id === userId) || req.authUser;
+        const actorPlan = actor
+          ? getEffectiveUserPlan(actor, now, cfg.globalProTrialExpiresAtMs)
+          : 'free';
+        const requestedPublic = body['isPublic'] !== false;
+        if (!requestedPublic && !isPaidPlan(actorPlan) && !isOwnerAccount(actor)) {
+          return {
+            errorStatus: 403,
+            error: 'Private teams require a Pro or Business plan. Free accounts can only create public teams.',
+          } as const;
+        }
         const availability = checkTeamAvailability(store, name, requestedSlug);
         if (!availability.available) {
           return {
@@ -6001,11 +6255,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           name,
           slug: availability.normalizedSlug,
           bio,
-          isPublic: body['isPublic'] !== false,
+          isPublic: requestedPublic,
           showMembersPublicly: body['showMembersPublicly'] !== false,
           allowJoinRequests:
             !isOfficialOwner &&
-            body['isPublic'] !== false &&
+            requestedPublic &&
             body['allowJoinRequests'] !== false,
           joinRequests: [],
           ownerId: userId,
@@ -6048,8 +6302,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!team) {
           return { errorStatus: 404, error: 'Team not found.' } as const;
         }
-        const caller = team.members.find((m) => m.userId === userId);
-        if (!caller || caller.role !== 'owner') {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canActAsTeamOwner(actorUser, team)) {
           return { errorStatus: 403, error: 'Only team owners can update team profile settings.' } as const;
         }
 
@@ -6158,6 +6412,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         if (typeof body['isPublic'] === 'boolean') {
+          if (body['isPublic'] === false && team.isPublic !== false) {
+            const now = Date.now();
+            const cfg = normalizePlatformConfig(store.platformConfig);
+            const actorPlan = actorUser
+              ? getEffectiveUserPlan(actorUser, now, cfg.globalProTrialExpiresAtMs)
+              : 'free';
+            if (!isPaidPlan(actorPlan) && !isOwnerAccount(actorUser)) {
+              return {
+                errorStatus: 403,
+                error:
+                  'Private teams require a Pro or Business plan. Upgrade to make a team private.',
+              } as const;
+            }
+          }
           team.isPublic = body['isPublic'];
           if (!team.isPublic) {
             team.allowJoinRequests = false;
@@ -6170,7 +6438,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           team.allowJoinRequests = false;
         }
 
-        return { team: serializeTeamForWorkspace(store, team) } as const;
+        return {
+          team: serializeTeamForWorkspace(
+            store,
+            team,
+            Date.now(),
+            store.users.find((u) => u.id === userId) || req.authUser
+          ),
+        } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
@@ -6316,21 +6591,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Team not found.' } as const;
         }
         const team = store.teams[idx];
-        const caller = team.members.find((m) => m.userId === userId);
-        if (!caller || caller.role !== 'owner') {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canActAsTeamOwner(actorUser, team)) {
           return { errorStatus: 403, error: 'Only team owners can invite members.' } as const;
         }
 
         const teamOwner = store.users.find((u) => u.id === team.ownerId);
+        const isOfficial = isOfficialTeamAccount(team, teamOwner);
         const cfg = normalizePlatformConfig(store.platformConfig);
         const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
-        if (!isOfficialTeamAccount(team, teamOwner) && teamOwner?.plan !== 'business') {
+        if (!isOfficial && teamOwner?.plan !== 'business') {
           return {
             errorStatus: 403,
             error: `Shared teams of up to ${memberCap} members require a Business plan.`,
           } as const;
         }
-        if (team.members.length >= memberCap) {
+        if (!isOfficial && team.members.length >= memberCap) {
           return {
             errorStatus: 403,
             error: `Business team workspaces include up to ${memberCap} members. Remove a member before inviting another.`,
@@ -6363,7 +6639,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           message: `${req.authUser?.fullName || req.authUser?.username} added you to ${team.name} as a ${role}.`,
           referenceId: team.id,
         });
-        return { team } as const;
+        return { team: serializeTeamForWorkspace(store, team, Date.now(), actorUser) } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
@@ -6390,7 +6666,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Team not found.' } as const;
         }
         const team = store.teams[idx];
-        if (team.ownerId !== userId && memberId !== userId) {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canActAsTeamOwner(actorUser, team) && memberId !== userId) {
           return { errorStatus: 403, error: 'Forbidden' } as const;
         }
         if (memberId === team.ownerId) {
@@ -6415,7 +6692,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
               : `${actorName} removed you from ${team.name}.`,
           referenceId: team.id,
         });
-        return { team } as const;
+        return { team: serializeTeamForWorkspace(store, team, Date.now(), actorUser) } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
@@ -6442,8 +6719,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Team not found.' } as const;
         }
         const team = store.teams[idx];
-        const caller = team.members.find((m) => m.userId === userId);
-        if (!caller || caller.role === 'viewer') {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canEditTeamWorkspace(actorUser, team)) {
           return { errorStatus: 403, error: 'Forbidden' } as const;
         }
         team.brandKit = normalizeBrandKit(body['brandKit'] || body, '');
@@ -6457,7 +6734,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             referenceId: team.id,
           });
         }
-        return { team: serializeTeamForWorkspace(store, team) } as const;
+        return { team: serializeTeamForWorkspace(store, team, Date.now(), actorUser) } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
@@ -6490,7 +6767,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!team) {
           return { errorStatus: 404, error: 'Team not found.' } as const;
         }
-        if (team.ownerId !== userId) {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canActAsTeamOwner(actorUser, team)) {
           return { errorStatus: 403, error: 'Only the team owner can change member roles.' } as const;
         }
         if (memberId === team.ownerId) {
@@ -6508,7 +6786,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           message: `Your role in ${team.name} was changed to ${role}.`,
           referenceId: team.id,
         });
-        return { team: serializeTeamForWorkspace(store, team) } as const;
+        return { team: serializeTeamForWorkspace(store, team, Date.now(), actorUser) } as const;
       });
       if ('error' in result) {
         res.status(result.errorStatus ?? 400).json({ error: result.error });
@@ -6519,13 +6797,156 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   );
 
   // --- Public Team Profiles API ---
+  app.get('/api/public-teams', async (req: Request, res: Response) => {
+    let store = await readStoreAsync();
+    const hasOfficialAccount = store.users.some(
+      (u) =>
+        u.id === OFFICIAL_CHANGELOG_USER_ID ||
+        u.username.toLowerCase() === OFFICIAL_CHANGELOG_USERNAME
+    );
+    if (!hasOfficialAccount && syncChangelogCardsIntoStore(store)) {
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
+    }
+
+    let viewerUserId: string | null = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (payload?.uid) viewerUserId = payload.uid;
+    }
+
+    const rawQuery = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
+    const searchQuery = rawQuery.replace(/^@/, '').toLowerCase();
+    const rawFilter = typeof req.query['filter'] === 'string' ? req.query['filter'].trim().toLowerCase() : 'all';
+    const filter =
+      rawFilter === 'official' || rawFilter === 'verified' || rawFilter === 'open'
+        ? rawFilter
+        : 'all';
+
+    const now = Date.now();
+    const cfg = normalizePlatformConfig(store.platformConfig);
+    const officialFunctionText: Record<string, string> = {
+      platform: 'platform hq official',
+      changelogs: 'changelogs releases',
+      background_designer: 'background designer studio',
+      brand: 'official brand',
+    };
+
+    const items = store.teams
+      .filter((team) => team.isPublic !== false)
+      .map((team) => {
+        const owner = store.users.find((u) => u.id === team.ownerId);
+        const slug = getTeamSlugBase(team);
+        const isTeamVerified = isTeamVerifiedAccount(
+          team,
+          owner,
+          now,
+          cfg.globalProTrialExpiresAtMs
+        );
+        const isTeamOfficial = isOfficialTeamAccount(team, owner);
+        const officialFunction = isTeamOfficial
+          ? normalizeOfficialTeamFunction(team.officialFunction)
+          : undefined;
+        const publicCount = store.cards.filter(
+          (c) => c.teamId === team.id && c.visibility === 'public' && !c.archived
+        ).length;
+        const allowJoinRequests = !isTeamOfficial && team.allowJoinRequests !== false;
+        const viewerIsMember = viewerUserId
+          ? team.members.some((m) => m.userId === viewerUserId)
+          : false;
+        const viewerRequestPending =
+          Boolean(viewerUserId) &&
+          !viewerIsMember &&
+          (team.joinRequests || []).some(
+            (r) => r.userId === viewerUserId && r.status === 'pending'
+          );
+
+        return {
+          id: team.id,
+          name: team.name,
+          slug,
+          bio: team.bio || '',
+          avatarUrl: team.avatarUrl || '',
+          coverPhotoUrl: team.coverPhotoUrl || '',
+          coverPhotoPosition: (
+            team.coverPhotoPosition === 'top' || team.coverPhotoPosition === 'bottom'
+              ? team.coverPhotoPosition
+              : 'center'
+          ) as 'top' | 'center' | 'bottom',
+          isVerified: isTeamVerified,
+          isOfficial: isTeamOfficial,
+          officialBadge: getTeamOfficialBadge(team),
+          officialFunction,
+          ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
+          verifiedSinceLabel: isTeamVerified ? team.verifiedSinceLabel || undefined : undefined,
+          ownerUsername: owner?.username || '',
+          memberCount: team.members.length,
+          publicCount,
+          allowJoinRequests,
+          createdAtMs: team.createdAtMs,
+          ...(viewerUserId
+            ? {
+                viewerIsMember,
+                viewerRequestStatus: viewerRequestPending ? ('pending' as const) : null,
+              }
+            : {}),
+        };
+      })
+      .filter((item) => {
+        if (filter === 'official' && !item.isOfficial) return false;
+        if (filter === 'verified' && !item.isVerified && !item.isOfficial) return false;
+        if (filter === 'open' && !item.allowJoinRequests) return false;
+        if (!searchQuery) return true;
+        const fnKeywords = item.officialFunction
+          ? officialFunctionText[item.officialFunction] || ''
+          : '';
+        return (
+          item.name.toLowerCase().includes(searchQuery) ||
+          item.slug.toLowerCase().includes(searchQuery) ||
+          item.bio.toLowerCase().includes(searchQuery) ||
+          item.ownerUsername.toLowerCase().includes(searchQuery) ||
+          fnKeywords.includes(searchQuery)
+        );
+      })
+      .sort((a, b) => {
+        if (a.isOfficial !== b.isOfficial) return a.isOfficial ? -1 : 1;
+        if (a.ownedByLogtocard !== b.ownedByLogtocard) return a.ownedByLogtocard ? -1 : 1;
+        if (a.isVerified !== b.isVerified) return a.isVerified ? -1 : 1;
+        if (b.publicCount !== a.publicCount) return b.publicCount - a.publicCount;
+        if (b.memberCount !== a.memberCount) return b.memberCount - a.memberCount;
+        return b.createdAtMs - a.createdAtMs;
+      });
+
+    res.json({
+      teams: items.slice(0, 60),
+      total: items.length,
+    });
+  });
+
   app.get('/api/public-teams/:slug', async (req: Request, res: Response) => {
     const clean = slugifyTeamName(String(req.params['slug'] || ''));
     if (!clean) {
       res.status(400).json({ error: 'Team handle required.' });
       return;
     }
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
+    const matchedInitial = store.teams.find(
+      (t) => getTeamSlugBase(t) === clean || t.id === req.params['slug']
+    );
+    if (
+      matchedInitial &&
+      (matchedInitial.officialFunction === 'changelogs' ||
+        matchedInitial.ownerId === OFFICIAL_CHANGELOG_USER_ID) &&
+      syncChangelogCardsIntoStore(store)
+    ) {
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
+    }
     const now = Date.now();
     const team = store.teams.find(
       (t) => getTeamSlugBase(t) === clean || t.id === req.params['slug']
@@ -6541,6 +6962,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       : 'free';
     const isTeamVerified = isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs);
     const isTeamOfficial = isOfficialTeamAccount(team, owner);
+    const officialFunction = isTeamOfficial
+      ? normalizeOfficialTeamFunction(team.officialFunction)
+      : undefined;
     const publicCards = store.cards
       .filter((c) => c.teamId === team.id && c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
@@ -6555,6 +6979,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerIsVerified: isVerifiedUserAccount(cardOwner),
           ownerIsOfficial: cardOwner?.username === OFFICIAL_CHANGELOG_USERNAME,
           ownerPreferredBadge: cardOwner?.preferredCardBadge,
+          ownerAffiliation: resolveUserAffiliation(store, cardOwner, now),
         };
       });
 
@@ -6594,6 +7019,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         isVerified: isTeamVerified,
         isOfficial: isTeamOfficial,
         officialBadge: getTeamOfficialBadge(team),
+        officialFunction,
+        ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
         verifiedAtMs: isTeamVerified ? team.verifiedAtMs : undefined,
         verifiedSinceLabel: isTeamVerified ? team.verifiedSinceLabel || undefined : undefined,
         ownerPlan,
@@ -6643,7 +7070,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         slug.startsWith('log-to-card-')
       );
     };
+    const publicOfficialTeams = store.teams
+      .filter((team) => isOfficial(team) && team.isPublic !== false)
+      .sort((a, b) => {
+        const rank = (t: StoredTeam) => {
+          if (t.ownerId === OFFICIAL_CHANGELOG_USER_ID && (t.officialFunction === 'platform' || !t.officialFunction)) return 0;
+          if (t.ownerId === OFFICIAL_CHANGELOG_USER_ID) return 1;
+          if (isLogToCardTeam(t)) return 2;
+          return 3;
+        };
+        const diff = rank(a) - rank(b);
+        return diff !== 0 ? diff : a.createdAtMs - b.createdAtMs;
+      });
     const officialTeam =
+      publicOfficialTeams[0] ||
       store.teams.find(
         (team) => isOfficial(team) && team.ownerId === OFFICIAL_CHANGELOG_USER_ID
       ) ||
@@ -6661,8 +7101,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
               name: officialTeam.name,
               slug: getTeamSlugBase(officialTeam),
               badge: getTeamOfficialBadge(officialTeam),
+              officialFunction: normalizeOfficialTeamFunction(officialTeam.officialFunction),
             }
           : null,
+      teams: publicOfficialTeams.map((team) => ({
+        name: team.name,
+        slug: getTeamSlugBase(team),
+        badge: getTeamOfficialBadge(team),
+        officialFunction: normalizeOfficialTeamFunction(team.officialFunction),
+        ownerUsername: findOwner(team)?.username || '',
+      })),
     });
   });
 
@@ -6777,7 +7225,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(404).json({ error: 'Team not found.' });
         return;
       }
-      if (team.ownerId !== req.authUser.id) {
+      const actor = store.users.find((u) => u.id === req.authUser?.id) || req.authUser;
+      if (!canActAsTeamOwner(actor, team)) {
         res.status(403).json({ error: 'Only the team owner can view join requests.' });
         return;
       }
@@ -6809,7 +7258,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!team) {
           return { errorStatus: 404, error: 'Team not found.' } as const;
         }
-        if (team.ownerId !== userId) {
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canActAsTeamOwner(actorUser, team)) {
           return { errorStatus: 403, error: 'Only the team owner can review join requests.' } as const;
         }
         const reqItem = (team.joinRequests || []).find((r) => r.id === requestId);
@@ -6925,6 +7375,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           closeFriendsPublic: false,
           closeFriendsCount: 0,
           closeFriends: [],
+          affiliation: null,
           accountStatus: effectiveAccountStatus,
         },
         cards: [],
@@ -6936,8 +7387,18 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
     const isCreatorPro = isPaidPlan(getEffectiveUserPlan(user, now, globalTrialExpiry));
     const isCreatorVerified = isVerifiedUserAccount(user);
+    const creatorAffiliation = resolveUserAffiliation(store, user, now);
+    const privateTeamIds = new Set(
+      store.teams.filter((t) => t.isPublic === false).map((t) => t.id)
+    );
     const publicCards = store.cards
-      .filter((c) => c.ownerId === user.id && c.visibility === 'public' && !c.archived)
+      .filter(
+        (c) =>
+          c.ownerId === user.id &&
+          c.visibility === 'public' &&
+          !c.archived &&
+          (!c.teamId || !privateTeamIds.has(c.teamId))
+      )
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
       .map((c) => ({
         ...c,
@@ -6946,6 +7407,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerIsVerified: isCreatorVerified,
         ownerIsOfficial: user.username === OFFICIAL_CHANGELOG_USERNAME,
         ownerPreferredBadge: user.preferredCardBadge,
+        ownerAffiliation: creatorAffiliation,
       }));
 
     const publicScratchCards = (store.scratchCards || [])
@@ -6964,6 +7426,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerIsVerified: isCreatorVerified,
         ownerIsOfficial: user.username === OFFICIAL_CHANGELOG_USERNAME,
         ownerPreferredBadge: user.preferredCardBadge,
+        ownerAffiliation: creatorAffiliation,
       }));
 
     const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
@@ -6981,6 +7444,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         isVerified: isCreatorVerified,
         verifiedAtMs: isCreatorVerified ? user.verifiedAtMs || user.createdAt : undefined,
         verifiedSinceLabel: isCreatorVerified ? user.verifiedSinceLabel || undefined : undefined,
+        affiliation: creatorAffiliation,
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         coverPhotoUrl: user.coverPhotoUrl || '',
@@ -8635,6 +9099,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             slug: serialized.slug,
             ownerId: serialized.ownerId,
             ownerUsername: owner?.username || '',
+            ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
             ownerPlan,
             memberCount: serialized.members.length,
             cardCount: serialized.cardCount,
@@ -8642,6 +9107,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isPublic: serialized.isPublic,
             isOfficial: serialized.isOfficial,
             officialBadge: serialized.officialBadge,
+            officialFunction: serialized.officialFunction,
             isAutoOfficial: isAutoOfficialTeam(team, owner),
             isVerified: serialized.isVerified,
             rawIsVerified: Boolean(team.isVerified),
@@ -8651,6 +9117,137 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         })
         .sort((a, b) => b.createdAtMs - a.createdAtMs);
       res.json({ teams });
+    }
+  );
+
+  app.post(
+    '/api/owner/teams/official',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const name =
+        typeof body['name'] === 'string'
+          ? body['name'].trim().replace(/\s+/g, ' ').slice(0, 60)
+          : '';
+      if (name.length < 2) {
+        res.status(400).json({ error: 'Official team name must be at least 2 characters.' });
+        return;
+      }
+      const requestedSlug =
+        typeof body['slug'] === 'string' && body['slug'].trim()
+          ? body['slug'].trim()
+          : name;
+      const bio = typeof body['bio'] === 'string' ? body['bio'].trim().slice(0, 280) : '';
+      const rawBadge = body['officialBadge'];
+      if (rawBadge !== undefined && rawBadge !== 'gold' && rawBadge !== 'silver') {
+        res.status(400).json({ error: 'Official seal color must be gold or silver.' });
+        return;
+      }
+      const officialBadge: 'gold' | 'silver' = rawBadge === 'silver' ? 'silver' : 'gold';
+      const hasFunction = Object.hasOwn(body, 'officialFunction') && body['officialFunction'] !== null && body['officialFunction'] !== '';
+      const officialFunction = hasFunction
+        ? normalizeOfficialTeamFunction(body['officialFunction'])
+        : 'platform';
+      if (hasFunction && !officialFunction) {
+        res.status(400).json({
+          error: 'Official function must be platform, changelogs, background_designer, or brand.',
+        });
+        return;
+      }
+      const assignToLogtocard = body['assignToLogtocard'] !== false;
+
+      const result = await withStoreLock((store) => {
+        const availability = checkTeamAvailability(store, name, requestedSlug);
+        if (!availability.available) {
+          return {
+            errorStatus: availability.nameAvailable && availability.slugAvailable ? 400 : 409,
+            error: availability.error || 'Team name or handle is unavailable.',
+          } as const;
+        }
+        const now = Date.now();
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const ownerUser = assignToLogtocard
+          ? ensureOfficialLogtocardAccount(store).user
+          : store.users.find((u) => u.id === actor.id) || actor;
+
+        const members: StoredTeam['members'] = [
+          {
+            userId: ownerUser.id,
+            username: ownerUser.username,
+            fullName: ownerUser.fullName,
+            role: 'owner',
+          },
+        ];
+        if (actor.id !== ownerUser.id) {
+          members.push({
+            userId: actor.id,
+            username: actor.username,
+            fullName: actor.fullName,
+            role: 'owner',
+          });
+        }
+
+        const created: StoredTeam = {
+          id: `team_${crypto.randomBytes(8).toString('hex')}`,
+          name,
+          slug: availability.normalizedSlug,
+          bio,
+          isPublic: true,
+          showMembersPublicly: true,
+          allowJoinRequests: false,
+          joinRequests: [],
+          ownerId: ownerUser.id,
+          members,
+          brandKit: normalizeBrandKit({ brandName: name }, ''),
+          officialBadge,
+          officialFunction,
+          createdAtMs: now,
+        };
+        store.teams.push(created);
+        if (officialFunction === 'changelogs' || officialFunction === 'platform') {
+          syncChangelogCardsIntoStore(store);
+        }
+        const ownerPlan = getEffectiveUserPlan(
+          ownerUser,
+          now,
+          cfg.globalProTrialExpiresAtMs
+        );
+        const serialized = serializeTeamForWorkspace(store, created, now, actor);
+        return {
+          team: {
+            id: serialized.id,
+            name: serialized.name,
+            slug: serialized.slug,
+            ownerId: serialized.ownerId,
+            ownerUsername: ownerUser.username,
+            ownedByLogtocard: ownerUser.id === OFFICIAL_CHANGELOG_USER_ID,
+            ownerPlan,
+            memberCount: serialized.members.length,
+            cardCount: serialized.cardCount,
+            publicCardCount: serialized.publicCardCount,
+            isPublic: serialized.isPublic,
+            isOfficial: serialized.isOfficial,
+            officialBadge: serialized.officialBadge,
+            officialFunction: serialized.officialFunction,
+            isAutoOfficial: isAutoOfficialTeam(created, ownerUser),
+            isVerified: serialized.isVerified,
+            rawIsVerified: Boolean(created.isVerified),
+            verifiedSinceLabel: created.verifiedSinceLabel || '',
+            createdAtMs: created.createdAtMs,
+          },
+          workspaceTeam: serialized,
+        } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result);
     }
   );
 
@@ -8669,6 +9266,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const hasLabel = Object.hasOwn(body, 'verifiedSinceLabel');
       const hasIsOfficial = typeof body['isOfficial'] === 'boolean';
       const hasOfficialBadgeField = Object.hasOwn(body, 'officialBadge');
+      const hasOfficialFunction = Object.hasOwn(body, 'officialFunction');
+      const hasAssignToLogtocard = typeof body['assignToLogtocard'] === 'boolean';
       const rawOfficialBadge = body['officialBadge'];
       if (
         hasOfficialBadgeField &&
@@ -8678,11 +9277,34 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(400).json({ error: 'Official seal color must be gold or silver.' });
         return;
       }
+      let nextOfficialFunctionValue: OfficialTeamFunctionValue | undefined;
+      if (hasOfficialFunction) {
+        const rawFn = body['officialFunction'];
+        if (rawFn !== null && rawFn !== '') {
+          const parsedFn = normalizeOfficialTeamFunction(rawFn);
+          if (!parsedFn) {
+            res.status(400).json({
+              error:
+                'Official function must be platform, changelogs, background_designer, or brand.',
+            });
+            return;
+          }
+          nextOfficialFunctionValue = parsedFn;
+        }
+      }
       const hasOfficialBadge = rawOfficialBadge === 'gold' || rawOfficialBadge === 'silver';
-      if (!hasIsVerified && !hasLabel && !hasIsOfficial && !hasOfficialBadge) {
-        res
-          .status(400)
-          .json({ error: 'Provide isVerified, verifiedSinceLabel, isOfficial, or officialBadge.' });
+      if (
+        !hasIsVerified &&
+        !hasLabel &&
+        !hasIsOfficial &&
+        !hasOfficialBadge &&
+        !hasOfficialFunction &&
+        !hasAssignToLogtocard
+      ) {
+        res.status(400).json({
+          error:
+            'Provide isVerified, verifiedSinceLabel, isOfficial, officialBadge, officialFunction, or assignToLogtocard.',
+        });
         return;
       }
 
@@ -8695,6 +9317,49 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
         const now = Date.now();
         const cfg = normalizePlatformConfig(store.platformConfig);
+
+        if (hasAssignToLogtocard) {
+          if (body['assignToLogtocard'] === true) {
+            const logtocardAccount = ensureOfficialLogtocardAccount(store).user;
+            team.ownerId = OFFICIAL_CHANGELOG_USER_ID;
+            if (!team.officialBadge) {
+              team.officialBadge = 'gold';
+            }
+            team.allowJoinRequests = false;
+            if (!team.members.some((m) => m.userId === OFFICIAL_CHANGELOG_USER_ID)) {
+              team.members.unshift({
+                userId: logtocardAccount.id,
+                username: logtocardAccount.username,
+                fullName: logtocardAccount.fullName,
+                role: 'owner',
+              });
+            }
+            if (!team.members.some((m) => m.userId === actor.id)) {
+              team.members.push({
+                userId: actor.id,
+                username: actor.username,
+                fullName: actor.fullName,
+                role: 'owner',
+              });
+            }
+          } else if (team.ownerId === OFFICIAL_CHANGELOG_USER_ID) {
+            const fallbackOwner = store.users.find((u) => u.id === actor.id) || actor;
+            team.ownerId = fallbackOwner.id;
+            const actorMember = team.members.find((m) => m.userId === fallbackOwner.id);
+            if (actorMember) {
+              actorMember.role = 'owner';
+            } else {
+              team.members.unshift({
+                userId: fallbackOwner.id,
+                username: fallbackOwner.username,
+                fullName: fallbackOwner.fullName,
+                role: 'owner',
+              });
+            }
+            team.members = team.members.filter((m) => m.userId !== OFFICIAL_CHANGELOG_USER_ID);
+          }
+        }
+
         const owner = store.users.find((u) => u.id === team.ownerId);
         const ownerPlan = owner
           ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
@@ -8727,12 +9392,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             } as const;
           } else {
             team.officialBadge = undefined;
+            team.officialFunction = undefined;
           }
         } else if (hasOfficialBadge) {
           team.officialBadge = rawOfficialBadge as 'gold' | 'silver';
         }
         const nextOfficial = isOfficialTeamAccount(team, owner);
         const nextBadgeColor = getTeamOfficialBadge(team);
+
+        if (hasOfficialFunction) {
+          team.officialFunction = nextOfficial ? nextOfficialFunctionValue : undefined;
+        }
+        if (hasOfficialFunction || hasAssignToLogtocard || hasIsOfficial) {
+          syncChangelogCardsIntoStore(store);
+        }
 
         if (nextOfficial !== wasOfficial) {
           createNotification(store, {
@@ -8793,9 +9466,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             id: team.id,
             name: team.name,
             slug: getTeamSlugBase(team),
+            ownerUsername: owner?.username || '',
+            ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
             ownerPlan,
             isOfficial: isOfficialTeamAccount(team, owner),
             officialBadge: getTeamOfficialBadge(team),
+            officialFunction: isOfficialTeamAccount(team, owner)
+              ? normalizeOfficialTeamFunction(team.officialFunction)
+              : undefined,
             isAutoOfficial: isAutoOfficialTeam(team, owner),
             isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
             verifiedSinceLabel: team.verifiedSinceLabel || '',
@@ -9124,6 +9802,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const headerBadgeRaw =
       typeof body['headerBadge'] === 'string' ? body['headerBadge'].trim().slice(0, 40) : '';
     const headerBadge = headerBadgeRaw || undefined;
+    const redeemCode = normalizeScratchRedeemCode(body['redeemCode']);
     const attribution =
       typeof body['attribution'] === 'string' ? body['attribution'].trim().slice(0, 64) : '';
     const themeRaw = typeof body['theme'] === 'string' ? body['theme'] : 'midnight-dark';
@@ -9179,6 +9858,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         : 24;
 
     if (!verifiedTokenPayload) {
+      if (redeemCode) {
+        res.status(403).json({
+          error: 'Only administrators can attach redeem codes to scratch cards.',
+        });
+        return;
+      }
       const editKey = crypto.randomBytes(16).toString('hex');
       const scratchCard: StoredScratchCard = {
         id: `scr_${crypto.randomBytes(6).toString('hex')}`,
@@ -9225,6 +9910,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return { errorStatus: 401, error: 'Account not found.' } as const;
       }
       ensureUserCreditsInitialized(store, resolvedUser, now);
+      if (redeemCode && !isOwnerAccount(resolvedUser)) {
+        return {
+          errorStatus: 403,
+          error: 'Only administrators can attach redeem codes to scratch cards.',
+        } as const;
+      }
       if (!Array.isArray(store.scratchCards)) store.scratchCards = [];
 
       if (idempotencyKey) {
@@ -9316,6 +10007,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         foilStyle,
         logoVariant,
         revealMessage,
+        redeemCode,
         attribution,
         theme,
         font,
@@ -9496,6 +10188,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const headerBadgeRaw =
       typeof body['headerBadge'] === 'string' ? body['headerBadge'].trim().slice(0, 40) : '';
     const headerBadge = headerBadgeRaw || undefined;
+    const hasRedeemCodeField = Object.prototype.hasOwnProperty.call(body, 'redeemCode');
+    const redeemCode = normalizeScratchRedeemCode(body['redeemCode']);
     const attribution =
       typeof body['attribution'] === 'string' ? body['attribution'].trim().slice(0, 64) : '';
     const themeRaw = typeof body['theme'] === 'string' ? body['theme'] : 'midnight-dark';
@@ -9538,6 +10232,20 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       if (requestedVisibility !== undefined && !isOwner) {
         return { status: 403 as const };
       }
+      const actingUser = authedUserId
+        ? store.users.find((u) => u.id === authedUserId)
+        : undefined;
+      const canManageRedeemCode = isOwnerAccount(actingUser);
+      if (
+        hasRedeemCodeField &&
+        !canManageRedeemCode &&
+        (redeemCode || undefined) !== existing.redeemCode
+      ) {
+        return {
+          status: 403 as const,
+          error: 'Only administrators can manage redeem codes on scratch cards.',
+        };
+      }
 
       const updated: StoredScratchCard = {
         ...existing,
@@ -9551,6 +10259,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         foilStyle,
         logoVariant,
         revealMessage,
+        redeemCode: canManageRedeemCode && hasRedeemCodeField ? redeemCode : existing.redeemCode,
         attribution,
         theme,
         font,
@@ -9571,7 +10280,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
     if (outcome.status === 403) {
-      res.status(403).json({ error: 'You do not have permission to edit this scratch card.' });
+      res.status(403).json({
+        error:
+          ('error' in outcome && outcome.error) ||
+          'You do not have permission to edit this scratch card.',
+      });
       return;
     }
     res.json({ scratchCard: outcome.scratchCard });

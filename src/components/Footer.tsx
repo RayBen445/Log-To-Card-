@@ -1,12 +1,18 @@
 import React from 'react';
 import useSWR from 'swr';
 import { DocPageId } from '../types/routes';
+import { CHANGELOG_RELEASES } from '../data/changelogs';
 import { apiGetOfficialIdentity } from '../services/cardRepository';
 import { BrandLogo } from './BrandLogo';
 import { VerifiedBadge, officialSealVariant } from './VerifiedBadge';
 
 interface FooterProps {
   onOpenDoc: (page: DocPageId) => void;
+  onOpenHomeSection?: (sectionId: string) => void;
+  onOpenStudio?: () => void;
+  onOpenExplore?: () => void;
+  onOpenTeams?: () => void;
+  onOpenCredits?: () => void;
   onOpenScratch?: () => void;
   onOpenCreatorProfile?: (username: string) => void;
   onOpenTeamProfile?: (teamSlug: string) => void;
@@ -16,6 +22,11 @@ const FALLBACK_OFFICIAL_ACCOUNT = 'logtocard';
 
 export const Footer: React.FC<FooterProps> = ({
   onOpenDoc,
+  onOpenHomeSection,
+  onOpenStudio,
+  onOpenExplore,
+  onOpenTeams,
+  onOpenCredits,
   onOpenScratch,
   onOpenCreatorProfile,
   onOpenTeamProfile,
@@ -23,7 +34,13 @@ export const Footer: React.FC<FooterProps> = ({
   const { data: officialIdentity } = useSWR('official-identity', apiGetOfficialIdentity);
   const officialAccountUsername =
     officialIdentity?.account?.username || FALLBACK_OFFICIAL_ACCOUNT;
-  const officialTeam = officialIdentity?.team || null;
+  const officialTeams =
+    officialIdentity?.teams && officialIdentity.teams.length > 0
+      ? officialIdentity.teams
+      : officialIdentity?.team
+        ? [officialIdentity.team]
+        : [];
+  const latestVersion = CHANGELOG_RELEASES[0]?.version || 'v2.13';
 
   return (
     <footer className="border-t border-zinc-200/80 bg-white dark:border-[#27272A] dark:bg-[#09090B] py-10 sm:py-14 lg:py-16">
@@ -38,7 +55,13 @@ export const Footer: React.FC<FooterProps> = ({
             <ul className="space-y-2 sm:space-y-2.5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
               <li>
                 <a
-                  href="#top"
+                  href="/studio"
+                  onClick={(e) => {
+                    if (onOpenStudio) {
+                      e.preventDefault();
+                      onOpenStudio();
+                    }
+                  }}
                   className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                 >
                   Live Generator
@@ -46,7 +69,13 @@ export const Footer: React.FC<FooterProps> = ({
               </li>
               <li>
                 <a
-                  href="#styles"
+                  href="/#styles"
+                  onClick={(e) => {
+                    if (onOpenHomeSection) {
+                      e.preventDefault();
+                      onOpenHomeSection('styles');
+                    }
+                  }}
                   className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                 >
                   Card Styles
@@ -54,23 +83,46 @@ export const Footer: React.FC<FooterProps> = ({
               </li>
               <li>
                 <a
-                  href="#pricing"
+                  href="/#pricing"
+                  onClick={(e) => {
+                    if (onOpenHomeSection) {
+                      e.preventDefault();
+                      onOpenHomeSection('pricing');
+                    }
+                  }}
                   className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                 >
                   Pricing
                 </a>
               </li>
-              {onOpenScratch && (
-                <li>
-                  <button
-                    type="button"
-                    onClick={onOpenScratch}
-                    className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-                  >
-                    Scratch Cards
-                  </button>
-                </li>
-              )}
+              <li>
+                <a
+                  href="/explore"
+                  onClick={(e) => {
+                    if (onOpenExplore) {
+                      e.preventDefault();
+                      onOpenExplore();
+                    }
+                  }}
+                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Explore Gallery
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/scratch"
+                  onClick={(e) => {
+                    if (onOpenScratch) {
+                      e.preventDefault();
+                      onOpenScratch();
+                    }
+                  }}
+                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Scratch Cards
+                </a>
+              </li>
               <li>
                 <button
                   type="button"
@@ -78,7 +130,9 @@ export const Footer: React.FC<FooterProps> = ({
                   className="inline-flex items-center gap-1.5 py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white cursor-pointer"
                 >
                   <span>Changelog</span>
-                  <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">v2.13</span>
+                  <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
+                    {latestVersion}
+                  </span>
                 </button>
               </li>
             </ul>
@@ -116,6 +170,34 @@ export const Footer: React.FC<FooterProps> = ({
                 >
                   Brand Kit
                 </button>
+              </li>
+              <li>
+                <a
+                  href="/teams"
+                  onClick={(e) => {
+                    if (onOpenTeams) {
+                      e.preventDefault();
+                      onOpenTeams();
+                    }
+                  }}
+                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Teams
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/credits"
+                  onClick={(e) => {
+                    if (onOpenCredits) {
+                      e.preventDefault();
+                      onOpenCredits();
+                    }
+                  }}
+                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                >
+                  Credits &amp; Redeem
+                </a>
               </li>
             </ul>
           </div>
@@ -200,32 +282,32 @@ export const Footer: React.FC<FooterProps> = ({
                   </span>
                 </a>
               </li>
-              {officialTeam && (
-                <li>
+              {officialTeams.map((teamItem) => (
+                <li key={teamItem.slug}>
                   <a
-                    href={`/team/${encodeURIComponent(officialTeam.slug)}`}
+                    href={`/team/${encodeURIComponent(teamItem.slug)}`}
                     onClick={(e) => {
                       if (onOpenTeamProfile) {
                         e.preventDefault();
-                        onOpenTeamProfile(officialTeam.slug);
+                        onOpenTeamProfile(teamItem.slug);
                       }
                     }}
                     className="inline-flex items-center gap-1.5 py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                   >
                     <span aria-hidden="true" className="inline-flex">
                       <VerifiedBadge
-                        variant={officialSealVariant(officialTeam.badge)}
+                        variant={officialSealVariant(teamItem.badge)}
                         size={14}
                         interactive={false}
                       />
                     </span>
                     <span>
                       Official Team ·{' '}
-                      <span className="font-mono">{officialTeam.name}</span>
+                      <span className="font-mono">{teamItem.name}</span>
                     </span>
                   </a>
                 </li>
-              )}
+              ))}
               <li>
                 <a
                   href="/@rayben"
@@ -240,32 +322,21 @@ export const Footer: React.FC<FooterProps> = ({
                   Founder · <span className="font-mono">@rayben</span>
                 </a>
               </li>
-              <li className="flex items-center gap-2.5 sm:gap-3 pt-0.5 text-xs">
+              <li className="flex flex-wrap items-center gap-2.5 pt-0.5 text-xs">
                 <a
-                  href="https://x.com"
+                  href="https://www.kontyra.name.ng"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                 >
-                  X
+                  kontyra.name.ng
                 </a>
                 <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">/</span>
                 <a
-                  href="https://github.com"
-                  target="_blank"
-                  rel="noreferrer"
+                  href="mailto:hello@kontyra.name.ng"
                   className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                 >
-                  GitHub
-                </a>
-                <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">/</span>
-                <a
-                  href="https://linkedin.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
-                >
-                  LinkedIn
+                  hello@kontyra.name.ng
                 </a>
               </li>
             </ul>

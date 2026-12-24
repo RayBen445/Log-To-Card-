@@ -39,6 +39,7 @@ import {
 interface OwnerInboxPageProps {
   isSignedIn: boolean;
   isOwner: boolean;
+  embedded?: boolean;
   getToken: () => Promise<string | null>;
   onEntitlementsUpdated: () => Promise<void>;
   onUnreadCountChange?: (count: number) => void;
@@ -53,6 +54,7 @@ type InboxFilter = 'all' | 'unread' | 'direct' | 'feedback' | 'support';
 export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
   isSignedIn,
   isOwner,
+  embedded = false,
   getToken,
   onEntitlementsUpdated,
   onUnreadCountChange,
@@ -367,79 +369,123 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
     );
   }
 
+  const WrapperTag = embedded ? 'div' : 'section';
+  const wrapperClass = embedded
+    ? 'space-y-5'
+    : 'mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-12';
+
   return (
-    <section className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-12">
-      {/* Header */}
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-[#27272A]">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 mb-1">
-            <Inbox className="h-3.5 w-3.5" />
-            <span>Private In-App Inbox · {recipientEmail}</span>
+    <WrapperTag className={wrapperClass}>
+      {!embedded ? (
+        <>
+          {/* Standalone Header */}
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 pb-5 dark:border-[#27272A]">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 mb-1">
+                <Inbox className="h-3.5 w-3.5" />
+                <span>Private In-App Inbox · {recipientEmail}</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+                Founder Inbox
+              </h1>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                All direct messages, community feedback submissions, and support requests routed straight into your workspace.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowChangelogForm((v) => !v)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Publish Changelog Card
+              </button>
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={() => void loadInbox(true)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <button
+                type="button"
+                disabled={markingAll || stats.unread === 0}
+                onClick={() => void handleMarkAllRead()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                Mark All Read
+              </button>
+            </div>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-            Founder Inbox
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            All direct messages, community feedback submissions, and support requests routed straight into your workspace.
-          </p>
+
+          {/* Standalone Sub-navigation Tabs */}
+          <div className="mb-6 flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215]">
+            {(
+              [
+                { id: 'inbox', label: 'Founder Inbox', Icon: Inbox },
+                { id: 'codes', label: 'Redeem Codes & Credits', Icon: Gift },
+                { id: 'config', label: 'Platform Config', Icon: Settings },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setAdminTab(id)}
+                className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  adminTab === id
+                    ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                    : 'text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <Inbox className="h-3.5 w-3.5 shrink-0" />
+            <span>Routed to {recipientEmail}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowChangelogForm((v) => !v)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Publish Changelog Card
+            </button>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void loadInbox(true)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <button
+              type="button"
+              disabled={markingAll || stats.unread === 0}
+              onClick={() => void handleMarkAllRead()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              Mark All Read
+            </button>
+          </div>
         </div>
+      )}
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowChangelogForm((v) => !v)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Publish Changelog Card
-          </button>
-          <button
-            type="button"
-            disabled={refreshing}
-            onClick={() => void loadInbox(true)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-          <button
-            type="button"
-            disabled={markingAll || stats.unread === 0}
-            onClick={() => void handleMarkAllRead()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer disabled:opacity-50"
-          >
-            <CheckCheck className="h-3.5 w-3.5" />
-            Mark All Read
-          </button>
-        </div>
-      </div>
-
-      {/* Sub-navigation Tabs */}
-      <div className="mb-6 flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-[#27272A] dark:bg-[#121215]">
-        {(
-          [
-            { id: 'inbox', label: 'Founder Inbox', Icon: Inbox },
-            { id: 'codes', label: 'Redeem Codes & Credits', Icon: Gift },
-            { id: 'config', label: 'Platform Config', Icon: Settings },
-          ] as const
-        ).map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setAdminTab(id)}
-            className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              adminTab === id
-                ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
-                : 'text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-
-      {adminTab !== 'inbox' ? (
+      {!embedded && adminTab !== 'inbox' ? (
         <OwnerCreditsAdmin
           getToken={getToken}
           mode={adminTab === 'codes' ? 'codes' : 'config'}
@@ -821,6 +867,6 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
       </div>
         </>
       )}
-    </section>
+    </WrapperTag>
   );
 };

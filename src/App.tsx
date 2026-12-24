@@ -115,7 +115,7 @@ import {
   TeamMemberRole,
   TeamWorkspace,
 } from './types/card';
-import { AppPage, ClipQueryParams, DocPageId, ParsedRoute, parsePathname } from './types/routes';
+import { AdminTab, AppPage, ClipQueryParams, DocPageId, ParsedRoute, parsePathname } from './types/routes';
 import { registerAllStoredCustomFonts } from './utils/customFonts';
 import { renderCardPngForUpload, renderCardToDataUrl } from './utils/exportCardPng';
 
@@ -284,13 +284,16 @@ function MainApp() {
     (
       page: AppPage,
       options?: {
-        adminTab?: 'inbox' | 'backgrounds';
+        adminTab?: AdminTab;
         changelogVersion?: string;
         docSection?: DocPageId;
         scrollToId?: string;
         username?: string;
         teamSlug?: string;
         scratchCardId?: string;
+        redeemCode?: string;
+        redeemReward?: number;
+        creditsCode?: string;
         shareCardId?: string;
         exploreFilter?: 'recent' | 'scratch' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
       }
@@ -306,9 +309,18 @@ function MainApp() {
       }
       else if (page === 'marketplace') targetPath = '/marketplace';
       else if (page === 'scratch') {
-        targetPath = options?.scratchCardId
-          ? `/scratch/${encodeURIComponent(options.scratchCardId)}`
-          : '/scratch';
+        if (options?.scratchCardId) {
+          targetPath = `/scratch/${encodeURIComponent(options.scratchCardId)}`;
+        } else if (options?.redeemCode) {
+          const sp = new URLSearchParams();
+          sp.set('redeemCode', options.redeemCode);
+          if (options.redeemReward && options.redeemReward > 0) {
+            sp.set('reward', String(options.redeemReward));
+          }
+          targetPath = `/scratch?${sp.toString()}`;
+        } else {
+          targetPath = '/scratch';
+        }
       } else if (page === 'shared-card' && options?.shareCardId) {
         targetPath = `/c/${encodeURIComponent(options.shareCardId)}`;
       }
@@ -316,11 +328,17 @@ function MainApp() {
       else if (page === 'inbox') targetPath = '/admin?tab=inbox';
       else if (page === 'admin') {
         targetPath =
-          options?.adminTab === 'backgrounds' ? '/admin?tab=backgrounds' : '/admin';
+          options?.adminTab && options.adminTab !== 'inbox'
+            ? `/admin?tab=${encodeURIComponent(options.adminTab)}`
+            : '/admin';
       } else if (page === 'background-admin') targetPath = '/admin?tab=backgrounds';
       else if (page === 'dashboard') targetPath = '/dashboard';
       else if (page === 'account') targetPath = '/account';
-      else if (page === 'credits') targetPath = '/credits';
+      else if (page === 'credits') {
+        targetPath = options?.creditsCode
+          ? `/credits?code=${encodeURIComponent(options.creditsCode)}`
+          : '/credits';
+      }
       else if (page === 'close-friends') targetPath = '/close-friends';
       else if (page === 'teams') targetPath = '/teams';
       else if (page === 'team-profile' && options?.teamSlug) {
@@ -359,6 +377,9 @@ function MainApp() {
         teamSlug: options?.teamSlug?.replace(/^@/, '').toLowerCase(),
         changelogVersion: page === 'changelog' ? options?.changelogVersion : undefined,
         scratchCardId: page === 'scratch' ? options?.scratchCardId : undefined,
+        scratchRedeemCode: page === 'scratch' ? options?.redeemCode : undefined,
+        scratchRedeemReward: page === 'scratch' ? options?.redeemReward : undefined,
+        creditsCode: page === 'credits' ? options?.creditsCode : undefined,
         shareCardId: page === 'shared-card' ? options?.shareCardId : undefined,
       });
 
@@ -1362,21 +1383,24 @@ function MainApp() {
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
     preferredCardBadge?: CardBadgePreference | null;
+    affiliatedTeamId?: string | null;
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
   }) => {
     if (serverToken && serverUser) {
-      const prevHandle = `@${serverUser.username}`;
+      const prevUsername = serverUser.username;
+      const prevHandle = `@${prevUsername}`;
       const updated = await apiUpdateAccount(serverToken, patch);
       setServerUser(updated);
       const nextHandle = updated.username;
-      if (prevHandle !== nextHandle) {
-        setCard((prev) =>
-          !prev.author.trim() || prev.author.trim() === prevHandle
+      if (prevUsername !== nextHandle) {
+        setCard((prev) => {
+          const trimmed = prev.author.trim();
+          return !trimmed || trimmed === prevHandle || trimmed === prevUsername
             ? { ...prev, author: nextHandle }
-            : prev
-        );
+            : prev;
+        });
       }
       void refreshCreditSummary();
       void apiGetCards(serverToken, activeTeamId)
@@ -1565,6 +1589,9 @@ function MainApp() {
           {route.page === 'scratch' && (
             <ScratchCardPage
               scratchCardId={route.scratchCardId}
+              initialRedeemCode={isOwner ? route.scratchRedeemCode : undefined}
+              initialRedeemReward={isOwner ? route.scratchRedeemReward : undefined}
+              isOwner={isOwner}
               isSignedIn={isSignedIn}
               serverToken={serverToken}
               plan={activePlan}
@@ -1573,6 +1600,9 @@ function MainApp() {
               createCardCost={creditSummary?.costs.createCard ?? (isPaidPlan ? 0 : 2)}
               renewCardCost={creditSummary?.costs.renewRetention ?? (isPaidPlan ? 0 : 2)}
               onCreditsUpdated={() => void refreshCreditSummary()}
+              onOpenCreditsWithCode={(code) =>
+                navigate(isSignedIn ? 'credits' : 'signin', isSignedIn ? { creditsCode: code } : undefined)
+              }
               onNavigateNewScratch={() => navigate('scratch')}
               onOpenScratchCard={(id) => navigate('scratch', { scratchCardId: id })}
               onNavigateSignUp={() => navigate('signup')}
@@ -1736,6 +1766,10 @@ function MainApp() {
               initialTab={route.adminTab}
               unreadOwnerCount={unreadOwnerCount}
               onUnreadCountChange={setUnreadOwnerCount}
+              onChangeTab={(nextTab) => navigate('admin', { adminTab: nextTab })}
+              onCreateScratchFromCode={({ code, creditReward }) =>
+                navigate('scratch', { redeemCode: code, redeemReward: creditReward })
+              }
               onOpenCreatorProfile={(username) =>
                 navigate('profile', { username })
               }
@@ -1764,6 +1798,9 @@ function MainApp() {
               onOpenCreatorProfile={(nextUsername) =>
                 navigate('profile', { username: nextUsername })
               }
+              onOpenTeamProfile={(teamSlug) =>
+                navigate('team-profile', { teamSlug })
+              }
               onRequireSignIn={() => navigate('signin')}
               onPromptFeedback={promptForFeedback}
             />
@@ -1773,6 +1810,7 @@ function MainApp() {
             <DashboardPage
               isSignedIn={isSignedIn}
               userLabel={userLabel}
+              ownerBadge={studioOwnerBadge}
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}
@@ -1827,6 +1865,7 @@ function MainApp() {
               serverToken={serverToken}
               summary={creditSummary}
               currentPlan={activePlan}
+              initialRedeemCode={route.creditsCode}
               loading={loadingCredits}
               onRefresh={refreshCreditSummary}
               onSummaryUpdate={applyCreditSummary}
@@ -1846,42 +1885,27 @@ function MainApp() {
           )}
 
           {route.page === 'teams' && (
-            isSignedIn && serverToken && serverUser ? (
-              <TeamsPage
-                token={serverToken}
-                currentUserId={serverUser.id}
-                userPlan={activePlan}
-                teams={teams}
-                activeTeamId={activeTeamId}
-                onRefreshTeams={refreshTeams}
-                onSelectActiveTeam={(id) => setActiveTeamId(id)}
-                onOpenTeamProfile={(teamSlug) => navigate('team-profile', { teamSlug })}
-                onOpenCreatorProfile={(username) => navigate('profile', { username })}
-                onOpenBrandKit={(teamId) => {
-                  setActiveTeamId(teamId);
-                  navigate('brand-kit');
-                }}
-                onOpenPricing={() => navigate('pricing')}
-                onOpenStudio={() => navigate('studio')}
-                onBack={() => navigate('studio')}
-              />
-            ) : (
-              <div className="mx-auto max-w-md px-4 py-16 text-center">
-                <h1 className="font-display text-2xl font-bold text-zinc-950 dark:text-white">
-                  Sign in to manage Teams
-                </h1>
-                <p className="mt-2 text-sm text-zinc-500">
-                  Create team workspaces, invite collaborators, and customize your public Team Profile.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate('signin')}
-                  className="mt-5 inline-flex min-h-10 items-center rounded-lg bg-zinc-950 px-5 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer"
-                >
-                  Sign In
-                </button>
-              </div>
-            )
+            <TeamsPage
+              isSignedIn={Boolean(isSignedIn && serverToken && serverUser)}
+              token={isSignedIn && serverToken ? serverToken : null}
+              currentUserId={isSignedIn && serverUser ? serverUser.id : null}
+              isPlatformOwner={isOwner}
+              userPlan={activePlan}
+              teams={isSignedIn ? teams : []}
+              activeTeamId={activeTeamId}
+              onRefreshTeams={refreshTeams}
+              onSelectActiveTeam={(id) => setActiveTeamId(id)}
+              onOpenTeamProfile={(teamSlug) => navigate('team-profile', { teamSlug })}
+              onOpenCreatorProfile={(username) => navigate('profile', { username })}
+              onOpenBrandKit={(teamId) => {
+                setActiveTeamId(teamId);
+                navigate('brand-kit');
+              }}
+              onOpenPricing={() => navigate('pricing')}
+              onOpenStudio={() => navigate('studio')}
+              onRequireSignIn={() => navigate('signin')}
+              onBack={() => navigate(isSignedIn ? 'studio' : 'explore')}
+            />
           )}
 
           {route.page === 'team-profile' && route.teamSlug && (
@@ -1962,6 +1986,7 @@ function MainApp() {
               isVerified={Boolean(serverUser?.isVerified)}
               isOfficialAccount={serverUser?.username.toLowerCase() === 'logtocard'}
               preferredCardBadge={serverUser?.preferredCardBadge ?? null}
+              affiliatedTeamId={serverUser?.affiliatedTeamId ?? null}
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}
@@ -2016,6 +2041,11 @@ function MainApp() {
         </main>
 
         <Footer
+          onOpenHomeSection={(sectionId) => navigate('home', { scrollToId: sectionId })}
+          onOpenStudio={() => navigate('studio')}
+          onOpenExplore={() => navigate('explore')}
+          onOpenTeams={() => navigate('teams')}
+          onOpenCredits={() => navigate('credits')}
           onOpenDoc={(sec) =>
             sec === 'changelog'
               ? navigate('changelog')

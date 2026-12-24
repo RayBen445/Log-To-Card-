@@ -39,6 +39,7 @@ import {
   BrandKitConfig,
   CARD_THEME_LIST,
   CARD_THEMES,
+  CardOwnerBadge,
   CardThemeId,
   CardVisibility,
   FolderRecord,
@@ -56,6 +57,7 @@ import { buildZipBlob, dataUrlToUint8Array } from '../utils/zipExport';
 interface DashboardPageProps {
   isSignedIn: boolean;
   userLabel: string | null;
+  ownerBadge?: CardOwnerBadge;
   providerLabel: string | null;
   plan: WorkspacePlanTier;
   customWatermark: string;
@@ -142,6 +144,7 @@ function formatCardRetention(expiresAtMs?: number | null): {
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   isSignedIn,
   userLabel,
+  ownerBadge,
   providerLabel,
   plan,
   customWatermark,
@@ -442,6 +445,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       for (let i = 0; i < targets.length; i += 1) {
         const item = targets[i];
         const dataUrl = await renderCardToDataUrl(item, {
+          ownerBadge,
           customWatermark: isPaid
             ? effectiveBrandKit?.watermarkText || customWatermark
             : undefined,
@@ -597,7 +601,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       const entries: { filename: string; data: Uint8Array }[] = [];
       for (let i = 0; i < excessTargets.length; i += 1) {
         const item = excessTargets[i];
-        const dataUrl = await renderCardToDataUrl(item, { scale: 1 });
+        const dataUrl = await renderCardToDataUrl(item, { ownerBadge, scale: 1 });
         const slug =
           item.quote
             .slice(0, 28)
@@ -1614,6 +1618,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     title="Export PNG"
                     onClick={() => {
                       void exportCardToPng(item, {
+                        ownerBadge,
                         customWatermark: isPaid
                           ? effectiveBrandKit?.watermarkText || customWatermark
                           : undefined,
@@ -1926,6 +1931,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         open={Boolean(fullScreenCard)}
         onClose={() => setFullScreenCard(null)}
         card={fullScreenCard}
+        ownerBadge={ownerBadge}
         title={fullScreenCard?.author || 'Saved Card'}
         permalinkPath={
           fullScreenCard && fullScreenCard.visibility === 'public' && !fullScreenCard.archived

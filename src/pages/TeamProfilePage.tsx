@@ -26,6 +26,14 @@ import {
   PublicTeamProfileData,
   ServerCard,
 } from '../services/cardRepository';
+import type { OfficialTeamFunction } from '../types/card';
+
+const OFFICIAL_FUNCTION_LABELS: Record<OfficialTeamFunction, string> = {
+  platform: 'Platform HQ',
+  changelogs: 'Changelogs',
+  background_designer: 'Background Designer',
+  brand: 'Official Brand',
+};
 
 interface TeamProfilePageProps {
   slug: string;
@@ -174,6 +182,10 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
 
   const { team, members, cards } = data;
   const isOfficial = Boolean(team.isOfficial);
+  const officialFunctionLabel =
+    isOfficial && team.officialFunction
+      ? OFFICIAL_FUNCTION_LABELS[team.officialFunction] || null
+      : null;
   const officialBadgeVariant = officialSealVariant(team.officialBadge);
   const officialTextClass = team.officialBadge === 'silver' ? 'text-slate-200' : 'text-amber-200';
   const coverObjectPosition =
@@ -265,9 +277,15 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
         <div className="relative flex flex-col gap-5 p-6 sm:p-8">
           {/* Organization eyebrow */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.14em] text-slate-300">
+            <div className="inline-flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-[0.14em] text-slate-300">
               <Building2 className="h-3.5 w-3.5 text-slate-400" />
               <span>{isOfficial ? 'Official Team' : 'Team Workspace'}</span>
+              {officialFunctionLabel && (
+                <>
+                  <span className="text-white/30">·</span>
+                  <span className={officialTextClass}>{officialFunctionLabel}</span>
+                </>
+              )}
               <span className="text-white/30">·</span>
               <span className="inline-flex items-center gap-1 text-zinc-200">
                 <Globe className="h-3 w-3" />
@@ -275,12 +293,23 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
               </span>
             </div>
             {isOfficial ? (
-              <span
-                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${officialTextClass}`}
-              >
-                <VerifiedBadge variant={officialBadgeVariant} size={14} interactive={false} />
-                Official LogToCard Team
-              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {team.ownedByLogtocard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCreatorProfile(team.ownerUsername || 'logtocard')}
+                    className="text-[11px] text-white/75 hover:text-white hover:underline cursor-pointer"
+                  >
+                    Under <span className="font-mono text-white">@{team.ownerUsername || 'logtocard'}</span>
+                  </button>
+                )}
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${officialTextClass}`}
+                >
+                  <VerifiedBadge variant={officialBadgeVariant} size={14} interactive={false} />
+                  Official LogToCard Team
+                </span>
+              </div>
             ) : (
               team.ownerUsername && (
                 <button
@@ -552,6 +581,26 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                 <span>Visibility</span>
                 <span className="font-semibold text-zinc-900 dark:text-white">Public Team</span>
               </div>
+              {officialFunctionLabel && (
+                <div className="flex items-center justify-between">
+                  <span>Function</span>
+                  <span className="font-semibold text-zinc-900 dark:text-white">
+                    {officialFunctionLabel}
+                  </span>
+                </div>
+              )}
+              {team.ownedByLogtocard && (
+                <div className="flex items-center justify-between">
+                  <span>Official parent</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCreatorProfile(team.ownerUsername || 'logtocard')}
+                    className="font-mono text-[11px] font-semibold text-zinc-900 hover:underline dark:text-white cursor-pointer"
+                  >
+                    @{team.ownerUsername || 'logtocard'}
+                  </button>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span>Join requests</span>
                 <span className="font-semibold text-zinc-900 dark:text-white">

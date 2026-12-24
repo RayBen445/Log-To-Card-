@@ -272,3 +272,247 @@ test('official identity prefers the @logtocard account and the Log To Card team 
     await cleanup();
   }
 });
+
+test('owner creates function-focused official teams under @logtocard and delegates management cleanly', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'heritageboss',
+      fullName: 'Heritage Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const designer = await signupUser(client, {
+      username: 'bgartist',
+      fullName: 'Background Artist',
+      email: 'artist@example.com',
+    });
+    const viewer = await signupUser(client, {
+      username: 'readonlyuser',
+      fullName: 'Read Only User',
+      email: 'viewer@example.com',
+    });
+
+    // Create Official Changelogs team under @logtocard
+    const changelogsRes = await client.request<{
+      team: {
+        id: string;
+        slug: string;
+        isOfficial: boolean;
+        ownedByLogtocard: boolean;
+        officialFunction: string;
+      };
+      workspaceTeam: {
+        id: string;
+        canManage: boolean;
+        ownedByLogtocard: boolean;
+      };
+    }>('POST', '/api/owner/teams/official', {
+      token: owner.token,
+      body: {
+        name: 'Log To Card Changelogs',
+        officialFunction: 'changelogs',
+        officialBadge: 'gold',
+        assignToLogtocard: true,
+      },
+    });
+    assert.equal(changelogsRes.status, 201);
+    assert.equal(changelogsRes.data.team.isOfficial, true);
+    assert.equal(changelogsRes.data.team.ownedByLogtocard, true);
+    assert.equal(changelogsRes.data.team.officialFunction, 'changelogs');
+    assert.equal(changelogsRes.data.workspaceTeam.canManage, true);
+
+    // Create Official Background Designer team under @logtocard
+    const bgTeamRes = await client.request<{
+      team: {
+        id: string;
+        slug: string;
+        isOfficial: boolean;
+        ownedByLogtocard: boolean;
+        officialFunction: string;
+      };
+    }>('POST', '/api/owner/teams/official', {
+      token: owner.token,
+      body: {
+        name: 'Log To Card Background Designer',
+        officialFunction: 'background_designer',
+        officialBadge: 'gold',
+        assignToLogtocard: true,
+      },
+    });
+    assert.equal(bgTeamRes.status, 201);
+    assert.equal(bgTeamRes.data.team.officialFunction, 'background_designer');
+    const bgTeamId = bgTeamRes.data.team.id;
+
+    // Primary owner sees both @logtocard teams in GET /api/teams with canManage and can edit bio
+    const ownerTeams = await client.request<{
+      teams: Array<{ id: string; ownedByLogtocard?: boolean; canManage?: boolean; officialFunction?: string }>;
+    }>('GET', '/api/teams', { token: owner.token });
+    assert.equal(ownerTeams.status, 200);
+    const listedChangelogs = ownerTeams.data.teams.find((t) => t.id === changelogsRes.data.team.id);
+    assert.equal(listedChangelogs?.ownedByLogtocard, true);
+    assert.equal(listedChangelogs?.canManage, true);
+    assert.equal(listedChangelogs?.officialFunction, 'changelogs');
+
+    const editChangelogs = await client.request<{ team: { bio: string } }>(
+      'PATCH',
+      `/api/teams/${changelogsRes.data.team.id}`,
+      { token: owner.token, body: { bio: 'Official release notes from @logtocard.' } }
+    );
+    assert.equal(editChangelogs.status, 200);
+    assert.equal(editChangelogs.data.team.bio, 'Official release notes from @logtocard.');
+
+    // Public team profile for Changelogs receives synced changelog release cards & exposes officialFunction
+    const publicChangelogs = await client.request<{
+      team: { officialFunction?: string; ownedByLogtocard?: boolean };
+      cards: Array<{ id: string }>;
+    }>('GET', `/api/public-teams/${changelogsRes.data.team.slug}`);
+    assert.equal(publicChangelogs.status, 200);
+    assert.equal(publicChangelogs.data.team.officialFunction, 'changelogs');
+    assert.equal(publicChangelogs.data.team.ownedByLogtocard, true);
+    assert.equal(
+      publicChangelogs.data.cards.some((c) => c.id.startsWith('card_changelog_')),
+      true
+    );
+
+    // Official identity returns teams array including both new official teams
+    const identity = await client.request<{
+      teams?: Array<{ slug: string; officialFunction?: string }>;
+    }>('GET', '/api/official-identity');
+    assert.equal(identity.status, 200);
+    assert.equal(
+      identity.data.teams?.some((t) => t.officialFunction === 'changelogs'),
+      true
+    );
+    assert.equal(
+      identity.data.teams?.some((t) => t.officialFunction === 'background_designer'),
+      true
+    );
+
+    // Invite an editor and a viewer into Log To Card Background Designer
+    const addEditor = await client.request('POST', `/api/teams/${bgTeamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'bgartist', role: 'editor' },
+    });
+    assert.equal(addEditor.status, 200);
+
+    const addViewer = await client.request('POST', `/api/teams/${bgTeamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'readonlyuser', role: 'viewer' },
+    });
+    assert.equal(addViewer.status, 200);
+
+    // Editor of Official Background Designer team passes background admin auth
+    // (reaches R2 storage check -> 503 with disableR2: true rather than 401/403)
+    const designerAdminCheck = await client.request('GET', '/api/backgrounds/admin', {
+      token: designer.token,
+    });
+    assert.notEqual(designerAdminCheck.status, 401);
+    assert.notEqual(designerAdminCheck.status, 403);
+    assert.equal(designerAdminCheck.status, 503);
+
+    // Viewer role is denied /api/backgrounds/admin
+    const viewerAdminCheck = await client.request('GET', '/api/backgrounds/admin', {
+      token: viewer.token,
+    });
+    assert.equal(viewerAdminCheck.status, 403);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('creator team affiliation enforces membership/eligibility and updates dynamically on removal', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'platformboss',
+      fullName: 'Platform Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const member = await signupUser(client, {
+      username: 'staffcreator',
+      fullName: 'Staff Creator',
+      email: 'staff@example.com',
+    });
+    const outsider = await signupUser(client, {
+      username: 'randomcreator',
+      fullName: 'Random Creator',
+      email: 'random@example.com',
+    });
+
+    // Create Official team and Verified-less regular team
+    const officialRes = await client.request<{ team: { id: string; slug: string } }>(
+      'POST',
+      '/api/owner/teams/official',
+      {
+        token: owner.token,
+        body: { name: 'Log To Card', officialFunction: 'platform' },
+      }
+    );
+    assert.equal(officialRes.status, 201);
+    const officialTeamId = officialRes.data.team.id;
+
+    const regularRes = await client.request<{ team: { id: string } }>('POST', '/api/teams', {
+      token: outsider.token,
+      body: { name: 'Unverified Crew' },
+    });
+    assert.equal(regularRes.status, 201);
+
+    // Unverified team cannot be selected as affiliation
+    const rejectUnverified = await client.request<{ error: string }>('PATCH', '/api/account', {
+      token: outsider.token,
+      body: { affiliatedTeamId: regularRes.data.team.id },
+    });
+    assert.equal(rejectUnverified.status, 400);
+
+    // Non-member cannot affiliate with Official team
+    const rejectOutsider = await client.request<{ error: string }>('PATCH', '/api/account', {
+      token: outsider.token,
+      body: { affiliatedTeamId: officialTeamId },
+    });
+    assert.equal(rejectOutsider.status, 403);
+
+    // Add member to Official team, then allow them to set affiliation
+    const inviteRes = await client.request('POST', `/api/teams/${officialTeamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'staffcreator', role: 'editor' },
+    });
+    assert.equal(inviteRes.status, 200);
+
+    const setAffiliate = await client.request<{
+      user: {
+        affiliatedTeamId: string | null;
+        affiliation: { teamId: string; teamName: string; teamSlug: string; badgeVariant: string } | null;
+      };
+    }>('PATCH', '/api/account', {
+      token: member.token,
+      body: { affiliatedTeamId: officialTeamId },
+    });
+    assert.equal(setAffiliate.status, 200);
+    assert.equal(setAffiliate.data.user.affiliatedTeamId, officialTeamId);
+    assert.equal(setAffiliate.data.user.affiliation?.teamSlug, officialRes.data.team.slug);
+    assert.equal(setAffiliate.data.user.affiliation?.badgeVariant, 'official');
+
+    // Public creator profile exposes affiliation
+    const publicCreatorBefore = await client.request<{
+      creator: { affiliation?: { teamName: string; teamSlug: string } | null };
+    }>('GET', '/api/creators/staffcreator');
+    assert.equal(publicCreatorBefore.status, 200);
+    assert.equal(publicCreatorBefore.data.creator.affiliation?.teamName, 'Log To Card');
+
+    // Removing the member dynamically clears their public affiliation
+    const removeRes = await client.request(
+      'DELETE',
+      `/api/teams/${officialTeamId}/members/${member.user.id}`,
+      { token: owner.token }
+    );
+    assert.equal(removeRes.status, 200);
+
+    const publicCreatorAfter = await client.request<{
+      creator: { affiliation?: { teamName: string } | null };
+    }>('GET', '/api/creators/staffcreator');
+    assert.equal(publicCreatorAfter.status, 200);
+    assert.equal(publicCreatorAfter.data.creator.affiliation, null);
+  } finally {
+    await cleanup();
+  }
+});

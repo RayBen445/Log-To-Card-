@@ -228,6 +228,12 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
         showWatermark: true,
         customWatermark: card.customWatermark,
         layout: card.layout,
+        ownerUsername: card.ownerUsername,
+        ownerIsVerified: card.ownerIsVerified,
+        ownerIsPro: card.ownerIsPro,
+        ownerIsOfficial: card.ownerIsOfficial,
+        ownerOfficialBadge: card.ownerOfficialBadge,
+        ownerPreferredBadge: card.ownerPreferredBadge,
       });
       void apiTrackCardEvent(card.id, 'export');
       onPromptFeedback();
@@ -509,6 +515,14 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                 <CardPreview
                   pulseKey={0}
                   interactiveLinks
+                  ownerBadge={{
+                    username: card.ownerUsername,
+                    isVerified: card.ownerIsVerified,
+                    isPro: card.ownerIsPro,
+                    isOfficial: card.ownerIsOfficial,
+                    officialBadge: card.ownerOfficialBadge,
+                    preferredBadge: card.ownerPreferredBadge,
+                  }}
                   attributionHref={
                     card.ownerUsername
                       ? `/@${encodeURIComponent(card.ownerUsername)}`

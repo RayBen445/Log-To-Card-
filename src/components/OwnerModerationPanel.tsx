@@ -24,6 +24,7 @@ import {
   AppealRecord,
   apiOwnerAdjustUserReports,
   apiOwnerBulkDeleteReports,
+  apiOwnerCreateOfficialTeam,
   apiOwnerDeleteReport,
   apiOwnerGetAppeals,
   apiOwnerGetReports,
@@ -37,6 +38,7 @@ import {
   apiOwnerUpdateReportStatus,
   SafetyReportRecord,
 } from '../services/cardRepository';
+import { OfficialTeamFunction } from '../types/card';
 import { UserBadges, VerifiedBadge, officialSealVariant } from './VerifiedBadge';
 
 interface OwnerModerationPanelProps {
@@ -60,6 +62,10 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [userLabelDrafts, setUserLabelDrafts] = useState<Record<string, string>>({});
   const [teamLabelDrafts, setTeamLabelDrafts] = useState<Record<string, string>>({});
   const [teamOfficialDrafts, setTeamOfficialDrafts] = useState<Record<string, 'gold' | 'silver'>>({});
+  const [newOfficialName, setNewOfficialName] = useState('');
+  const [newOfficialFunction, setNewOfficialFunction] = useState<OfficialTeamFunction>('platform');
+  const [newOfficialBadge, setNewOfficialBadge] = useState<'gold' | 'silver'>('gold');
+  const [newOfficialAssignLogtocard, setNewOfficialAssignLogtocard] = useState(true);
   const [threshold, setThreshold] = useState(15);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -456,6 +462,64 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update team official status.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSetTeamOfficialConfig = async (
+    team: AdminManagedTeam,
+    patch: { officialFunction?: OfficialTeamFunction | null; assignToLogtocard?: boolean }
+  ) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`team-official:${team.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiOwnerSetTeamVerification(token, team.id, patch);
+      setNotice(
+        patch.assignToLogtocard === true
+          ? `Moved "${team.name}" under @logtocard.`
+          : patch.assignToLogtocard === false
+            ? `Moved "${team.name}" to your personal owner account.`
+            : `Updated function role for "${team.name}".`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update official team settings.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleCreateOfficialTeam = async (payload: {
+    name: string;
+    slug?: string;
+    bio?: string;
+    officialFunction: OfficialTeamFunction;
+    officialBadge: 'gold' | 'silver';
+    assignToLogtocard: boolean;
+  }) => {
+    const cleanName = payload.name.trim();
+    if (cleanName.length < 2) return;
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`team-create:${payload.slug || payload.officialFunction}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerCreateOfficialTeam(token, {
+        ...payload,
+        name: cleanName,
+      });
+      setNewOfficialName('');
+      setNotice(
+        `Created Official Team "${res.team.name}"${res.team.ownedByLogtocard ? ' under @logtocard' : ''}.`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create official team.');
     } finally {
       setBusyKey(null);
     }
@@ -1423,18 +1487,139 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       )}
 
       {section === 'teams' && (
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] sm:p-5 space-y-4">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] sm:p-5 space-y-5">
           <div>
             <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Team Badges &amp; Official Teams
+              Team Badges &amp; Official Teams (@logtocard)
             </h3>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Verified Business Teams display the silver scalloped tick and an optional custom label
-              (like 330BC). The team owned by the primary platform owner account is always an Official
-              Team, and you can mark any other team official too, choosing a gold or silver official
-              seal.
+              Launch official sub-teams under <span className="font-mono">@logtocard</span> for
+              specialized roles (Changelogs auto-sync, Background Designer team access, or flagship
+              Brand dispatches), or verify independent Business teams with the silver tick.
             </p>
           </div>
+
+          <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                <VerifiedBadge variant="official" size={15} interactive={false} />
+                Create Official Team under @logtocard
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: '+ Log To Card',
+                    name: 'Log To Card',
+                    slug: 'log-to-card',
+                    fn: 'platform' as OfficialTeamFunction,
+                    bio: 'Official LogToCard platform team for flagship releases and announcements.',
+                  },
+                  {
+                    label: '+ Changelogs Team',
+                    name: 'Log To Card Changelogs',
+                    slug: 'log-to-card-changelogs',
+                    fn: 'changelogs' as OfficialTeamFunction,
+                    bio: 'Official release notes and changelog cards published by @logtocard.',
+                  },
+                  {
+                    label: '+ Background Designer',
+                    name: 'Log To Card Background Designer',
+                    slug: 'log-to-card-background-designer',
+                    fn: 'background_designer' as OfficialTeamFunction,
+                    bio: 'Official background library curation, photography, and backdrop studio team.',
+                  },
+                ].map((preset) => {
+                  const exists = teams.some(
+                    (t) =>
+                      t.slug === preset.slug ||
+                      t.name.toLowerCase() === preset.name.toLowerCase() ||
+                      (preset.fn !== 'platform' && t.isOfficial && t.officialFunction === preset.fn)
+                  );
+                  return (
+                    <button
+                      key={preset.slug}
+                      type="button"
+                      disabled={exists || busyKey !== null}
+                      onClick={() =>
+                        void handleCreateOfficialTeam({
+                          name: preset.name,
+                          slug: preset.slug,
+                          bio: preset.bio,
+                          officialFunction: preset.fn,
+                          officialBadge: 'gold',
+                          assignToLogtocard: true,
+                        })
+                      }
+                      className="inline-flex min-h-8 items-center rounded-lg border border-amber-500/40 bg-white px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-500/10 disabled:opacity-45 dark:bg-[#09090B] dark:text-amber-200 cursor-pointer"
+                    >
+                      {exists ? `${preset.label.replace('+ ', '')} Ready` : preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleCreateOfficialTeam({
+                  name: newOfficialName,
+                  officialFunction: newOfficialFunction,
+                  officialBadge: newOfficialBadge,
+                  assignToLogtocard: newOfficialAssignLogtocard,
+                });
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                minLength={2}
+                maxLength={60}
+                value={newOfficialName}
+                onChange={(e) => setNewOfficialName(e.target.value)}
+                placeholder="Custom official team name..."
+                className="min-h-8 flex-1 min-w-[180px] rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              />
+              <select
+                value={newOfficialFunction}
+                onChange={(e) => setNewOfficialFunction(e.target.value as OfficialTeamFunction)}
+                aria-label="Official team function"
+                className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              >
+                <option value="platform">Platform HQ</option>
+                <option value="changelogs">Changelogs</option>
+                <option value="background_designer">Background Designer</option>
+                <option value="brand">Official Brand</option>
+              </select>
+              <select
+                value={newOfficialBadge}
+                onChange={(e) =>
+                  setNewOfficialBadge(e.target.value === 'silver' ? 'silver' : 'gold')
+                }
+                aria-label="Official seal tone"
+                className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              >
+                <option value="gold">Gold seal</option>
+                <option value="silver">Silver seal</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-700 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={newOfficialAssignLogtocard}
+                  onChange={(e) => setNewOfficialAssignLogtocard(e.target.checked)}
+                />
+                Under @logtocard
+              </label>
+              <button
+                type="submit"
+                disabled={newOfficialName.trim().length < 2 || busyKey !== null}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
+              >
+                Create Official Team
+              </button>
+            </form>
+          </div>
+
           {teams.length === 0 ? (
             <div className="rounded-xl border border-dashed border-zinc-200 p-8 text-center text-xs text-zinc-500 dark:border-[#3F3F46]">
               No team workspaces created yet.
@@ -1450,6 +1635,16 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                   team.officialBadge === 'silver'
                     ? 'border-slate-400/50 bg-slate-500/10 text-slate-700 dark:text-slate-200'
                     : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300';
+                const fnLabel =
+                  team.officialFunction === 'changelogs'
+                    ? 'Changelogs'
+                    : team.officialFunction === 'background_designer'
+                      ? 'Background Designer'
+                      : team.officialFunction === 'brand'
+                        ? 'Official Brand'
+                        : team.officialFunction === 'platform'
+                          ? 'Platform HQ'
+                          : null;
                 return (
                   <div
                     key={team.id}
@@ -1476,6 +1671,16 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           )
                         )}
                         <span className="font-mono text-xs text-zinc-500">/team/{team.slug}</span>
+                        {team.ownedByLogtocard && (
+                          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                            @logtocard
+                          </span>
+                        )}
+                        {fnLabel && (
+                          <span className="rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-700 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-300">
+                            {fnLabel}
+                          </span>
+                        )}
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                             isBusiness
@@ -1507,8 +1712,42 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                                 interactive={false}
                               />
                               Official team
-                              {team.isAutoOfficial ? ' · primary owner' : ''}
+                              {team.ownedByLogtocard
+                                ? ' · @logtocard'
+                                : team.isAutoOfficial
+                                  ? ' · primary owner'
+                                  : ''}
                             </span>
+                            <select
+                              aria-label={`Official function for ${team.name}`}
+                              value={team.officialFunction || ''}
+                              disabled={busy}
+                              onChange={(e) => {
+                                const val = e.target.value as OfficialTeamFunction | '';
+                                void handleSetTeamOfficialConfig(team, {
+                                  officialFunction: val || null,
+                                });
+                              }}
+                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                            >
+                              <option value="">General Official</option>
+                              <option value="platform">Platform HQ</option>
+                              <option value="changelogs">Changelogs</option>
+                              <option value="background_designer">Background Designer</option>
+                              <option value="brand">Official Brand</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleSetTeamOfficialConfig(team, {
+                                  assignToLogtocard: !team.ownedByLogtocard,
+                                })
+                              }
+                              className="inline-flex min-h-8 items-center rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer disabled:opacity-50"
+                            >
+                              {team.ownedByLogtocard ? 'Owned by @logtocard' : 'Move to @logtocard'}
+                            </button>
                             <div
                               role="group"
                               aria-label={`Official seal color for ${team.name}`}

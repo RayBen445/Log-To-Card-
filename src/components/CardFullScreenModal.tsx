@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, Download, ExternalLink, QrCode, X } from 'lucide-react';
-import { CardState } from '../types/card';
+import { CardOwnerBadge, CardState } from '../types/card';
 import { CardExportFormat, exportCardToImage } from '../utils/exportCardPng';
 import { CardPreview } from './CardPreview';
 import { MOTION_EASE, MOTION_FAST } from './MotionPrimitives';
@@ -10,6 +10,7 @@ interface CardFullScreenModalProps {
   open: boolean;
   onClose: () => void;
   card: CardState | null;
+  ownerBadge?: CardOwnerBadge;
   title?: string;
   subtitle?: string;
   permalinkPath?: string;
@@ -21,6 +22,7 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
   open,
   onClose,
   card,
+  ownerBadge,
   title,
   subtitle,
   permalinkPath,
@@ -66,6 +68,7 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
       await exportCardToImage(
         card,
         {
+          ownerBadge,
           customWatermark: card.customWatermark,
           scale: 2,
           includeQr,
@@ -216,6 +219,7 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
             >
               <CardPreview
                 card={card}
+                ownerBadge={ownerBadge}
                 pulseKey={0}
                 interactiveLinks
                 attributionHref={attributionHref || permalinkPath || '/'}

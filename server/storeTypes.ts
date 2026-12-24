@@ -66,6 +66,8 @@ export interface StoredUser {
   verifiedSinceLabel?: string;
   /** Which seal to show on public cards; 'none' hides the seal entirely. Unset = automatic. */
   preferredCardBadge?: 'official' | 'verified' | 'pro' | 'none';
+  /** ID of the eligible Official or Verified Business team shown as the user's public affiliation. */
+  affiliatedTeamId?: string | null;
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;
@@ -243,6 +245,8 @@ export interface StoredTeam {
   verifiedSinceLabel?: string;
   /** Present when the platform owner granted the Official team status; holds the chosen seal color. */
   officialBadge?: 'gold' | 'silver';
+  /** Optional operational role for Official Teams (e.g., changelogs, background_designer). */
+  officialFunction?: 'platform' | 'changelogs' | 'background_designer' | 'brand';
   ownerId: string;
   members: StoredTeamMember[];
   brandKit: StoredBrandKit;
@@ -512,6 +516,7 @@ export interface StoredScratchCard {
   foilStyle: StoredScratchFoilStyle;
   logoVariant: StoredLogoVariant;
   revealMessage: string;
+  redeemCode?: string;
   attribution: string;
   theme: StoredCardTheme;
   font: StoredCardFont;

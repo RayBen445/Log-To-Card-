@@ -760,6 +760,21 @@ export interface TeamJoinRequest {
   decidedAtMs?: number;
 }
 
+export type OfficialTeamFunction =
+  | 'platform'
+  | 'changelogs'
+  | 'background_designer'
+  | 'brand';
+
+export interface CreatorAffiliation {
+  teamId: string;
+  teamName: string;
+  teamSlug: string;
+  badgeVariant: 'official' | 'officialSilver' | 'business';
+  officialFunction?: OfficialTeamFunction;
+  avatarUrl?: string;
+}
+
 export interface TeamWorkspace {
   id: string;
   name: string;
@@ -779,6 +794,10 @@ export interface TeamWorkspace {
   pendingJoinRequestsCount?: number;
   isOfficial?: boolean;
   officialBadge?: 'gold' | 'silver';
+  officialFunction?: OfficialTeamFunction;
+  ownedByLogtocard?: boolean;
+  ownerUsername?: string;
+  canManage?: boolean;
   isVerified?: boolean;
   verifiedAtMs?: number;
   verifiedSinceLabel?: string;

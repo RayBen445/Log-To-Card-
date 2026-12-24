@@ -612,3 +612,180 @@ test('team name/handle availability verification, private/public teams, and join
   }
 });
 
+test('free accounts cannot create or switch to private teams, and public directory excludes private teams', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const freeUser = await signupUser(client, {
+      username: 'freemaker',
+      fullName: 'Free Maker',
+      email: 'freemaker@example.com',
+    });
+    const proUser = await signupUser(client, {
+      username: 'promaker',
+      fullName: 'Pro Maker',
+      email: 'promaker@example.com',
+    });
+
+    // Upgrade proUser to Pro plan
+    const rawStore = await fs.readFile(client.storePath, 'utf8');
+    const store = JSON.parse(rawStore) as StoreData;
+    const proRecord = store.users.find((u) => u.id === proUser.user.id);
+    assert.ok(proRecord);
+    applyUserPlanChange(store, proRecord, 'pro');
+    await fs.writeFile(client.storePath, JSON.stringify(store, null, 2), 'utf8');
+
+    // Free account CANNOT create a private team (403)
+    const freePrivateRes = await client.request<{ error: string }>('POST', '/api/teams', {
+      token: freeUser.token,
+      body: { name: 'Free Secret Vault', isPublic: false },
+    });
+    assert.equal(freePrivateRes.status, 403);
+
+    // Free account CAN create a public team
+    const freePublicRes = await client.request<{
+      team: { id: string; slug: string; isPublic: boolean };
+    }>('POST', '/api/teams', {
+      token: freeUser.token,
+      body: {
+        name: 'Free Creators Guild',
+        bio: 'Open community design guild',
+        isPublic: true,
+        allowJoinRequests: true,
+      },
+    });
+    assert.equal(freePublicRes.status, 201);
+    assert.equal(freePublicRes.data.team.isPublic, true);
+
+    // Free account CANNOT switch their public team to private (403)
+    const freeSwitchPrivate = await client.request<{ error: string }>(
+      'PATCH',
+      `/api/teams/${freePublicRes.data.team.id}`,
+      {
+        token: freeUser.token,
+        body: { isPublic: false },
+      }
+    );
+    assert.equal(freeSwitchPrivate.status, 403);
+
+    // Pro account CAN create a private team
+    const proPrivateRes = await client.request<{
+      team: { id: string; slug: string; isPublic: boolean };
+    }>('POST', '/api/teams', {
+      token: proUser.token,
+      body: {
+        name: 'Pro Stealth Lab',
+        bio: 'Members-only workspace',
+        isPublic: false,
+      },
+    });
+    assert.equal(proPrivateRes.status, 201);
+    assert.equal(proPrivateRes.data.team.isPublic, false);
+    const proPrivateTeamId = proPrivateRes.data.team.id;
+
+    // Private team appears in proUser's /api/teams, NOT freeUser's /api/teams
+    const proMyTeams = await client.request<{ teams: Array<{ id: string }> }>('GET', '/api/teams', {
+      token: proUser.token,
+    });
+    assert.equal(proMyTeams.status, 200);
+    assert.ok(proMyTeams.data.teams.some((t) => t.id === proPrivateTeamId));
+
+    const freeMyTeams = await client.request<{ teams: Array<{ id: string }> }>(
+      'GET',
+      '/api/teams',
+      { token: freeUser.token }
+    );
+    assert.equal(freeMyTeams.status, 200);
+    assert.equal(
+      freeMyTeams.data.teams.some((t) => t.id === proPrivateTeamId),
+      false
+    );
+
+    // Card saved into a private team does not leak in /api/explore, /api/public-cards/:id, or /api/creators/:username
+    const privateTeamCard = await client.request<{ card: { id: string } }>('POST', '/api/cards', {
+      token: proUser.token,
+      body: {
+        quote: 'Internal stealth roadmap quote',
+        author: '@promaker',
+        visibility: 'public',
+        teamId: proPrivateTeamId,
+      },
+    });
+    assert.equal(privateTeamCard.status, 201);
+    const privateCardId = privateTeamCard.data.card.id;
+
+    const exploreRes = await client.request<{ cards: Array<{ id: string }> }>(
+      'GET',
+      '/api/explore'
+    );
+    assert.equal(exploreRes.status, 200);
+    assert.equal(
+      exploreRes.data.cards.some((c) => c.id === privateCardId),
+      false
+    );
+
+    const cardLookupRes = await client.request('GET', `/api/public-cards/${privateCardId}`);
+    assert.equal(cardLookupRes.status, 404);
+
+    const creatorProfileRes = await client.request<{ cards: Array<{ id: string }> }>(
+      'GET',
+      '/api/creators/promaker'
+    );
+    assert.equal(creatorProfileRes.status, 200);
+    assert.equal(
+      creatorProfileRes.data.cards.some((c) => c.id === privateCardId),
+      false
+    );
+
+    // Public directory (/api/public-teams) finds public teams, NEVER private teams
+    const searchPrivate = await client.request<{
+      teams: Array<{ id: string; slug: string }>;
+      total: number;
+    }>('GET', '/api/public-teams?q=Stealth');
+    assert.equal(searchPrivate.status, 200);
+    assert.equal(
+      searchPrivate.data.teams.some((t) => t.id === proPrivateTeamId),
+      false
+    );
+
+    const searchGuild = await client.request<{
+      teams: Array<{
+        id: string;
+        slug: string;
+        viewerIsMember?: boolean;
+        viewerRequestStatus?: 'pending' | null;
+      }>;
+      total: number;
+    }>('GET', '/api/public-teams?q=Guild&filter=open', { token: proUser.token });
+    assert.equal(searchGuild.status, 200);
+    const foundGuild = searchGuild.data.teams.find(
+      (t) => t.id === freePublicRes.data.team.id
+    );
+    assert.ok(foundGuild);
+    assert.equal(foundGuild.viewerIsMember, false);
+    assert.equal(foundGuild.viewerRequestStatus, null);
+
+    // After requesting to join, /api/public-teams reflects viewerRequestStatus: 'pending'
+    const joinReq = await client.request(
+      'POST',
+      `/api/public-teams/${freePublicRes.data.team.slug}/join-requests`,
+      { token: proUser.token, body: { message: 'Excited to join!' } }
+    );
+    assert.equal(joinReq.status, 201);
+
+    const searchAfterJoinReq = await client.request<{
+      teams: Array<{
+        id: string;
+        viewerIsMember?: boolean;
+        viewerRequestStatus?: 'pending' | null;
+      }>;
+    }>('GET', '/api/public-teams?q=@free-creators-guild', { token: proUser.token });
+    assert.equal(searchAfterJoinReq.status, 200);
+    const foundAfter = searchAfterJoinReq.data.teams.find(
+      (t) => t.id === freePublicRes.data.team.id
+    );
+    assert.ok(foundAfter);
+    assert.equal(foundAfter.viewerRequestStatus, 'pending');
+  } finally {
+    await cleanup();
+  }
+});

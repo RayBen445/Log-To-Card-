@@ -512,6 +512,14 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                 <CardPreview
                   pulseKey={0}
                   interactiveLinks
+                  ownerBadge={{
+                    username: card.ownerUsername,
+                    isVerified: card.ownerIsVerified,
+                    isPro: card.ownerIsPro,
+                    isOfficial: card.ownerIsOfficial,
+                    officialBadge: card.ownerOfficialBadge,
+                    preferredBadge: card.ownerPreferredBadge,
+                  }}
                   attributionHref={
                     card.ownerUsername
                       ? `/@${encodeURIComponent(card.ownerUsername)}`

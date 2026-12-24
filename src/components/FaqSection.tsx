@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Minus, Plus } from 'lucide-react';
+import {
+  BUSINESS_MONTHLY_PRICE_NGN,
+  BUSINESS_MONTHLY_PRICE_USD,
+  BUSINESS_TEAM_MEMBER_LIMIT,
+  FREE_MONTHLY_PROMO_CREDITS,
+  FREE_PROMO_CREDIT_CAP,
+  FREE_STARTER_CREDITS,
+  PRO_MONTHLY_PRICE_NGN,
+  PRO_MONTHLY_PRICE_USD,
+} from '../types/credits';
 import { MOTION_EASE, MOTION_FAST, RevealSection } from './MotionPrimitives';
 
 interface FaqItem {
@@ -12,22 +22,25 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Are my notes or exported cards uploaded to a server?',
     answer:
-      'No. All text balancing and PNG rendering happen locally inside your browser using the HTML5 Canvas API. Nothing you type in the generator is transmitted to or stored on Kontyra servers unless you explicitly save a card or upload an asset.',
+      'No. All text balancing and PNG, JPG, or WebP rendering happen locally inside your browser using the HTML5 Canvas API. Nothing you type in the generator is transmitted to or stored on Kontyra servers unless you explicitly save a card or upload an asset.',
   },
   {
-    question: 'What PNG resolutions and aspect ratios are supported?',
+    question: 'What export formats, resolutions, and embeds are supported?',
     answer:
-      'LogToCard exports lossless PNGs. Free accounts export at 1× base resolution, while Pro and Business support export scales up to 4×—for example, 4800 × 4800 px square cards and 6400 × 3600 px wide cards. Image exports never spend credits.',
+      'LogToCard exports crisp PNG, JPG, and WebP files plus multi-card ZIP archives. Free accounts export at 1× resolution, while Pro and Business support up to 4×—such as 4800 × 4800 px square cards and 6400 × 3600 px wide cards. You can also embed any public Studio or Scratch Card onto external websites using card-only iframe links.',
+  },
+  {
+    question: 'How do Scratch Cards and Redeem Code reveals work?',
+    answer:
+      'Anyone can design and share interactive foil Scratch Cards in Scratch Studio. Official credit redeem code drops are launched exclusively from Admin onto a Scratch Card—when viewers scratch the foil open on /scratch/:id, Explore, or an embed, they get 1-click buttons to copy or redeem the code straight into their credit balance.',
   },
   {
     question: 'How do Credits work across Free, Pro, and Business?',
-    answer:
-      'Free accounts receive 30 starter credits plus 10 promotional credits each month (capped at 30 unused promotional credits) and spend 2 credits per standard save or 30-day renewal across both Studio Cards and Scratch Cards. Active Pro ($9.99/month) and Business ($24.99/month) subscribers save and renew at 0 credits subject to fair-use protections, and purchased credits are always preserved across plan changes.',
+    answer: `Free accounts receive ${FREE_STARTER_CREDITS} starter credits plus ${FREE_MONTHLY_PROMO_CREDITS} promotional credits each month (capped at ${FREE_PROMO_CREDIT_CAP} unused promotional credits) and spend 2 credits per standard save or 30-day renewal across both Studio Cards and Scratch Cards. Active Pro (₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo · $${PRO_MONTHLY_PRICE_USD}/mo) and Business (₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo · $${BUSINESS_MONTHLY_PRICE_USD}/mo) subscribers save and renew at 0 credits subject to fair-use protections, and purchased credits are always preserved.`,
   },
   {
-    question: 'Can I remove or customize the LogToCard watermark?',
-    answer:
-      'The LogToCard · Kontyra attribution mark is permanent across all cards. Upgrading to LogToCard Pro ($9.99/month) or Business ($24.99/month, up to 5 team members) unlocks Brand Kits with your own handle, studio name, custom header watermark, and brand logo.',
+    question: 'Can I customize the watermark or use Official Team affiliation?',
+    answer: `The LogToCard · Kontyra footer attribution mark is permanent across all cards. Upgrading to Pro (₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo) or Business (₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo, up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members) unlocks personal and team Brand Kits with custom header watermarks and SVG logos, while verified teams can affiliate member cards with an official team badge.`,
   },
 ];
 

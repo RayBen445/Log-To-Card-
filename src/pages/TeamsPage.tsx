@@ -15,10 +15,12 @@ import {
   Palette,
   Plus,
   Save,
+  Search,
   Trash2,
   UserMinus,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { VerifiedBadge, officialSealVariant } from '../components/VerifiedBadge';
 import {
@@ -27,19 +29,32 @@ import {
   apiDeleteTeam,
   apiGetTeamJoinRequests,
   apiInviteTeamMember,
+  apiListPublicTeams,
   apiRemoveTeamMember,
+  apiRequestJoinTeam,
   apiReviewTeamJoinRequest,
   apiUpdateTeam,
   apiUpdateTeamMemberRole,
   apiUploadCardAsset,
+  PublicTeamDirectoryItem,
 } from '../services/cardRepository';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
-import { TeamJoinRequest, TeamWorkspace } from '../types/card';
+import { OfficialTeamFunction, TeamJoinRequest, TeamWorkspace } from '../types/card';
 import { WorkspacePlanTier } from '../types/credits';
+import { BackgroundLibraryAdminPage } from './BackgroundLibraryAdminPage';
+
+const OFFICIAL_FUNCTION_LABEL: Record<OfficialTeamFunction, string> = {
+  platform: 'Platform HQ',
+  changelogs: 'Changelogs',
+  background_designer: 'Background Designer',
+  brand: 'Official Brand',
+};
 
 interface TeamsPageProps {
-  token: string;
-  currentUserId: string;
+  isSignedIn: boolean;
+  token: string | null;
+  currentUserId: string | null;
+  isPlatformOwner?: boolean;
   userPlan: WorkspacePlanTier;
   teams: TeamWorkspace[];
   activeTeamId: string | null;
@@ -50,12 +65,15 @@ interface TeamsPageProps {
   onOpenBrandKit: (teamId: string) => void;
   onOpenPricing: () => void;
   onOpenStudio: () => void;
+  onRequireSignIn: () => void;
   onBack: () => void;
 }
 
 export const TeamsPage: React.FC<TeamsPageProps> = ({
+  isSignedIn,
   token,
   currentUserId,
+  isPlatformOwner = false,
   userPlan,
   teams,
   activeTeamId,
@@ -66,13 +84,30 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   onOpenBrandKit,
   onOpenPricing,
   onOpenStudio,
+  onRequireSignIn,
   onBack,
 }) => {
+  const canCreatePrivateTeam =
+    userPlan === 'pro' || userPlan === 'business' || Boolean(isPlatformOwner);
+  const [viewMode, setViewMode] = useState<'mine' | 'discover'>(
+    isSignedIn ? 'mine' : 'discover'
+  );
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(
     activeTeamId || teams[0]?.id || null
   );
-  const [tab, setTab] = useState<'profile' | 'members' | 'settings'>('profile');
+  const [tab, setTab] = useState<'profile' | 'members' | 'backgrounds' | 'settings'>('profile');
   const [showCreate, setShowCreate] = useState(false);
+
+  // Public directory search & filter
+  const [discoverQuery, setDiscoverQuery] = useState('');
+  const [discoverFilter, setDiscoverFilter] = useState<'all' | 'official' | 'verified' | 'open'>(
+    'all'
+  );
+  const [discoverTeams, setDiscoverTeams] = useState<PublicTeamDirectoryItem[]>([]);
+  const [discoverTotal, setDiscoverTotal] = useState(0);
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [joiningTeamSlug, setJoiningTeamSlug] = useState<string | null>(null);
 
   // Create team form
   const [newName, setNewName] = useState('');
@@ -128,7 +163,20 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
 
   const selectedTeam =
     teams.find((t) => t.id === selectedTeamId) || teams[0] || null;
-  const isOwner = Boolean(selectedTeam && selectedTeam.ownerId === currentUserId);
+  const isOwner = Boolean(
+    selectedTeam && (selectedTeam.ownerId === currentUserId || selectedTeam.canManage)
+  );
+  const selectedMemberRole = selectedTeam
+    ? isOwner
+      ? 'owner'
+      : selectedTeam.members.find((m) => m.userId === currentUserId)?.role || 'viewer'
+    : 'viewer';
+  const canOpenBackgroundDesigner = Boolean(
+    selectedTeam &&
+      selectedTeam.isOfficial &&
+      selectedTeam.officialFunction === 'background_designer' &&
+      (selectedMemberRole === 'owner' || selectedMemberRole === 'editor')
+  );
 
   useEffect(() => {
     if (!selectedTeam && teams.length > 0) {
@@ -155,6 +203,20 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
     setDeleteOpen(false);
     setDeleteConfirmText('');
     setDeleteCardAction('move');
+    if (
+      tab === 'backgrounds' &&
+      !(
+        selectedTeam.isOfficial &&
+        selectedTeam.officialFunction === 'background_designer' &&
+        (selectedTeam.ownerId === currentUserId ||
+          selectedTeam.canManage ||
+          selectedTeam.members.some(
+            (m) => m.userId === currentUserId && (m.role === 'owner' || m.role === 'editor')
+          ))
+      )
+    ) {
+      setTab('profile');
+    }
   }, [selectedTeam]);
 
   // Live debounced team name/handle availability check (like username check)
@@ -190,9 +252,56 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
     };
   }, [showCreate, newName, newSlug]);
 
+  // Keep Free accounts on public teams when creating
+  useEffect(() => {
+    if (!canCreatePrivateTeam && !newIsPublic) {
+      setNewIsPublic(true);
+    }
+  }, [canCreatePrivateTeam, newIsPublic]);
+
+  useEffect(() => {
+    if (!isSignedIn && viewMode !== 'discover') {
+      setViewMode('discover');
+      setShowCreate(false);
+    }
+  }, [isSignedIn, viewMode]);
+
+  // Load public teams directory when in discover view
+  useEffect(() => {
+    if (viewMode !== 'discover') return;
+    let active = true;
+    setDiscoverLoading(true);
+    setDiscoverError(null);
+    const timer = window.setTimeout(() => {
+      apiListPublicTeams({
+        q: discoverQuery,
+        filter: discoverFilter,
+        token,
+      })
+        .then((res) => {
+          if (!active) return;
+          setDiscoverTeams(res.teams);
+          setDiscoverTotal(res.total);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setDiscoverError(err instanceof Error ? err.message : 'Could not load public teams.');
+          setDiscoverTeams([]);
+          setDiscoverTotal(0);
+        })
+        .finally(() => {
+          if (active) setDiscoverLoading(false);
+        });
+    }, discoverQuery.trim() ? 220 : 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [viewMode, discoverQuery, discoverFilter, token]);
+
   // Load pending join requests for team owner
   useEffect(() => {
-    if (!selectedTeam || !isOwner) {
+    if (!token || !selectedTeam || !isOwner) {
       setJoinRequests([]);
       return;
     }
@@ -219,20 +328,44 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
     setErrorMessage(err instanceof Error ? err.message : fallback);
   };
 
+  const handleQuickJoinRequest = async (team: PublicTeamDirectoryItem) => {
+    if (!isSignedIn || !token) {
+      onRequireSignIn();
+      return;
+    }
+    setJoiningTeamSlug(team.slug);
+    setErrorMessage(null);
+    try {
+      await apiRequestJoinTeam(token, team.slug);
+      setDiscoverTeams((prev) =>
+        prev.map((item) =>
+          item.id === team.id ? { ...item, viewerRequestStatus: 'pending' } : item
+        )
+      );
+      showToast(`Join request sent to ${team.name}.`);
+    } catch (err) {
+      showError(err, 'Could not send join request.');
+    } finally {
+      setJoiningTeamSlug(null);
+    }
+  };
+
   const handleCreateTeam = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!newName.trim() || !availability.available) return;
+    if (!token || !newName.trim() || !availability.available) return;
+    const effectiveIsPublic = canCreatePrivateTeam ? newIsPublic : true;
     setCreating(true);
     setErrorMessage(null);
     try {
       const created = await apiCreateTeam(token, newName.trim(), {
         slug: newSlug.trim() || undefined,
         bio: newBio.trim() || undefined,
-        isPublic: newIsPublic,
-        allowJoinRequests: newIsPublic ? newAllowJoinRequests : false,
+        isPublic: effectiveIsPublic,
+        allowJoinRequests: effectiveIsPublic ? newAllowJoinRequests : false,
       });
       await onRefreshTeams();
       setSelectedTeamId(created.id);
+      setViewMode('mine');
       setNewName('');
       setNewSlug('');
       setNewBio('');
@@ -240,7 +373,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
       setNewAllowJoinRequests(true);
       setShowCreate(false);
       setTab('profile');
-      showToast(`Created ${newIsPublic ? 'public' : 'private'} team "${created.name}".`);
+      showToast(`Created ${effectiveIsPublic ? 'public' : 'private'} team "${created.name}".`);
     } catch (err) {
       showError(err, 'Could not create team.');
     } finally {
@@ -250,7 +383,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
 
   const handleSaveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedTeam || !isOwner) return;
+    if (!token || !selectedTeam || !isOwner) return;
+    const cannotMakePrivate = !canCreatePrivateTeam && selectedTeam.isPublic !== false;
+    const effectiveIsPublic = cannotMakePrivate ? true : isPublic;
     setSavingProfile(true);
     setErrorMessage(null);
     try {
@@ -266,9 +401,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
           x: xLink.trim(),
           linkedin: linkedin.trim(),
         },
-        isPublic,
+        isPublic: effectiveIsPublic,
         showMembersPublicly,
-        allowJoinRequests,
+        allowJoinRequests: effectiveIsPublic ? allowJoinRequests : false,
       });
       await onRefreshTeams();
       showToast('Team profile saved.');
@@ -280,7 +415,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   };
 
   const handleTeamMediaUpload = async (kind: 'logo' | 'cover', file: File | undefined) => {
-    if (!file || !selectedTeam || !isOwner) return;
+    if (!token || !file || !selectedTeam || !isOwner) return;
     setTeamMediaBusy(kind);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -320,7 +455,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
     action: 'approve' | 'decline',
     username: string
   ) => {
-    if (!selectedTeam) return;
+    if (!token || !selectedTeam) return;
     setMemberBusy(`jr:${requestId}`);
     setErrorMessage(null);
     try {
@@ -347,7 +482,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
 
   const handleInviteMember = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedTeam || !inviteIdentifier.trim()) return;
+    if (!token || !selectedTeam || !inviteIdentifier.trim()) return;
     setMemberBusy('invite');
     setErrorMessage(null);
     try {
@@ -363,7 +498,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   };
 
   const handleRoleChange = async (memberId: string, role: 'editor' | 'viewer') => {
-    if (!selectedTeam) return;
+    if (!token || !selectedTeam) return;
     setMemberBusy(`role:${memberId}`);
     setErrorMessage(null);
     try {
@@ -378,7 +513,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   };
 
   const handleRemoveMember = async (memberId: string, memberName: string) => {
-    if (!selectedTeam) return;
+    if (!token || !selectedTeam) return;
     setMemberBusy(`remove:${memberId}`);
     setErrorMessage(null);
     try {
@@ -399,7 +534,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   };
 
   const handleDeleteTeam = async () => {
-    if (!selectedTeam || !isOwner) return;
+    if (!token || !selectedTeam || !isOwner) return;
     setDeleting(true);
     setErrorMessage(null);
     try {
@@ -435,7 +570,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <button
             type="button"
@@ -445,27 +580,78 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
             <ArrowLeft className="h-3.5 w-3.5" />
             Back
           </button>
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
-              Teams
-            </h1>
-            <span className="rounded-md border border-zinc-200 bg-zinc-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-700 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-300">
-              {teams.length}
-            </span>
-          </div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
+            Teams
+          </h1>
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Manage team profiles, member roles, shared Brand Kits, and workspace deletion.
+            Manage your team workspaces or discover public teams across LogToCard.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreate((prev) => !prev)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          New Team
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isSignedIn ? (
+            <>
+              <div
+                role="tablist"
+                aria-label="Teams views"
+                className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#121215]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'mine'}
+                  onClick={() => setViewMode('mine')}
+                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                    viewMode === 'mine'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                  }`}
+                >
+                  My Teams
+                  <span className="font-mono text-[11px] tabular-nums opacity-75">
+                    {teams.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === 'discover'}
+                  onClick={() => {
+                    setViewMode('discover');
+                    setShowCreate(false);
+                  }}
+                  className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                    viewMode === 'discover'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                  }`}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  Find Public Teams
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('mine');
+                  setShowCreate((prev) => !prev);
+                }}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                New Team
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequireSignIn}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+            >
+              Sign in to Manage Teams
+            </button>
+          )}
+        </div>
       </div>
 
       {statusMessage && (
@@ -500,7 +686,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
         </div>
       )}
 
-      {showCreate && (
+      {isSignedIn && showCreate && (
         <form
           onSubmit={(event) => void handleCreateTeam(event)}
           className="mb-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-[#27272A] dark:bg-[#121215]"
@@ -571,43 +757,68 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                 className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
               />
             </div>
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
-              <div className="inline-flex rounded-lg border border-zinc-300 p-0.5 dark:border-[#3F3F46]">
-                <button
-                  type="button"
-                  onClick={() => setNewIsPublic(true)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                    newIsPublic
-                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                      : 'text-zinc-600 dark:text-zinc-400'
-                  }`}
-                >
-                  <Globe className="h-3.5 w-3.5" />
-                  Public Team
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewIsPublic(false)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                    !newIsPublic
-                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                      : 'text-zinc-600 dark:text-zinc-400'
-                  }`}
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  Private Team
-                </button>
+            <div className="sm:col-span-2 space-y-2 pt-1">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="inline-flex rounded-lg border border-zinc-300 p-0.5 dark:border-[#3F3F46]">
+                  <button
+                    type="button"
+                    onClick={() => setNewIsPublic(true)}
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                      newIsPublic
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        : 'text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    Public Team
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canCreatePrivateTeam}
+                    onClick={() => {
+                      if (canCreatePrivateTeam) setNewIsPublic(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold ${
+                      !canCreatePrivateTeam
+                        ? 'cursor-not-allowed text-zinc-400 dark:text-zinc-600'
+                        : !newIsPublic
+                          ? 'cursor-pointer bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                          : 'cursor-pointer text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    Private Team
+                  </button>
+                </div>
+                {newIsPublic && (
+                  <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={newAllowJoinRequests}
+                      onChange={(e) => setNewAllowJoinRequests(e.target.checked)}
+                    />
+                    Allow users to request to join
+                  </label>
+                )}
               </div>
-              {newIsPublic && (
-                <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={newAllowJoinRequests}
-                    onChange={(e) => setNewAllowJoinRequests(e.target.checked)}
-                  />
-                  Allow users to request to join
-                </label>
-              )}
+              {!canCreatePrivateTeam ? (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Private teams are members-only and hidden from public search. Available on Pro or
+                  Business plans.{' '}
+                  <button
+                    type="button"
+                    onClick={onOpenPricing}
+                    className="font-semibold text-zinc-950 underline hover:opacity-80 dark:text-white cursor-pointer"
+                  >
+                    Upgrade
+                  </button>
+                </p>
+              ) : !newIsPublic ? (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Private teams are visible strictly to invited members and never appear in public
+                  search or on team profile pages.
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="mt-4 flex items-center justify-end gap-2">
@@ -635,24 +846,275 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
         </form>
       )}
 
-      {teams.length === 0 ? (
+      {viewMode === 'discover' ? (
+        <section className="space-y-5">
+          <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="search"
+                value={discoverQuery}
+                onChange={(e) => setDiscoverQuery(e.target.value)}
+                placeholder="Search public teams by name, @handle, bio, or owner…"
+                aria-label="Search public teams"
+                className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white pl-9 pr-9 text-sm text-zinc-950 placeholder:text-zinc-400 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              />
+              {discoverQuery && (
+                <button
+                  type="button"
+                  onClick={() => setDiscoverQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'official', label: 'Official' },
+                    { id: 'verified', label: 'Verified' },
+                    { id: 'open', label: 'Open to Join' },
+                  ] as const
+                ).map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setDiscoverFilter(id)}
+                    className={`min-h-8 whitespace-nowrap shrink-0 rounded-md px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      discoverFilter === id
+                        ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                        : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="ml-auto font-mono text-xs text-zinc-500 tabular-nums sm:ml-2">
+                {discoverTotal} public team{discoverTotal === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+
+          {discoverError ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-center text-xs font-medium text-red-700 dark:text-red-300"
+            >
+              {discoverError}
+            </div>
+          ) : discoverLoading && discoverTeams.length === 0 ? (
+            <div className="flex min-h-48 items-center justify-center rounded-2xl border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#121215]">
+              <Loader2 className="h-5 w-5 animate-spin text-zinc-500" />
+            </div>
+          ) : discoverTeams.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-12 text-center dark:border-[#3F3F46] dark:bg-[#121215]/70">
+              <Globe className="mx-auto mb-3 h-9 w-9 text-zinc-400" />
+              <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+                No public teams match your search
+              </h2>
+              <p className="mx-auto mt-1 max-w-md text-xs text-zinc-500 dark:text-zinc-400">
+                Try another keyword or clear your filters. Private teams stay hidden and are
+                visible only to their members.
+              </p>
+              {(discoverQuery || discoverFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscoverQuery('');
+                    setDiscoverFilter('all');
+                  }}
+                  className="mt-4 inline-flex min-h-9 items-center rounded-lg border border-zinc-300 px-3.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {discoverTeams.map((team) => {
+                const isMember =
+                  Boolean(team.viewerIsMember) || teams.some((mine) => mine.id === team.id);
+                const isPending = team.viewerRequestStatus === 'pending';
+                const coverPosClass =
+                  team.coverPhotoPosition === 'top'
+                    ? 'object-top'
+                    : team.coverPhotoPosition === 'bottom'
+                      ? 'object-bottom'
+                      : 'object-center';
+                return (
+                  <article
+                    key={team.id}
+                    className="flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition-colors hover:border-zinc-300 dark:border-[#27272A] dark:bg-[#121215] dark:hover:border-[#3F3F46]"
+                  >
+                    <div className="h-16 w-full overflow-hidden bg-gradient-to-r from-zinc-100 via-zinc-50 to-zinc-100 dark:from-[#18181B] dark:via-[#141418] dark:to-[#18181B]">
+                      {team.coverPhotoUrl && (
+                        <img
+                          src={team.coverPhotoUrl}
+                          alt=""
+                          className={`h-full w-full object-cover ${coverPosClass}`}
+                        />
+                      )}
+                    </div>
+                    <div className="flex flex-1 flex-col p-4">
+                      <div className="flex items-start gap-3">
+                        <div className="-mt-9 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-white bg-zinc-100 text-base font-bold text-zinc-800 shadow-xs dark:border-[#121215] dark:bg-[#18181B] dark:text-white">
+                          {team.avatarUrl ? (
+                            <img
+                              src={team.avatarUrl}
+                              alt={team.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            team.name.charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenTeamProfile(team.slug)}
+                              className="truncate font-display text-base font-bold text-zinc-950 hover:underline dark:text-white cursor-pointer"
+                            >
+                              {team.name}
+                            </button>
+                            {team.isOfficial ? (
+                              <VerifiedBadge
+                                variant={officialSealVariant(team.officialBadge)}
+                                size={17}
+                                title="Official Team"
+                              />
+                            ) : (
+                              team.isVerified && (
+                                <VerifiedBadge
+                                  variant="business"
+                                  size={17}
+                                  sinceLabel={team.verifiedSinceLabel}
+                                />
+                              )
+                            )}
+                          </div>
+                          <div className="truncate font-mono text-xs text-zinc-500">
+                            /team/{team.slug}
+                            {team.officialFunction
+                              ? ` · ${OFFICIAL_FUNCTION_LABEL[team.officialFunction]}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="mt-3 line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                        {team.bio || 'Public LogToCard team workspace publishing shared cards and templates.'}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500 tabular-nums">
+                        <span>
+                          {team.memberCount} member{team.memberCount === 1 ? '' : 's'}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {team.publicCount} public card{team.publicCount === 1 ? '' : 's'}
+                        </span>
+                        {team.ownerUsername && (
+                          <>
+                            <span>·</span>
+                            <button
+                              type="button"
+                              onClick={() => onOpenCreatorProfile(team.ownerUsername)}
+                              className="font-mono hover:text-zinc-900 hover:underline dark:hover:text-white cursor-pointer"
+                            >
+                              @{team.ownerUsername}
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 dark:border-[#27272A]">
+                        <button
+                          type="button"
+                          onClick={() => onOpenTeamProfile(team.slug)}
+                          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-300 px-3 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          View Profile
+                        </button>
+
+                        {isMember ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTeamId(team.id);
+                              setViewMode('mine');
+                            }}
+                            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300 cursor-pointer"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Manage Team
+                          </button>
+                        ) : isPending ? (
+                          <span className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-semibold text-zinc-600 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-300">
+                            <Check className="h-3.5 w-3.5" />
+                            Request Sent
+                          </span>
+                        ) : team.allowJoinRequests ? (
+                          <button
+                            type="button"
+                            disabled={joiningTeamSlug === team.slug}
+                            onClick={() => void handleQuickJoinRequest(team)}
+                            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                          >
+                            {joiningTeamSlug === team.slug ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <UserPlus className="h-3.5 w-3.5" />
+                            )}
+                            Request to Join
+                          </button>
+                        ) : (
+                          <span className="text-xs font-medium text-zinc-500">
+                            {team.isOfficial ? 'Official Workspace' : 'Invite Only'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : teams.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-12 text-center dark:border-[#3F3F46] dark:bg-[#121215]/70">
           <Building2 className="mx-auto mb-3 h-10 w-10 text-zinc-400" />
           <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
             No teams yet
           </h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
-            Create a team workspace to collaborate on cards, share a Brand Kit, and publish a
-            Team Profile page. Business-plan teams can earn the silver verified tick.
+            Create a public team workspace to collaborate on cards and share a Brand Kit, or browse
+            existing public teams to join.
           </p>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="mt-5 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            Create Your First Team
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              Create Your First Team
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('discover')}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-zinc-300 px-4 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer"
+            >
+              <Search className="h-4 w-4" />
+              Find Public Teams
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -661,7 +1123,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
             {teams.map((team) => {
               const selected = selectedTeam?.id === team.id;
               const role =
-                team.ownerId === currentUserId
+                team.ownerId === currentUserId || team.canManage
                   ? 'owner'
                   : team.members.find((m) => m.userId === currentUserId)?.role || 'viewer';
               return (
@@ -769,6 +1231,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                               title="Official Team"
                             />
                             Official Team
+                            {selectedTeam.officialFunction
+                              ? ` · ${OFFICIAL_FUNCTION_LABEL[selectedTeam.officialFunction]}`
+                              : ''}
                           </span>
                         ) : (
                           selectedTeam.isVerified && (
@@ -809,7 +1274,11 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         <span>{selectedTeam.folderCount ?? 0} folders</span>
                         <span>·</span>
                         <span className="uppercase">
-                          {selectedTeam.isOfficial ? 'Official account' : selectedTeam.ownerPlan || 'free'}
+                          {selectedTeam.ownedByLogtocard
+                            ? 'Under @logtocard'
+                            : selectedTeam.isOfficial
+                              ? 'Official account'
+                              : selectedTeam.ownerPlan || 'free'}
                         </span>
                       </div>
                     </div>
@@ -881,7 +1350,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                 )}
 
                 {/* Tabs */}
-                <div className="mt-5 flex gap-1 border-b border-zinc-200 dark:border-[#27272A]">
+                <div className="mt-5 flex flex-wrap gap-1 border-b border-zinc-200 dark:border-[#27272A]">
                   {(
                     [
                       { id: 'profile', label: 'Profile', Icon: Globe, badge: 0 },
@@ -893,6 +1362,16 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                           ? joinRequests.filter((r) => r.status === 'pending').length
                           : selectedTeam.pendingJoinRequestsCount ?? 0,
                       },
+                      ...(canOpenBackgroundDesigner
+                        ? [
+                            {
+                              id: 'backgrounds' as const,
+                              label: 'Background Designer',
+                              Icon: ImageIcon,
+                              badge: 0,
+                            },
+                          ]
+                        : []),
                       { id: 'settings', label: 'Settings & Danger', Icon: FolderOpen, badge: 0 },
                     ] as const
                   ).map(({ id, label, Icon, badge }) => (
@@ -1128,36 +1607,52 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-5 pt-2">
-                    <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      <input
-                        type="checkbox"
-                        disabled={!isOwner}
-                        checked={isPublic}
-                        onChange={(e) => setIsPublic(e.target.checked)}
-                      />
-                      Public Team Profile page
-                    </label>
-                    <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      <input
-                        type="checkbox"
-                        disabled={!isOwner}
-                        checked={showMembersPublicly}
-                        onChange={(e) => setShowMembersPublicly(e.target.checked)}
-                      />
-                      Show members on public profile
-                    </label>
-                    <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      <input
-                        type="checkbox"
-                        disabled={!isOwner || !isPublic || selectedTeam.isOfficial}
-                        checked={selectedTeam.isOfficial ? false : allowJoinRequests}
-                        onChange={(e) => setAllowJoinRequests(e.target.checked)}
-                      />
-                      {selectedTeam.isOfficial
-                        ? 'Join requests are off for the official team'
-                        : 'Allow join requests on public profile'}
-                    </label>
+                  <div className="space-y-2 pt-2">
+                    <div className="flex flex-wrap gap-5">
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        <input
+                          type="checkbox"
+                          disabled={
+                            !isOwner || (!canCreatePrivateTeam && selectedTeam.isPublic !== false)
+                          }
+                          checked={isPublic}
+                          onChange={(e) => setIsPublic(e.target.checked)}
+                        />
+                        Public Team Profile page
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        <input
+                          type="checkbox"
+                          disabled={!isOwner}
+                          checked={showMembersPublicly}
+                          onChange={(e) => setShowMembersPublicly(e.target.checked)}
+                        />
+                        Show members on public profile
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        <input
+                          type="checkbox"
+                          disabled={!isOwner || !isPublic || selectedTeam.isOfficial}
+                          checked={selectedTeam.isOfficial ? false : allowJoinRequests}
+                          onChange={(e) => setAllowJoinRequests(e.target.checked)}
+                        />
+                        {selectedTeam.isOfficial
+                          ? 'Join requests are off for the official team'
+                          : 'Allow join requests on public profile'}
+                      </label>
+                    </div>
+                    {isOwner && !canCreatePrivateTeam && selectedTeam.isPublic !== false && (
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Making a team private (members-only) requires Pro or Business.{' '}
+                        <button
+                          type="button"
+                          onClick={onOpenPricing}
+                          className="font-semibold text-zinc-950 underline hover:opacity-80 dark:text-white cursor-pointer"
+                        >
+                          Upgrade
+                        </button>
+                      </p>
+                    )}
                   </div>
 
                   {isOwner && (
@@ -1365,6 +1860,13 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                 </div>
               )}
 
+              {/* BACKGROUND DESIGNER TAB */}
+              {tab === 'backgrounds' && canOpenBackgroundDesigner && token && (
+                <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]">
+                  <BackgroundLibraryAdminPage getToken={async () => token} />
+                </div>
+              )}
+
               {/* SETTINGS & DANGER ZONE TAB */}
               {tab === 'settings' && (
                 <div className="space-y-4">
@@ -1392,11 +1894,21 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                     <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215]">
                       <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
                         Official Team Workspace
+                        {selectedTeam.officialFunction
+                          ? ` · ${OFFICIAL_FUNCTION_LABEL[selectedTeam.officialFunction]}`
+                          : ''}
                       </h3>
                       <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-                        {selectedTeam.name} is the official LogToCard team managed under the platform
-                        owner account. It cannot be deleted; you can still edit its profile, members,
-                        and Brand Kit from the tabs above.
+                        {selectedTeam.name} is an official LogToCard team managed{' '}
+                        {selectedTeam.ownedByLogtocard
+                          ? 'under @logtocard by the primary owner'
+                          : 'under the platform owner account'}
+                        .{' '}
+                        {selectedTeam.officialFunction === 'changelogs'
+                          ? 'Official release announcements and changelog cards sync directly into this workspace and appear on its public profile.'
+                          : selectedTeam.officialFunction === 'background_designer'
+                            ? 'Editors on this team can publish and curate Stock Background Library assets directly from the Background Designer tab.'
+                            : 'It cannot be deleted; you can still edit its profile, members, and Brand Kit from the tabs above.'}
                       </p>
                     </div>
                   ) : isOwner ? (
@@ -1521,7 +2033,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => void handleRemoveMember(currentUserId, 'you')}
+                        onClick={() => {
+                          if (currentUserId) void handleRemoveMember(currentUserId, 'you');
+                        }}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 text-xs font-semibold text-red-700 hover:bg-red-500/15 dark:text-red-300 cursor-pointer"
                       >
                         <UserMinus className="h-3.5 w-3.5" />

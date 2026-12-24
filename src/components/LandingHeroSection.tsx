@@ -669,8 +669,8 @@ export const LandingCtaBanner: React.FC<LandingCtaBannerProps> = ({
         </h2>
         <p className="mt-3 text-sm sm:text-base text-zinc-600 dark:text-zinc-400 max-w-xl mx-auto">
           {isSignedIn
-            ? 'Jump back into the Card Studio to create cards, switch collections, or manage folders.'
-            : 'Free Starter includes 30 starter credits, 12 themes, 5 aspect ratios, PNG & ZIP exports, and 30-day cloud retention—no credit card required.'}
+            ? 'Jump back into the Card Studio to create cards, switch collections, or launch interactive Scratch Cards.'
+            : 'Free Starter includes 30 starter credits, 16+ Studio & Scratch themes, 5 aspect ratios, website iframe embeds, PNG & ZIP exports, and 30-day cloud retention.'}
         </p>
 
         <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">

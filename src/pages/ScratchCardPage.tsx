@@ -12,6 +12,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Gift,
   History,
   Hourglass,
   Link2,
@@ -53,7 +54,7 @@ import {
   ScratchLogoVariant,
   ScratchPanelShape,
 } from '../services/cardRepository';
-import { createIdempotencyKey } from '../services/creditsApi';
+import { apiRedeemCode, createIdempotencyKey } from '../services/creditsApi';
 import { WorkspacePlanTier } from '../types/credits';
 import { exportCardToPng } from '../utils/exportCardPng';
 import {
@@ -68,6 +69,9 @@ import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 
 interface ScratchCardPageProps {
   scratchCardId?: string;
+  initialRedeemCode?: string;
+  initialRedeemReward?: number;
+  isOwner?: boolean;
   isSignedIn: boolean;
   serverToken?: string | null;
   plan?: WorkspacePlanTier;
@@ -76,6 +80,7 @@ interface ScratchCardPageProps {
   createCardCost?: number;
   renewCardCost?: number;
   onCreditsUpdated?: () => void;
+  onOpenCreditsWithCode?: (code: string) => void;
   onNavigateNewScratch: () => void;
   onOpenScratchCard: (id: string) => void;
   onNavigateSignUp: () => void;
@@ -494,6 +499,9 @@ function buildScratchCardState(params: {
 
 export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   scratchCardId,
+  initialRedeemCode,
+  initialRedeemReward,
+  isOwner = false,
   isSignedIn,
   serverToken,
   plan = 'starter',
@@ -502,6 +510,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   createCardCost = plan === 'pro' || plan === 'business' ? 0 : 2,
   renewCardCost = plan === 'pro' || plan === 'business' ? 0 : 2,
   onCreditsUpdated,
+  onOpenCreditsWithCode,
   onNavigateNewScratch,
   onOpenScratchCard,
   onNavigateSignUp,
@@ -519,6 +528,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   } | null>(null);
   const [viewerRevealed, setViewerRevealed] = useState(false);
   const [revealTracked, setRevealTracked] = useState(false);
+  const [copiedRedeemCode, setCopiedRedeemCode] = useState(false);
+  const [redeemKey, setRedeemKey] = useState(() => createIdempotencyKey('scr_rdm'));
+  const [redeemingCode, setRedeemingCode] = useState(false);
+  const [redeemResult, setRedeemResult] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Creator Studio & History State (no sign-in required)
   const [studioTab, setStudioTab] = useState<'designer' | 'history'>('designer');
@@ -535,6 +551,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
   const [illustrationDataUrl, setIllustrationDataUrl] = useState('');
   const [foilTexture, setFoilTexture] = useState('brushed');
   const [revealMessage, setRevealMessage] = useState(SCRATCH_PRESETS[0].revealMessage);
+  const [redeemCode, setRedeemCode] = useState(isOwner && initialRedeemCode ? initialRedeemCode : '');
   const [attribution, setAttribution] = useState(SCRATCH_PRESETS[0].attribution);
   const [theme, setTheme] = useState<CardThemeId>(SCRATCH_PRESETS[0].theme);
   const [font, setFont] = useState<CardFontId>(SCRATCH_PRESETS[0].font);
@@ -626,6 +643,8 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setViewerError(null);
     setViewerRevealed(false);
     setRevealTracked(false);
+    setRedeemResult(null);
+    setCopiedRedeemCode(false);
 
     void apiGetScratchCard(scratchCardId, serverToken)
       .then((record) => {
@@ -694,6 +713,61 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
       void apiTrackScratchReveal(scratchCardId, serverToken);
     }
   }, [revealTracked, scratchCardId, serverToken]);
+
+  useEffect(() => {
+    if (!isOwner || !initialRedeemCode || scratchCardId || editingCardId) return;
+    const rewardCopy = initialRedeemReward
+      ? ` (+${initialRedeemReward} credits)`
+      : '';
+    setActivePresetId('');
+    setRedeemCode(initialRedeemCode);
+    setCoverPrompt(
+      initialRedeemReward
+        ? `Scratch to unlock +${initialRedeemReward} credits`
+        : 'Scratch foil to reveal redeem code'
+    );
+    setHeaderBadge(
+      initialRedeemReward ? `+${initialRedeemReward} CREDITS GIFT` : 'REDEEM CODE DROP'
+    );
+    setRevealMessage(
+      `Your credit gift code is ${initialRedeemCode}${rewardCopy}. Redeem it directly below!`
+    );
+    setAttribution('@logtocard · Credits Drop');
+    setFoilStyle('brass');
+    setTheme(plan === 'pro' || plan === 'business' ? 'pro-obsidian-brass' : 'midnight-dark');
+    setFont('sans');
+    setTestRevealed(false);
+    setStudioTab('designer');
+  }, [isOwner, initialRedeemCode, initialRedeemReward, scratchCardId, editingCardId, plan]);
+
+  const handleViewerRedeemCode = async (codeToClaim: string) => {
+    if (!serverToken) {
+      onNavigateSignIn();
+      return;
+    }
+    setRedeemingCode(true);
+    setRedeemResult(null);
+    try {
+      const res = await apiRedeemCode(serverToken, {
+        code: codeToClaim,
+        idempotencyKey: redeemKey,
+      });
+      setRedeemKey(createIdempotencyKey('scr_rdm'));
+      setRedeemResult({
+        kind: 'success',
+        text: `Redeemed +${res.creditsAwarded} credits. New balance: ${res.summary.balance} credits.`,
+      });
+      onCreditsUpdated?.();
+    } catch (err) {
+      setRedeemKey(createIdempotencyKey('scr_rdm'));
+      setRedeemResult({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to redeem this code right now.',
+      });
+    } finally {
+      setRedeemingCode(false);
+    }
+  };
   const applyPreset = (preset: ScratchPreset) => {
     setActivePresetId(preset.id);
     setCoverPrompt(preset.coverPrompt);
@@ -730,6 +804,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
     setCoverPrompt(record.coverPrompt);
     setHeaderBadge(record.headerBadge || '');
     setRevealMessage(record.revealMessage);
+    setRedeemCode(isOwner ? record.redeemCode || '' : '');
     setAttribution(record.attribution || '');
     setFoilStyle(record.foilStyle);
     setLogoVariant(record.logoVariant);
@@ -781,6 +856,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
       foilStyle,
       logoVariant,
       revealMessage: revealMessage.trim(),
+      ...(isOwner
+        ? {
+            redeemCode: redeemCode.trim()
+              ? redeemCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40)
+              : '',
+          }
+        : {}),
       attribution: attribution.trim(),
       theme,
       font,
@@ -1128,6 +1210,93 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
               />
             </div>
           </div>
+
+          {viewerRevealed && loadedCard.redeemCode && (
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-emerald-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-emerald-400">
+                    <Gift className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-zinc-500">
+                      Unlocked Credit Redeem Code
+                    </div>
+                    <div className="font-mono text-base sm:text-lg font-bold tracking-wider text-zinc-950 dark:text-white truncate">
+                      {loadedCard.redeemCode}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(loadedCard.redeemCode!);
+                      setCopiedRedeemCode(true);
+                      window.setTimeout(() => setCopiedRedeemCode(false), 1600);
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedRedeemCode ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedRedeemCode ? 'Copied Code' : 'Copy Code'}
+                  </button>
+                  {isSignedIn ? (
+                    <button
+                      type="button"
+                      disabled={redeemingCode}
+                      onClick={() => void handleViewerRedeemCode(loadedCard.redeemCode!)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#09090B] px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                    >
+                      {redeemingCode ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Gift className="h-3.5 w-3.5" />
+                      )}
+                      {redeemingCode ? 'Redeeming…' : 'Redeem Credits Now'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenCreditsWithCode
+                          ? onOpenCreditsWithCode(loadedCard.redeemCode!)
+                          : onNavigateSignIn()
+                      }
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#09090B] px-4 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                      Sign in to Redeem
+                    </button>
+                  )}
+                </div>
+              </div>
+              {redeemResult && (
+                <div
+                  role={redeemResult.kind === 'error' ? 'alert' : 'status'}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
+                    redeemResult.kind === 'success'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  <span>{redeemResult.text}</span>
+                  {onOpenCreditsWithCode && redeemResult.kind === 'success' && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCreditsWithCode(loadedCard.redeemCode!)}
+                      className="underline underline-offset-2 font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      View Credit Wallet
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Clean Share & Export Section */}
           <div className="border-t border-zinc-200 pt-5 dark:border-[#27272A] space-y-5">
@@ -1992,6 +2161,26 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                         className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
                       />
                     </div>
+
+                    {isOwner && redeemCode && (
+                      <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-zinc-500">
+                            Admin Redeem Code Drop
+                          </div>
+                          <div className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-950 dark:text-white truncate">
+                            {redeemCode}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRedeemCode('')}
+                          className="shrink-0 rounded-md border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white cursor-pointer"
+                        >
+                          Detach
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Section 2: Card Customization */}

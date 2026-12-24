@@ -88,28 +88,28 @@ export const StylesAndFeaturesSection: React.FC = () => {
             </div>
           </StaggerItem>
 
-          {/* Benefit 3 (col-span-1): Multi-Ratio & Bulk ZIP Exports */}
+          {/* Benefit 3 (col-span-1): Multi-Format Exports & Website Embeds */}
           <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5 sm:gap-6">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <ImageIcon className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Multi-Ratio &amp; Bulk PNG Exports
+                4× Multi-Format Exports &amp; Live Embeds
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Export crisp PNGs in 1:1 Square, 16:9 Wide, 4:5 Portrait, 9:16 Story, or custom dimensions—plus batch ZIP downloads from your Dashboard.
+                Export crisp PNG, JPG, or WebP in 1:1, 16:9, 4:5, 9:16, or custom sizes—plus batch ZIP downloads and card-only iframe embeds for any site.
               </p>
             </div>
 
             <div className="space-y-2 border-t border-zinc-200 dark:border-[#27272A] pt-4 sm:pt-5 font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
               <div className="flex items-center justify-between gap-2">
                 <span>Square 1:1 / Portrait 4:5</span>
-                <span className="text-zinc-950 dark:text-zinc-200">1200 × 1500</span>
+                <span className="text-zinc-950 dark:text-zinc-200">Up to 4800 × 6000</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span>Wide 16:9 / Story 9:16</span>
-                <span className="text-zinc-950 dark:text-zinc-200">1080 × 1920</span>
+                <span>Card &amp; Scratch Embeds</span>
+                <span className="text-zinc-950 dark:text-zinc-200">/embed/*</span>
               </div>
             </div>
           </StaggerItem>
@@ -121,10 +121,10 @@ export const StylesAndFeaturesSection: React.FC = () => {
                 <Stamp className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Brand Kits, Photo Layers &amp; Permanent Attribution
+                Brand Kits, Image &amp; Shape Layers &amp; Attribution
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Upload custom photo backdrops and brand logos directly to R2. Every card preserves the permanent LogToCard · Kontyra attribution footer while Pro unlocks custom header watermarks and uploaded fonts.
+                Upload custom backdrops, shapes, and SVG brand logos to R2. Every card carries the permanent LogToCard · Kontyra footer while Pro unlocks custom header watermarks and uploaded fonts.
               </p>
             </div>
 
@@ -140,32 +140,32 @@ export const StylesAndFeaturesSection: React.FC = () => {
             </div>
           </StaggerItem>
 
-          {/* Benefit 5: Collections & Version History */}
+          {/* Benefit 5: Interactive Scratch Cards, Code Drops & History */}
           <StaggerItem className="motion-interactive-card lg:col-span-2 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
             <div className="max-w-lg">
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <FolderKanban className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Folders, Duplication &amp; 15-Step Version History
+                Interactive Scratch Cards, Code Drops &amp; Version History
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Organize saved cards into collections, clone cards for rapid variants, restore any prior edit revision in one click, and publish templates for the community.
+                Hide prizes, messages, or credit redeem codes beneath brushed foil layers with 1-click post-reveal claiming. Keep standard cards organized in folders with 15-step revision restore.
               </p>
             </div>
           </StaggerItem>
 
-          {/* Benefit 6: Team Workspaces & Community */}
+          {/* Benefit 6: Official Teams, Close Friends & Remixing */}
           <StaggerItem className="motion-interactive-card lg:col-span-1 rounded-2xl border liquid-glass hover:border-zinc-300 dark:hover:border-white/20 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-4">
             <div>
               <div className="mb-3.5 sm:mb-4 flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/80 liquid-glass-bar text-zinc-950 dark:border-white/10 dark:text-[#FAFAFA]">
                 <Users className="h-4 w-4" />
               </div>
               <h3 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                Team Workspaces &amp; Remixing
+                Verified Teams, Affiliation &amp; Remixing
               </h3>
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                Share Brand Kits, folders, and cards with your team, showcase work on public /@username creator profiles, and let others remix your public designs.
+                Run public or private team pages with verified seals, affiliate creator cards with your team badge, share with Close Friends circles, and publish remixable templates.
               </p>
             </div>
           </StaggerItem>
