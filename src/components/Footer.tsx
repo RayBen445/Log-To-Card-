@@ -12,7 +12,7 @@ interface FooterProps {
   onOpenTeamProfile?: (teamSlug: string) => void;
 }
 
-const FALLBACK_OFFICIAL_ACCOUNT = 'professor';
+const FALLBACK_OFFICIAL_ACCOUNT = 'logtocard';
 
 export const Footer: React.FC<FooterProps> = ({
   onOpenDoc,
