@@ -50,6 +50,7 @@ export type AdminTab =
   | 'codes'
   | 'moderation'
   | 'backgrounds'
+  | 'official'
   | 'config'
   | 'announcements';
 
@@ -162,6 +163,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
       'codes',
       'moderation',
       'backgrounds',
+      'official',
       'config',
       'announcements',
     ];

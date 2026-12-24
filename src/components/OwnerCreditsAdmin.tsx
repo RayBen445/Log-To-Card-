@@ -32,9 +32,12 @@ import {
   WorkspacePlanTier,
 } from '../types/credits';
 
+import type { UserRole } from '../types/roles';
+
 interface OwnerCreditsAdminProps {
   getToken: () => Promise<string | null>;
   mode: 'codes' | 'config';
+  actorRole?: UserRole;
   onEntitlementsUpdated?: () => Promise<void>;
   onCreateScratchFromCode?: (params: {
     code: string;
@@ -46,9 +49,11 @@ interface OwnerCreditsAdminProps {
 export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   getToken,
   mode,
+  actorRole = 'owner',
   onEntitlementsUpdated,
   onCreateScratchFromCode,
 }) => {
+  const isPrimaryOwner = actorRole === 'owner';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -834,34 +839,36 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 <ShieldCheck className="h-4 w-4 text-zinc-500" />
                 <span>Authorized Credit Adjustment / Drop</span>
               </div>
-              <div
-                role="group"
-                aria-label="Credit drop target"
-                className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
-              >
-                <button
-                  type="button"
-                  onClick={() => setAdjTarget('user')}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                    adjTarget === 'user'
-                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
-                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
+              {isPrimaryOwner && (
+                <div
+                  role="group"
+                  aria-label="Credit drop target"
+                  className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
                 >
-                  Single User
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAdjTarget('all')}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
-                    adjTarget === 'all'
-                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
-                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  All Users
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setAdjTarget('user')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                      adjTarget === 'user'
+                        ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Single User
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjTarget('all')}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                      adjTarget === 'all'
+                        ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    All Users
+                  </button>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               {adjTarget === 'user' ? (

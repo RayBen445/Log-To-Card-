@@ -11,6 +11,7 @@ import {
   User,
 } from 'firebase/auth';
 import { LayoutTemplate } from 'lucide-react';
+import { hasStaffAccess, resolveEffectiveRole } from './types/roles';
 import { CookieBanner } from './components/CookieBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeedbackNudge } from './components/FeedbackNudge';
@@ -656,19 +657,26 @@ function MainApp() {
 
   const isSignedIn = Boolean((serverToken && serverUser) || fbUser);
   const accessReady = authReady && serverAuthReady;
-  const isOwner = Boolean(
-    serverUser?.isOwner ||
-      serverUser?.email?.trim().toLowerCase() === 'oladoyeheritage445@gmail.com' ||
-      (fbUser?.emailVerified &&
-        fbUser.email?.trim().toLowerCase() === 'oladoyeheritage445@gmail.com')
-  );
+  const isPrimaryOwnerEmail =
+    serverUser?.email?.trim().toLowerCase() === 'oladoyeheritage445@gmail.com' ||
+    Boolean(
+      fbUser?.emailVerified &&
+        fbUser.email?.trim().toLowerCase() === 'oladoyeheritage445@gmail.com'
+    );
+  const currentRole = resolveEffectiveRole({
+    role: serverUser?.role,
+    isPrimaryOwner: Boolean(serverUser?.isPrimaryOwner || isPrimaryOwnerEmail),
+    isAdmin: serverUser?.isAdmin,
+  });
+  const isOwner = currentRole === 'owner' || currentRole === 'admin';
+  const hasConsoleAccess = hasStaffAccess(currentRole);
   const [unreadOwnerCount, setUnreadOwnerCount] = useState(0);
 
   useEffect(() => {
-    if (accessReady && route.page === 'admin' && !isOwner) {
+    if (accessReady && route.page === 'admin' && !hasConsoleAccess) {
       navigate(isSignedIn ? 'studio' : 'home');
     }
-  }, [accessReady, isOwner, isSignedIn, navigate, route.page]);
+  }, [accessReady, hasConsoleAccess, isSignedIn, navigate, route.page]);
 
   const userLabel = serverUser
     ? `@${serverUser.username}`
@@ -1514,7 +1522,7 @@ function MainApp() {
     serverToken &&
     serverUser &&
     (serverUser.accountStatus === 'suspended' || serverUser.accountStatus === 'banned') &&
-    !isOwner
+    currentRole !== 'owner'
   ) {
     return (
       <MotionConfig reducedMotion="user">
@@ -1537,7 +1545,7 @@ function MainApp() {
         isSignedIn={isSignedIn}
         getAuthToken={getMediaToken}
         plan={activePlan}
-        isOwner={isOwner}
+        isOwner={hasConsoleAccess}
         unreadOwnerCount={unreadOwnerCount}
         userLabel={userLabel}
         providerLabel={providerLabel}
@@ -1758,10 +1766,11 @@ function MainApp() {
             />
           )}
 
-          {route.page === 'admin' && accessReady && isOwner && (
+          {route.page === 'admin' && accessReady && hasConsoleAccess && (
             <AdminPage
               isSignedIn={isSignedIn}
-              isOwner={isOwner}
+              isOwner={hasConsoleAccess}
+              userRole={currentRole}
               currentUserId={serverUser?.id || fbUid}
               getToken={getMediaToken}
               initialTab={route.adminTab}

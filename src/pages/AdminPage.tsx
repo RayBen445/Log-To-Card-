@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BadgeCheck,
   Bell,
   Gift,
   Inbox,
@@ -11,14 +12,22 @@ import {
 } from 'lucide-react';
 import { OwnerCreditsAdmin } from '../components/OwnerCreditsAdmin';
 import { OwnerModerationPanel } from '../components/OwnerModerationPanel';
+import { OwnerOfficialAccountPanel } from '../components/OwnerOfficialAccountPanel';
 import { apiOwnerSendAnnouncement } from '../services/creditsApi';
 import { AdminTab } from '../types/routes';
+import {
+  canAccessAdminTab,
+  getDefaultAdminTabForRole,
+  ROLE_META,
+  type UserRole,
+} from '../types/roles';
 import { BackgroundLibraryAdminPage } from './BackgroundLibraryAdminPage';
 import { OwnerInboxPage } from './OwnerInboxPage';
 
 interface AdminPageProps {
   isSignedIn: boolean;
   isOwner: boolean;
+  userRole?: UserRole;
   currentUserId?: string | null;
   getToken: () => Promise<string | null>;
   initialTab?: AdminTab;
@@ -86,6 +95,12 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     group: 'Platform',
     items: [
       {
+        id: 'official',
+        label: 'Official Account',
+        description: 'Manage the @logtocard logo, cover, bio, links, and team affiliations.',
+        Icon: BadgeCheck,
+      },
+      {
         id: 'config',
         label: 'Platform Config',
         description: 'Retention rules, credit pricing, Pro trials, and owner access settings.',
@@ -104,6 +119,7 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
 export const AdminPage: React.FC<AdminPageProps> = ({
   isSignedIn,
   isOwner,
+  userRole = 'owner',
   currentUserId,
   getToken,
   initialTab = 'inbox',
@@ -117,8 +133,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onNavigateSignIn,
   onEntitlementsUpdated,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
-  const [announcementTarget, setAnnouncementTarget] = useState<'all' | 'users'>('all');
+  const effectiveRole: UserRole = isOwner ? userRole : 'user';
+  const isPrimaryOwner = effectiveRole === 'owner';
+  const visibleNavGroups = ADMIN_NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => canAccessAdminTab(effectiveRole, item.id)),
+  })).filter((group) => group.items.length > 0);
+  const safeInitialTab = canAccessAdminTab(effectiveRole, initialTab)
+    ? initialTab
+    : getDefaultAdminTabForRole(effectiveRole);
+  const [activeTab, setActiveTab] = useState<AdminTab>(safeInitialTab);
+  const [announcementTarget, setAnnouncementTarget] = useState<'all' | 'users'>(
+    isPrimaryOwner ? 'all' : 'users'
+  );
   const [announcementIdentifiers, setAnnouncementIdentifiers] = useState('');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementMessage, setAnnouncementMessage] = useState('');
@@ -127,8 +154,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [announcementNotice, setAnnouncementNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    setActiveTab(
+      canAccessAdminTab(effectiveRole, initialTab)
+        ? initialTab
+        : getDefaultAdminTabForRole(effectiveRole)
+    );
+  }, [initialTab, effectiveRole]);
 
   const handleSelectTab = (nextTab: AdminTab) => {
     setActiveTab(nextTab);
@@ -227,7 +258,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </span>
           <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
           <span className="font-medium text-zinc-900 dark:text-zinc-200 whitespace-nowrap">
-            Owner verified
+            {ROLE_META[effectiveRole].label} access
           </span>
         </div>
       </header>
@@ -237,7 +268,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         aria-label="Admin sections"
         className="mb-5 -mx-4 px-4 flex items-center gap-1.5 overflow-x-auto pb-1 lg:hidden"
       >
-        {ADMIN_NAV_GROUPS.flatMap((group) => group.items).map(
+        {visibleNavGroups.flatMap((group) => group.items).map(
           ({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -272,7 +303,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             aria-label="Admin workspace navigation"
             className="rounded-2xl border border-zinc-200 bg-white p-3 space-y-5 dark:border-[#27272A] dark:bg-[#121215]"
           >
-            {ADMIN_NAV_GROUPS.map((group) => (
+            {visibleNavGroups.map((group) => (
               <div key={group.group}>
                 <div className="px-2.5 pb-1.5 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
                   {group.group}
@@ -336,6 +367,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <OwnerCreditsAdmin
               getToken={getToken}
               mode="codes"
+              actorRole={effectiveRole}
               onEntitlementsUpdated={onEntitlementsUpdated}
               onCreateScratchFromCode={onCreateScratchFromCode}
             />
@@ -345,6 +377,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <OwnerModerationPanel
               getToken={getToken}
               currentUserId={currentUserId}
+              actorRole={effectiveRole}
               onOpenCreatorProfile={onOpenCreatorProfile}
             />
           )}
@@ -353,10 +386,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <BackgroundLibraryAdminPage getToken={getToken} />
           )}
 
-          {activeTab === 'config' && (
+          {activeTab === 'official' && isPrimaryOwner && (
+            <OwnerOfficialAccountPanel
+              getToken={getToken}
+              onOpenCreatorProfile={onOpenCreatorProfile}
+            />
+          )}
+
+          {activeTab === 'config' && isPrimaryOwner && (
             <OwnerCreditsAdmin
               getToken={getToken}
               mode="config"
+              actorRole={effectiveRole}
               onEntitlementsUpdated={onEntitlementsUpdated}
             />
           )}
@@ -408,7 +449,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     }
                     className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                   >
-                    <option value="all">All users</option>
+                    {isPrimaryOwner && <option value="all">All users</option>}
                     <option value="users">Selected users</option>
                   </select>
                 </div>

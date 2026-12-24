@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ChangelogRelease } from '../data/changelogs';
+import type { UserRole } from '../types/roles';
 import {
   BackgroundLibraryItem,
   BrandKitConfig,
@@ -246,6 +247,7 @@ export interface ServerUser {
   purchasedCreditsBalance?: number;
   totalCreditsReceived?: number;
   totalCreditsSpent?: number;
+  role?: UserRole;
   isOwner?: boolean;
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
@@ -303,6 +305,7 @@ export interface AdminManagedUser {
   basePlan?: WorkspacePlanTier;
   proTrialExpiresAtMs?: number;
   businessTrialExpiresAtMs?: number;
+  role?: UserRole;
   isOwner: boolean;
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
@@ -1795,19 +1798,24 @@ export async function apiOwnerModerateUser(
 export async function apiOwnerSetUserRole(
   token: string,
   userIdentifier: string,
-  isAdmin: boolean
+  roleOrIsAdmin: boolean | UserRole
 ): Promise<{
   user: {
     id: string;
     username: string;
     fullName: string;
     email: string;
+    role: UserRole;
     isOwner: boolean;
     isPrimaryOwner: boolean;
     isAdmin: boolean;
     accountStatus: 'active' | 'suspended' | 'banned';
   };
 }> {
+  const payload =
+    typeof roleOrIsAdmin === 'boolean'
+      ? { isAdmin: roleOrIsAdmin, role: roleOrIsAdmin ? 'admin' : 'user' }
+      : { role: roleOrIsAdmin, isAdmin: roleOrIsAdmin === 'admin' };
   const res = await fetch(
     `/api/owner/users/${encodeURIComponent(userIdentifier.trim())}/role`,
     {
@@ -1816,7 +1824,7 @@ export async function apiOwnerSetUserRole(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ isAdmin }),
+      body: JSON.stringify(payload),
     }
   );
   return parseApiResponse(res);
@@ -1881,6 +1889,84 @@ export async function apiOwnerSetUserVerification(
       body: JSON.stringify(body),
     }
   );
+  return parseApiResponse(res);
+}
+
+export interface OfficialAffiliationTeamOption {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string;
+  isOfficial: boolean;
+  isVerified: boolean;
+  officialBadge: 'gold' | 'silver';
+  ownedByLogtocard: boolean;
+}
+
+export interface OfficialAccountProfile {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  bio: string;
+  customWatermark: string;
+  profilePhotoUrl: string;
+  coverPhotoUrl: string;
+  coverPhotoPosition: 'top' | 'center' | 'bottom';
+  socialLinks: CreatorSocialLinks;
+  isVerified: boolean;
+  verifiedSinceLabel: string;
+  preferredCardBadge: 'official' | 'verified' | 'pro' | 'none' | null;
+  affiliatedTeamIds: string[];
+  affiliations: Array<{
+    teamId: string;
+    teamName: string;
+    teamSlug: string;
+    teamLogoUrl: string;
+    isOfficial: boolean;
+    officialBadge?: 'gold' | 'silver';
+    isVerified: boolean;
+  }>;
+}
+
+export async function apiOwnerGetOfficialAccount(
+  token: string
+): Promise<{
+  account: OfficialAccountProfile;
+  availableTeams: OfficialAffiliationTeamOption[];
+}> {
+  const res = await fetch('/api/owner/official-account', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerUpdateOfficialAccount(
+  token: string,
+  payload: {
+    fullName?: string;
+    bio?: string;
+    customWatermark?: string;
+    profilePhotoUrl?: string;
+    coverPhotoUrl?: string;
+    coverPhotoPosition?: 'top' | 'center' | 'bottom';
+    socialLinks?: CreatorSocialLinks;
+    verifiedSinceLabel?: string;
+    preferredCardBadge?: 'official' | 'verified' | 'pro' | 'none' | 'auto' | null;
+    affiliatedTeamIds?: string[];
+  }
+): Promise<{
+  account: OfficialAccountProfile;
+  availableTeams: OfficialAffiliationTeamOption[];
+}> {
+  const res = await fetch('/api/owner/official-account', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
   return parseApiResponse(res);
 }
 

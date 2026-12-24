@@ -68,8 +68,10 @@ import {
   isPaidPlan,
   normalizePlatformConfig,
   OFFICIAL_SYSTEM_USER_ID,
+  resolveUserRole,
   syncUserCreditBuckets,
 } from './creditsService.ts';
+import type { UserRole } from '../src/types/roles.ts';
 import { registerCreditRoutes } from './creditsRoutes.ts';
 import {
   applyUserPlanChange,
@@ -1553,7 +1555,7 @@ function resolveUserAffiliations(
     const team = store.teams.find((t) => t.id === teamId);
     if (!team || seen.has(team.id)) continue;
     if (!isTeamEligibleForAffiliation(store, team, now)) continue;
-    if (!userIsActiveAffiliateMember(user, team)) continue;
+    if (user.id !== OFFICIAL_CHANGELOG_USER_ID && !userIsActiveAffiliateMember(user, team)) continue;
     seen.add(team.id);
     resolved.push(buildResolvedAffiliation(store, team));
     if (resolved.length >= MAX_TEAM_AFFILIATIONS) break;
@@ -1754,6 +1756,7 @@ function toPublicUser(
       typeof user.totalCreditsReceived === 'number' ? user.totalCreditsReceived : 30,
     totalCreditsSpent:
       typeof user.totalCreditsSpent === 'number' ? user.totalCreditsSpent : 0,
+    role: resolveUserRole(user),
     isOwner: isOwnerAccount(user),
     isPrimaryOwner: isPrimaryOwnerUser(user),
     isAdmin: user.isAdmin === true,
@@ -2001,106 +2004,137 @@ function createAuthMiddlewares(storeManager: ReturnType<typeof createStoreManage
     }
   }
 
-  async function requireOwnerAuth(
-    req: AuthedRequest,
-    res: Response,
-    next: NextFunction
-  ): Promise<void> {
-    try {
-      const header = req.headers.authorization;
-      if (!header || !header.startsWith('Bearer ')) {
-        res.status(401).json({ error: 'Authentication required.' });
-        return;
-      }
-      const token = header.slice(7).trim();
+  function createRoleAuth(
+    allowedRoles: readonly UserRole[],
+    deniedMessage: string
+  ) {
+    return async function requireRoleAuth(
+      req: AuthedRequest,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> {
+      try {
+        const header = req.headers.authorization;
+        if (!header || !header.startsWith('Bearer ')) {
+          res.status(401).json({ error: 'Authentication required.' });
+          return;
+        }
+        const token = header.slice(7).trim();
 
-      // 1. Check server HMAC session token
-      const serverPayload = verifyToken(token);
-      if (serverPayload) {
-        const store = await storeManager.readStoreAsync();
-        const user =
-          store.users.find((u) => u.id === serverPayload.uid) ||
-          (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
-        if (user) {
-          const isPrimary = isPrimaryOwnerUser(user);
-          if (!isOwnerAccount(user) || (!isPrimary && getEffectiveAccountStatus(user) !== 'active')) {
+        // 1. Check server HMAC session token
+        const serverPayload = verifyToken(token);
+        if (serverPayload) {
+          const store = await storeManager.readStoreAsync();
+          const user =
+            store.users.find((u) => u.id === serverPayload.uid) ||
+            (serverPayload.un ? hydrateUserFromToken(serverPayload) : undefined);
+          if (user) {
+            const role = resolveUserRole(user);
+            const isPrimary = role === 'owner';
+            if (
+              !allowedRoles.includes(role) ||
+              (!isPrimary && getEffectiveAccountStatus(user) !== 'active')
+            ) {
+              res.status(403).json({ error: deniedMessage });
+              return;
+            }
+            req.authUser = user;
+            req.authIdentity = { uid: user.id, kind: 'server' };
+            next();
+            return;
+          }
+        }
+
+        // 2. Check verified Firebase ID token for Google sign-in
+        const verified = await verifyFirebaseIdToken(token);
+        if (verified) {
+          const isPrimaryEmail = verified.emailVerified && verified.email === OWNER_FEEDBACK_EMAIL;
+          if (!verified.emailVerified) {
             res.status(403).json({
-              error: 'Administrator access is required.',
+              error: 'Verified email is required for staff access.',
             });
             return;
           }
-          req.authUser = user;
-          req.authIdentity = { uid: user.id, kind: 'server' };
+          const adminCheck = await storeManager.withStoreLock((store) => {
+            let existing = store.users.find(
+              (u) => u.email.trim().toLowerCase() === verified.email.trim().toLowerCase()
+            );
+            if (isPrimaryEmail && !existing) {
+              existing = {
+                id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
+                username: normalizeUsernameCandidate(
+                  verified.email.split('@')[0] || verified.name || 'founder'
+                ),
+                fullName: verified.name || 'Founder',
+                email: OWNER_FEEDBACK_EMAIL,
+                provider: 'google',
+                plan: 'pro',
+                customWatermark: '',
+                salt: '',
+                passwordHash: '',
+                createdAt: Date.now(),
+              };
+              store.users.push(existing);
+            }
+            if (!existing) return null;
+            const role = resolveUserRole(existing);
+            if (
+              !allowedRoles.includes(role) ||
+              (role !== 'owner' && getEffectiveAccountStatus(existing) !== 'active')
+            ) {
+              return null;
+            }
+            ensureUserCreditsInitialized(store, existing);
+            return existing;
+          });
+          if (!adminCheck) {
+            res.status(403).json({ error: deniedMessage });
+            return;
+          }
+          req.authUser = adminCheck;
+          req.authIdentity = { uid: verified.uid, kind: 'firebase' };
           next();
           return;
         }
-      }
 
-      // 2. Check verified Firebase ID token for Google sign-in
-      const verified = await verifyFirebaseIdToken(token);
-      if (verified) {
-        const isPrimaryEmail = verified.emailVerified && verified.email === OWNER_FEEDBACK_EMAIL;
-        if (!verified.emailVerified) {
-          res.status(403).json({
-            error: 'Verified email is required for administrator access.',
-          });
-          return;
-        }
-        const adminCheck = await storeManager.withStoreLock((store) => {
-          let existing = store.users.find(
-            (u) => u.email.trim().toLowerCase() === verified.email.trim().toLowerCase()
-          );
-          if (isPrimaryEmail && !existing) {
-            existing = {
-              id: `usr_${crypto.createHash('sha256').update(`google:${verified.uid}`).digest('hex').slice(0, 24)}`,
-              username: normalizeUsernameCandidate(
-                verified.email.split('@')[0] || verified.name || 'founder'
-              ),
-              fullName: verified.name || 'Founder',
-              email: OWNER_FEEDBACK_EMAIL,
-              provider: 'google',
-              plan: 'pro',
-              customWatermark: '',
-              salt: '',
-              passwordHash: '',
-              createdAt: Date.now(),
-            };
-            store.users.push(existing);
-          }
-          if (
-            !existing ||
-            !isOwnerAccount(existing) ||
-            (!isPrimaryEmail && getEffectiveAccountStatus(existing) !== 'active')
-          ) {
-            return null;
-          }
-          ensureUserCreditsInitialized(store, existing);
-          return existing;
-        });
-        if (!adminCheck) {
-          res.status(403).json({
-            error: 'Administrator access is required.',
-          });
-          return;
-        }
-        req.authUser = adminCheck;
-        req.authIdentity = { uid: verified.uid, kind: 'firebase' };
-        next();
-        return;
+        res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      } catch (err) {
+        console.error('RoleAuth middleware error:', err);
+        res.status(500).json({ error: 'Authentication check failed.' });
       }
-
-      res.status(401).json({ error: 'Invalid or expired authentication token.' });
-    } catch (err) {
-      console.error('OwnerAuth middleware error:', err);
-      res.status(500).json({ error: 'Authentication check failed.' });
-    }
+    };
   }
+
+  const requirePrimaryOwnerAuth = createRoleAuth(
+    ['owner'],
+    'Owner access is required.'
+  );
+  const requireOwnerAuth = createRoleAuth(
+    ['owner', 'admin'],
+    'Administrator access is required.'
+  );
+  const requireModerationAuth = createRoleAuth(
+    ['owner', 'admin', 'moderator'],
+    'Moderator or administrator access is required.'
+  );
+  const requireSupportAuth = createRoleAuth(
+    ['owner', 'admin', 'support'],
+    'Support or administrator access is required.'
+  );
+  const requireStaffAuth = createRoleAuth(
+    ['owner', 'admin', 'moderator', 'support'],
+    'Staff access is required.'
+  );
 
   return {
     requireAuth,
     requireAnyAuth,
     requireBackgroundAdminAuth,
+    requirePrimaryOwnerAuth,
     requireOwnerAuth,
+    requireModerationAuth,
+    requireSupportAuth,
+    requireStaffAuth,
   };
 }
 
@@ -2496,7 +2530,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     requireAuth,
     requireAnyAuth,
     requireBackgroundAdminAuth,
+    requirePrimaryOwnerAuth,
     requireOwnerAuth,
+    requireModerationAuth,
+    requireSupportAuth,
+    requireStaffAuth,
   } = createAuthMiddlewares(storeManager);
 
   const app = express();
@@ -3294,7 +3332,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'Account not found.' } as const;
         }
         const currentUser = store.users[idx];
-        const nextPlan = isOwnerUser(currentUser) ? plan : currentUser.plan;
+        const nextPlan = isPrimaryOwnerUser(currentUser) ? plan : currentUser.plan;
         store.users[idx] = {
           ...currentUser,
           customWatermark: brandKit.watermarkText || customWatermark,
@@ -3371,7 +3409,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         const nextPlan: WorkspacePlanTier =
-          isOwnerUser(current) &&
+          isPrimaryOwnerUser(current) &&
           (body['plan'] === 'business' || body['plan'] === 'pro' || body['plan'] === 'starter')
             ? body['plan']
             : current.plan;
@@ -7995,7 +8033,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   // --- Owner Inbox Endpoints (Strictly restricted to oladoyeheritage445@gmail.com) ---
   app.get(
     '/api/owner/messages',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireSupportAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
       const messages = [...store.ownerMessages].sort(
@@ -8007,7 +8045,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post(
     '/api/owner/messages/mark-all-read',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireSupportAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
       const messages = await withStoreLock((store) => {
         store.ownerMessages = store.ownerMessages.map((m) =>
@@ -8021,7 +8059,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.patch(
     '/api/owner/messages/:id',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireSupportAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const id = String(req.params['id'] || '');
       const body = (req.body || {}) as Record<string, unknown>;
@@ -8063,7 +8101,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post(
     '/api/owner/messages/:id/reply',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireSupportAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -8462,7 +8500,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   // --- Admin Reports, Users & Appeals Moderation API ---
   app.get(
     '/api/owner/reports',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireStaffAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
       const now = Date.now();
@@ -8490,7 +8528,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.patch(
     '/api/owner/reports/:id',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireModerationAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const id = String(req.params['id'] || '');
       const statusRaw = (req.body as Record<string, unknown> | undefined)?.['status'];
@@ -8516,7 +8554,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.delete(
     '/api/owner/reports/:id',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireModerationAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const id = String(req.params['id'] || '').trim();
       if (!id) {
@@ -8558,7 +8596,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post(
     '/api/owner/reports/bulk-delete',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireModerationAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const rawIds = (req.body as Record<string, unknown> | undefined)?.['reportIds'];
       if (!Array.isArray(rawIds) || rawIds.length === 0) {
@@ -8604,7 +8642,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post(
     '/api/owner/users/:userId/reports/adjust',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireModerationAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const targetKey = String(req.params['userId'] || '').trim();
       const body = (req.body || {}) as Record<string, unknown>;
@@ -8656,6 +8694,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return {
             errorStatus: 400,
             error: 'You cannot add reports to your own account.',
+          } as const;
+        }
+        if (
+          actionRaw === 'add' &&
+          actor &&
+          resolveUserRole(actor) === 'moderator' &&
+          resolveUserRole(targetUser) !== 'user'
+        ) {
+          return {
+            errorStatus: 403,
+            error: 'Moderators cannot add reports to staff accounts.',
           } as const;
         }
 
@@ -8826,7 +8875,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.get(
     '/api/owner/users',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireStaffAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const query = String(req.query['q'] || '').trim().toLowerCase();
       const store = await readStoreAsync();
@@ -8867,6 +8916,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
               (u.proTrialExpiresAtMs ?? 0) > now ? u.proTrialExpiresAtMs : undefined,
             businessTrialExpiresAtMs:
               (u.businessTrialExpiresAtMs ?? 0) > now ? u.businessTrialExpiresAtMs : undefined,
+            role: resolveUserRole(u),
             isOwner: isOwnerAccount(u),
             isPrimaryOwner: isPrimaryOwnerUser(u),
             isAdmin: u.isAdmin === true,
@@ -8898,13 +8948,14 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.patch(
     '/api/owner/users/:userId/moderation',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireModerationAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
       const adminUserId = req.authUser.id;
+      const actorRole = resolveUserRole(req.authUser);
       const targetParam = String(req.params['userId'] || '').trim();
       const body = (req.body || {}) as Record<string, unknown>;
       const action = typeof body['action'] === 'string' ? body['action'].trim().toLowerCase() : '';
@@ -8932,6 +8983,19 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return {
             errorStatus: 400,
             error: 'The primary owner account cannot be suspended or banned.',
+          } as const;
+        }
+        const targetRole = resolveUserRole(user);
+        if (actorRole === 'moderator' && targetRole !== 'user' && action !== 'reinstate') {
+          return {
+            errorStatus: 403,
+            error: 'Moderators cannot suspend or ban staff accounts.',
+          } as const;
+        }
+        if (actorRole === 'admin' && targetRole === 'admin' && user.id !== adminUserId && action !== 'reinstate') {
+          return {
+            errorStatus: 403,
+            error: 'Only the owner can suspend or ban another admin.',
           } as const;
         }
         const now = Date.now();
@@ -9026,7 +9090,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.patch(
     '/api/owner/users/:userId/role',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -9035,11 +9099,21 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const actor = req.authUser;
       const targetParam = String(req.params['userId'] || '').trim();
       const body = (req.body || {}) as Record<string, unknown>;
-      if (typeof body['isAdmin'] !== 'boolean') {
-        res.status(400).json({ error: 'isAdmin must be true or false.' });
+      let nextRole: UserRole | null = null;
+      if (typeof body['role'] === 'string') {
+        const rawRole = body['role'].trim().toLowerCase();
+        if (rawRole === 'admin' || rawRole === 'moderator' || rawRole === 'support' || rawRole === 'user') {
+          nextRole = rawRole;
+        } else {
+          res.status(400).json({ error: 'Role must be admin, moderator, support, or user.' });
+          return;
+        }
+      } else if (typeof body['isAdmin'] === 'boolean') {
+        nextRole = body['isAdmin'] ? 'admin' : 'user';
+      } else {
+        res.status(400).json({ error: 'Provide role (admin, moderator, support, or user).' });
         return;
       }
-      const grantAdmin = body['isAdmin'];
 
       const result = await withStoreLock((store) => {
         const cleanQuery = targetParam.replace(/^@/, '').toLowerCase();
@@ -9053,30 +9127,32 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 404, error: 'User account not found.' } as const;
         }
         if (user.id === OFFICIAL_CHANGELOG_USER_ID) {
-          return { errorStatus: 400, error: 'System accounts cannot be made admin.' } as const;
+          return { errorStatus: 400, error: 'System accounts cannot hold staff roles.' } as const;
         }
-        if (isPrimaryOwnerUser(user) && !grantAdmin) {
+        if (isPrimaryOwnerUser(user)) {
           return {
             errorStatus: 400,
-            error: 'The primary owner account cannot be removed as admin.',
+            error: 'The primary owner account role cannot be changed.',
           } as const;
         }
-        if (user.id === actor.id && !grantAdmin) {
+        if (user.id === actor.id && nextRole !== 'admin') {
           return {
             errorStatus: 400,
-            error: 'You cannot remove your own admin access.',
+            error: 'You cannot remove your own owner access.',
           } as const;
         }
         const now = Date.now();
-        if (grantAdmin && getEffectiveAccountStatus(user, now) !== 'active') {
+        if (nextRole !== 'user' && getEffectiveAccountStatus(user, now) !== 'active') {
           return {
             errorStatus: 400,
-            error: 'Reinstate this account before granting admin access.',
+            error: 'Reinstate this account before assigning a staff role.',
           } as const;
         }
 
-        user.isAdmin = grantAdmin;
-        if (grantAdmin) {
+        const prevRole = resolveUserRole(user);
+        user.role = nextRole;
+        user.isAdmin = nextRole === 'admin';
+        if (nextRole !== 'user') {
           user.adminGrantedAtMs = now;
           user.adminGrantedByUserId = actor.id;
         } else {
@@ -9084,14 +9160,23 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           user.adminGrantedByUserId = undefined;
         }
 
+        const roleLabel =
+          nextRole === 'admin'
+            ? 'Admin'
+            : nextRole === 'moderator'
+              ? 'Moderator'
+              : nextRole === 'support'
+                ? 'Support'
+                : 'Member';
         store.notifications.unshift({
           id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
           userId: user.id,
           type: 'system',
-          title: grantAdmin ? 'Admin access granted' : 'Admin access removed',
-          message: grantAdmin
-            ? `@${actor.username} granted you administrator access to LogToCard.`
-            : `@${actor.username} removed your administrator access.`,
+          title: nextRole === 'user' ? 'Staff role removed' : `${roleLabel} role granted`,
+          message:
+            nextRole === 'user'
+              ? `@${actor.username} removed your staff role on LogToCard.`
+              : `@${actor.username} assigned you the ${roleLabel} role on LogToCard.`,
           read: false,
           createdAtMs: now,
         });
@@ -9101,12 +9186,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           recipientEmail: OWNER_FEEDBACK_EMAIL,
           source: 'direct',
           category: 'admin_role',
-          title: grantAdmin
-            ? `Admin added: @${user.username}`
-            : `Admin removed: @${user.username}`,
-          body: `@${actor.username} (${actor.email}) ${
-            grantAdmin ? 'granted admin access to' : 'removed admin access from'
-          } @${user.username} (${user.email}).`,
+          title: `Role updated: @${user.username} → ${roleLabel}`,
+          body: `@${actor.username} (${actor.email}) changed @${user.username} (${user.email}) from ${prevRole} to ${nextRole}.`,
           senderUserId: actor.id,
           senderUsername: actor.username,
           senderEmail: actor.email,
@@ -9120,6 +9201,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             username: user.username,
             fullName: user.fullName,
             email: user.email,
+            role: resolveUserRole(user),
             isOwner: isOwnerAccount(user),
             isPrimaryOwner: isPrimaryOwnerUser(user),
             isAdmin: user.isAdmin === true,
@@ -9166,6 +9248,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
         if (user.id === OFFICIAL_CHANGELOG_USER_ID) {
           return { errorStatus: 400, error: 'System accounts cannot change plan.' } as const;
+        }
+        if (isPrimaryOwnerUser(user) && resolveUserRole(actor) !== 'owner') {
+          return { errorStatus: 403, error: 'Only the owner can change the owner plan.' } as const;
         }
 
         const now = Date.now();
@@ -9324,6 +9409,291 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
   );
 
+  const buildOfficialAccountPayload = (store: StoreData, official: StoredUser, now: number) => {
+    const cfg = normalizePlatformConfig(store.platformConfig);
+    const availableTeams = store.teams
+      .filter((team) => isTeamEligibleForAffiliation(store, team, now))
+      .map((team) => {
+        const owner = store.users.find((u) => u.id === team.ownerId);
+        const isOfficial = isOfficialTeamAccount(team, owner);
+        const isVerified = isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs);
+        return {
+          id: team.id,
+          name: team.name,
+          slug: getTeamSlugBase(team),
+          logoUrl: team.avatarUrl || '',
+          isOfficial,
+          isVerified,
+          officialBadge: getTeamOfficialBadge(team),
+          ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
+        };
+      })
+      .sort((a, b) => {
+        if (a.ownedByLogtocard !== b.ownedByLogtocard) return a.ownedByLogtocard ? -1 : 1;
+        if (a.isOfficial !== b.isOfficial) return a.isOfficial ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+
+    const resolvedAffiliations = resolveUserAffiliations(store, official, now).map((aff) => {
+      const team = store.teams.find((t) => t.id === aff.teamId);
+      const owner = team ? store.users.find((u) => u.id === team.ownerId) : undefined;
+      const isOfficial = team ? isOfficialTeamAccount(team, owner) : aff.badgeVariant !== 'business';
+      const isVerified = team
+        ? isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs)
+        : true;
+      return {
+        teamId: aff.teamId,
+        teamName: aff.teamName,
+        teamSlug: aff.teamSlug,
+        teamLogoUrl: aff.avatarUrl || '',
+        isOfficial,
+        ...(isOfficial
+          ? { officialBadge: aff.badgeVariant === 'officialSilver' ? ('silver' as const) : ('gold' as const) }
+          : {}),
+        isVerified,
+      };
+    });
+
+    const affiliatedTeamIds = resolvedAffiliations.map((aff) => aff.teamId);
+
+    return {
+      account: {
+        id: official.id,
+        username: official.username,
+        fullName: official.fullName,
+        email: official.email,
+        bio: official.bio || '',
+        customWatermark: official.customWatermark || '',
+        profilePhotoUrl: official.profilePhotoUrl || '',
+        coverPhotoUrl: official.coverPhotoUrl || '',
+        coverPhotoPosition:
+          official.coverPhotoPosition === 'top' || official.coverPhotoPosition === 'bottom'
+            ? official.coverPhotoPosition
+            : 'center',
+        socialLinks: {
+          website: official.socialLinks?.website || '',
+          x: official.socialLinks?.x || '',
+          linkedin: official.socialLinks?.linkedin || '',
+        },
+        isVerified: true,
+        verifiedSinceLabel: official.verifiedSinceLabel || '',
+        preferredCardBadge: official.preferredCardBadge || null,
+        affiliatedTeamIds,
+        affiliations: resolvedAffiliations,
+      },
+      availableTeams,
+    };
+  };
+
+  app.get(
+    '/api/owner/official-account',
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
+    async (_req: AuthedRequest, res: Response) => {
+      const store = await withStoreLock((locked) => {
+        ensureOfficialLogtocardAccount(locked);
+        return locked;
+      });
+      const official = ensureOfficialLogtocardAccount(store).user;
+      res.json(buildOfficialAccountPayload(store, official, Date.now()));
+    }
+  );
+
+  app.patch(
+    '/api/owner/official-account',
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const body = (req.body || {}) as Record<string, unknown>;
+
+      const result = await withStoreLock((store) => {
+        const official = ensureOfficialLogtocardAccount(store).user;
+        const now = Date.now();
+
+        const nextFullName = Object.hasOwn(body, 'fullName')
+          ? typeof body['fullName'] === 'string'
+            ? body['fullName'].trim().slice(0, 80)
+            : ''
+          : official.fullName;
+        if (!nextFullName) {
+          return { errorStatus: 400, error: 'Display name is required.' } as const;
+        }
+
+        const nextBio = Object.hasOwn(body, 'bio')
+          ? typeof body['bio'] === 'string'
+            ? body['bio'].trim().slice(0, 160)
+            : ''
+          : official.bio || '';
+
+        const nextCustomWatermark = Object.hasOwn(body, 'customWatermark')
+          ? typeof body['customWatermark'] === 'string'
+            ? body['customWatermark'].trim().slice(0, 48)
+            : ''
+          : official.customWatermark || '';
+
+        const nextProfilePhotoUrl = Object.hasOwn(body, 'profilePhotoUrl')
+          ? typeof body['profilePhotoUrl'] === 'string'
+            ? body['profilePhotoUrl'].trim().slice(0, 2048)
+            : ''
+          : official.profilePhotoUrl || '';
+        if (nextProfilePhotoUrl && !isSafeImageUrl(nextProfilePhotoUrl)) {
+          return {
+            errorStatus: 400,
+            error: 'Logo must use a secure HTTPS or LogToCard asset URL.',
+          } as const;
+        }
+
+        const nextCoverPhotoUrl = Object.hasOwn(body, 'coverPhotoUrl')
+          ? typeof body['coverPhotoUrl'] === 'string'
+            ? body['coverPhotoUrl'].trim().slice(0, 2048)
+            : ''
+          : official.coverPhotoUrl || '';
+        if (nextCoverPhotoUrl && !isSafeImageUrl(nextCoverPhotoUrl)) {
+          return {
+            errorStatus: 400,
+            error: 'Cover image must use a secure HTTPS or LogToCard asset URL.',
+          } as const;
+        }
+
+        let nextCoverPhotoPosition: 'top' | 'center' | 'bottom' =
+          official.coverPhotoPosition === 'top' || official.coverPhotoPosition === 'bottom'
+            ? official.coverPhotoPosition
+            : 'center';
+        if (Object.hasOwn(body, 'coverPhotoPosition')) {
+          const rawPos = body['coverPhotoPosition'];
+          if (rawPos !== 'top' && rawPos !== 'center' && rawPos !== 'bottom') {
+            return {
+              errorStatus: 400,
+              error: 'Cover focus position must be top, center, or bottom.',
+            } as const;
+          }
+          nextCoverPhotoPosition = rawPos;
+        }
+
+        let nextPreferredCardBadge = official.preferredCardBadge;
+        if (Object.hasOwn(body, 'preferredCardBadge')) {
+          const rawBadge = body['preferredCardBadge'];
+          if (rawBadge === null || rawBadge === '' || rawBadge === 'auto') {
+            nextPreferredCardBadge = undefined;
+          } else {
+            const normalizedBadge = normalizeCardBadgePreference(rawBadge);
+            if (!normalizedBadge) {
+              return {
+                errorStatus: 400,
+                error: 'Badge preference must be official, verified, pro, none, or auto.',
+              } as const;
+            }
+            nextPreferredCardBadge = normalizedBadge;
+          }
+        }
+
+        const socialLinksInput =
+          typeof body['socialLinks'] === 'object' &&
+          body['socialLinks'] !== null &&
+          !Array.isArray(body['socialLinks'])
+            ? (body['socialLinks'] as Record<string, unknown>)
+            : null;
+        if (Object.hasOwn(body, 'socialLinks') && !socialLinksInput) {
+          return { errorStatus: 400, error: 'Social links must be an object.' } as const;
+        }
+        const normalizedSocialLinks = {
+          website:
+            socialLinksInput && Object.hasOwn(socialLinksInput, 'website')
+              ? normalizePublicProfileLink(socialLinksInput['website'])
+              : official.socialLinks?.website || '',
+          x:
+            socialLinksInput && Object.hasOwn(socialLinksInput, 'x')
+              ? normalizePublicProfileLink(socialLinksInput['x'])
+              : official.socialLinks?.x || '',
+          linkedin:
+            socialLinksInput && Object.hasOwn(socialLinksInput, 'linkedin')
+              ? normalizePublicProfileLink(socialLinksInput['linkedin'])
+              : official.socialLinks?.linkedin || '',
+        };
+        if (Object.values(normalizedSocialLinks).some((link) => link === null)) {
+          return {
+            errorStatus: 400,
+            error: 'Social profile links must be valid HTTPS URLs.',
+          } as const;
+        }
+
+        let nextAffiliatedTeamIds = getUserRawAffiliatedTeamIds(official);
+        if (Object.hasOwn(body, 'affiliatedTeamIds')) {
+          const rawTeamIds = body['affiliatedTeamIds'];
+          if (!Array.isArray(rawTeamIds)) {
+            return {
+              errorStatus: 400,
+              error: 'affiliatedTeamIds must be an array of team IDs.',
+            } as const;
+          }
+          const seen = new Set<string>();
+          const validated: string[] = [];
+          for (const rawId of rawTeamIds) {
+            if (typeof rawId !== 'string') continue;
+            const cleanId = rawId.trim();
+            if (!cleanId || seen.has(cleanId)) continue;
+            const targetTeam = store.teams.find((t) => t.id === cleanId);
+            if (!targetTeam) {
+              return {
+                errorStatus: 404,
+                error: 'One or more selected teams could not be found.',
+              } as const;
+            }
+            if (!isTeamEligibleForAffiliation(store, targetTeam, now)) {
+              return {
+                errorStatus: 400,
+                error: `Team "${targetTeam.name}" must be a public Official or Verified Business team to affiliate.`,
+              } as const;
+            }
+            seen.add(cleanId);
+            validated.push(cleanId);
+          }
+          if (validated.length > MAX_TEAM_AFFILIATIONS) {
+            return {
+              errorStatus: 400,
+              error: `You can attach up to ${MAX_TEAM_AFFILIATIONS} team affiliations.`,
+            } as const;
+          }
+          nextAffiliatedTeamIds = validated;
+        }
+
+        official.fullName = nextFullName;
+        official.bio = nextBio;
+        official.customWatermark = nextCustomWatermark;
+        official.profilePhotoUrl = nextProfilePhotoUrl;
+        official.coverPhotoUrl = nextCoverPhotoUrl;
+        official.coverPhotoPosition = nextCoverPhotoPosition;
+        official.preferredCardBadge = nextPreferredCardBadge;
+        official.socialLinks = {
+          website: normalizedSocialLinks.website || '',
+          x: normalizedSocialLinks.x || '',
+          linkedin: normalizedSocialLinks.linkedin || '',
+        };
+        if (Object.hasOwn(body, 'verifiedSinceLabel')) {
+          official.verifiedSinceLabel = sanitizeVerifiedSinceLabel(body['verifiedSinceLabel']);
+        }
+        official.isVerified = true;
+        if (!official.verifiedAtMs) {
+          official.verifiedAtMs = now;
+        }
+        official.verifiedByUserId = official.verifiedByUserId || actor.id;
+        official.affiliatedTeamIds = nextAffiliatedTeamIds;
+        official.affiliatedTeamId = nextAffiliatedTeamIds[0] || undefined;
+
+        return buildOfficialAccountPayload(store, official, now);
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
   app.get(
     '/api/owner/teams',
     (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
@@ -9367,7 +9737,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post(
     '/api/owner/teams/official',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -9549,6 +9919,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         res.status(400).json({
           error:
             'Provide isVerified, verifiedSinceLabel, isOfficial, officialBadge, officialFunction, or assignToLogtocard.',
+        });
+        return;
+      }
+
+      if (
+        (hasIsOfficial || hasOfficialBadge || hasOfficialFunction || hasAssignToLogtocard) &&
+        resolveUserRole(actor) !== 'owner'
+      ) {
+        res.status(403).json({
+          error: 'Only the owner can change official team status or badges.',
         });
         return;
       }
@@ -9736,7 +10116,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.get(
     '/api/owner/appeals',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireStaffAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
       const appeals = [...(store.appeals || [])].sort(
@@ -9748,7 +10128,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.patch(
     '/api/owner/appeals/:id',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requireModerationAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -9839,7 +10219,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   // Publish a new Changelog release + automatically generate its public Explore Announcement Card
   app.post(
     '/api/owner/changelogs',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
       const rawVersion =
@@ -9907,7 +10287,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.get(
     '/api/owner/retention/cleanup',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
     async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
       res.json({
@@ -9918,7 +10298,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
   app.post(
     '/api/owner/retention/cleanup/:id/retry',
-    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    (req, res, next) => void requirePrimaryOwnerAuth(req as AuthedRequest, res, next),
     async (req: AuthedRequest, res: Response) => {
       const id = String(req.params['id'] || '');
       const result = await withStoreLock((store) => {
@@ -9950,6 +10330,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     withStoreLock,
     requireAuth,
     requireOwnerAuth,
+    requirePrimaryOwnerAuth,
     runRetentionMaintenance,
   });
 

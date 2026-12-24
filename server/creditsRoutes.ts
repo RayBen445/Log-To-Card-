@@ -8,9 +8,11 @@ import {
   findRecipientByUsername,
   getUserCreditSummary,
   isOwnerUser,
+  isPrimaryOwnerUser,
   normalizePlatformConfig,
   redeemCodeForUser,
   removeOwnCredits,
+  resolveUserRole,
   transferUserCredits,
 } from './creditsService.ts';
 import {
@@ -25,6 +27,7 @@ export interface CreditRouteDeps {
   withStoreLock: <T>(fn: (store: StoreData) => Promise<T> | T) => Promise<T>;
   requireAuth: (req: Request & { authUser?: StoredUser }, res: Response, next: NextFunction) => Promise<void> | void;
   requireOwnerAuth: (req: Request & { authUser?: StoredUser }, res: Response, next: NextFunction) => Promise<void> | void;
+  requirePrimaryOwnerAuth?: (req: Request & { authUser?: StoredUser }, res: Response, next: NextFunction) => Promise<void> | void;
   runRetentionMaintenance?: () => Promise<void>;
 }
 
@@ -565,6 +568,13 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         return;
       }
 
+      if (target === 'all' && resolveUserRole(req.authUser) !== 'owner') {
+        res.status(403).json({
+          error: 'Only the owner can broadcast announcements to all users.',
+        });
+        return;
+      }
+
       const result = await deps.withStoreLock((store) => {
         let recipients: StoredUser[];
         if (target === 'all') {
@@ -645,6 +655,12 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             : ('' as 'pro');
       if (!trialPlan) {
         res.status(400).json({ error: 'Trial plan must be pro or business.' });
+        return;
+      }
+      if (target === 'all' && resolveUserRole(req.authUser) !== 'owner') {
+        res.status(403).json({
+          error: 'Only the owner can grant all-user plan trials.',
+        });
         return;
       }
       if (!Number.isInteger(days) || days < 1 || days > 3650) {
@@ -804,7 +820,14 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         typeof body['referenceId'] === 'string' ? body['referenceId'] : undefined;
 
       const adminId = req.authUser.id;
+      const actorRole = resolveUserRole(req.authUser);
       if (target === 'all') {
+        if (actorRole !== 'owner') {
+          res.status(403).json({
+            error: 'Only the owner can drop credits to all users.',
+          });
+          return;
+        }
         const result = await deps.withStoreLock((store) =>
           adminAdjustAllUsersCredits(store, {
             adminUserId: adminId,
@@ -827,15 +850,26 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         return;
       }
 
-      const result = await deps.withStoreLock((store) =>
-        adminAdjustUserCredits(store, {
+      const result = await deps.withStoreLock((store) => {
+        const cleanTarget = username.trim().replace(/^@/, '').toLowerCase();
+        const targetUser = store.users.find(
+          (u) => u.username.toLowerCase() === cleanTarget || u.email.trim().toLowerCase() === cleanTarget
+        );
+        if (targetUser && isPrimaryOwnerUser(targetUser) && actorRole !== 'owner') {
+          return {
+            ok: false as const,
+            status: 403,
+            error: 'Only the owner can adjust the owner account balance.',
+          };
+        }
+        return adminAdjustUserCredits(store, {
           adminUserId: adminId,
           targetUsername: username,
           delta,
           reason,
           referenceId,
-        })
-      );
+        });
+      });
 
       if (!result.ok) {
         res.status(result.status).json({ error: result.error });
@@ -852,7 +886,12 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
 
   app.get(
     '/api/owner/self-entitlements',
-    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    (req, res, next) =>
+      void (deps.requirePrimaryOwnerAuth || deps.requireOwnerAuth)(
+        req as AuthedReq,
+        res,
+        next
+      ),
     async (req: AuthedReq, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -873,7 +912,12 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
 
   app.patch(
     '/api/owner/self-entitlements',
-    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    (req, res, next) =>
+      void (deps.requirePrimaryOwnerAuth || deps.requireOwnerAuth)(
+        req as AuthedReq,
+        res,
+        next
+      ),
     async (req: AuthedReq, res: Response) => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Unauthorized' });
@@ -918,7 +962,12 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
 
   app.get(
     '/api/owner/platform-config',
-    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    (req, res, next) =>
+      void (deps.requirePrimaryOwnerAuth || deps.requireOwnerAuth)(
+        req as AuthedReq,
+        res,
+        next
+      ),
     async (_req: AuthedReq, res: Response) => {
       const store = await deps.readStoreAsync();
       res.json({ config: normalizePlatformConfig(store.platformConfig) });
@@ -927,7 +976,12 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
 
   app.patch(
     '/api/owner/platform-config',
-    (req, res, next) => void deps.requireOwnerAuth(req as AuthedReq, res, next),
+    (req, res, next) =>
+      void (deps.requirePrimaryOwnerAuth || deps.requireOwnerAuth)(
+        req as AuthedReq,
+        res,
+        next
+      ),
     async (req: AuthedReq, res: Response) => {
       const body = (req.body || {}) as Record<string, unknown>;
       if (

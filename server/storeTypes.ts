@@ -57,6 +57,7 @@ export interface StoredUser {
     linkedin?: string;
   };
   themePreference?: 'light' | 'dark';
+  role?: 'owner' | 'admin' | 'moderator' | 'support' | 'user';
   isAdmin?: boolean;
   adminGrantedAtMs?: number;
   adminGrantedByUserId?: string;

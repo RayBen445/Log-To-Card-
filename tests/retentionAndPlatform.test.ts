@@ -1699,20 +1699,20 @@ test('delegated admin role management, person report wording, and cover focus po
     });
     assert.equal(reinstateAlice.status, 200);
 
-    // Delegated admin cannot demote primary owner or themselves
+    // Delegated admin cannot modify roles at all (Owner-only -> 403)
     const demoteOwner = await client.request(
       'PATCH',
       `/api/owner/users/${owner.user.id}/role`,
       { token: alice.token, body: { isAdmin: false } }
     );
-    assert.equal(demoteOwner.status, 400);
+    assert.equal(demoteOwner.status, 403);
 
     const demoteSelf = await client.request(
       'PATCH',
       `/api/owner/users/${alice.user.id}/role`,
       { token: alice.token, body: { isAdmin: false } }
     );
-    assert.equal(demoteSelf.status, 400);
+    assert.equal(demoteSelf.status, 403);
 
     // Owner removes Alice's admin access -> immediately revoked
     const revokeRes = await client.request<{ user: { isOwner: boolean; isAdmin: boolean } }>(

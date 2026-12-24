@@ -12,6 +12,7 @@ import {
   roundCreditAmount,
   type WorkspacePlanTier,
 } from '../src/types/credits.ts';
+import type { UserRole } from '../src/types/roles.ts';
 import type {
   CreditTransactionType,
   StoreData,
@@ -41,10 +42,23 @@ export function isPrimaryOwnerUser(user?: Pick<StoredUser, 'email'> | null): boo
   return Boolean(user?.email && user.email.trim().toLowerCase() === OWNER_EMAIL);
 }
 
+export function resolveUserRole(
+  user?: Pick<StoredUser, 'email' | 'role' | 'isAdmin'> | null
+): UserRole {
+  if (!user) return 'user';
+  if (isPrimaryOwnerUser(user)) return 'owner';
+  if (user.role === 'admin' || user.role === 'moderator' || user.role === 'support') {
+    return user.role;
+  }
+  if (user.isAdmin === true) return 'admin';
+  return 'user';
+}
+
 export function isOwnerUser(
-  user?: Pick<StoredUser, 'email' | 'isAdmin'> | null
+  user?: Pick<StoredUser, 'email' | 'role' | 'isAdmin'> | null
 ): boolean {
-  return isPrimaryOwnerUser(user) || Boolean(user?.isAdmin);
+  const role = resolveUserRole(user);
+  return role === 'owner' || role === 'admin';
 }
 
 export function isPaidPlan(plan?: string | null): boolean {
@@ -829,7 +843,7 @@ export function chargeUserCredits(
   }
 
   const currentBalance = user.creditsBalance ?? 0;
-  if (isOwnerUser(user) && user.ownerUnlimitedCreditsEnabled === true) {
+  if (isPrimaryOwnerUser(user) && user.ownerUnlimitedCreditsEnabled === true) {
     const transaction: StoredCreditTransaction = {
       id: makeLedgerId(),
       userId: user.id,
@@ -1764,7 +1778,7 @@ export function getUserCreditSummary(store: StoreData, userId: string, now = Dat
   return {
     balance: user?.creditsBalance ?? 0,
     unlimitedCreditsEnabled:
-      Boolean(user && isOwnerUser(user) && user.ownerUnlimitedCreditsEnabled === true),
+      Boolean(user && isPrimaryOwnerUser(user) && user.ownerUnlimitedCreditsEnabled === true),
     plan: user?.plan ?? 'starter',
     downgradeGraceExpiresAtMs: user?.downgradeGraceExpiresAtMs ?? null,
     downgradedFromPlan: user?.downgradedFromPlan ?? null,

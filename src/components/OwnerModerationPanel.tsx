@@ -41,11 +41,18 @@ import {
 } from '../services/cardRepository';
 import { OfficialTeamFunction } from '../types/card';
 import { WorkspacePlanTier } from '../types/credits';
+import {
+  ASSIGNABLE_STAFF_ROLES,
+  resolveEffectiveRole,
+  ROLE_META,
+  type UserRole,
+} from '../types/roles';
 import { UserBadges, VerifiedBadge, officialSealVariant } from './VerifiedBadge';
 
 interface OwnerModerationPanelProps {
   getToken: () => Promise<string | null>;
   currentUserId?: string | null;
+  actorRole?: UserRole;
   onOpenCreatorProfile: (username: string) => void;
 }
 
@@ -54,8 +61,12 @@ type ModerationSection = 'reports' | 'appeals' | 'users' | 'teams';
 export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   getToken,
   currentUserId,
+  actorRole = 'owner',
   onOpenCreatorProfile,
 }) => {
+  const isPrimaryOwner = actorRole === 'owner';
+  const isAdminOrOwner = actorRole === 'owner' || actorRole === 'admin';
+  const canModerate = actorRole === 'owner' || actorRole === 'admin' || actorRole === 'moderator';
   const [section, setSection] = useState<ModerationSection>('reports');
   const [reports, setReports] = useState<SafetyReportRecord[]>([]);
   const [appeals, setAppeals] = useState<AppealRecord[]>([]);
@@ -77,6 +88,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [reportFilter, setReportFilter] = useState<'all' | 'open' | 'reviewed' | 'resolved' | 'dismissed'>('open');
   const [userSearch, setUserSearch] = useState('');
   const [newAdminIdentifier, setNewAdminIdentifier] = useState('');
+  const [newRoleSelection, setNewRoleSelection] = useState<UserRole>('admin');
   const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
   const [confirmDeleteReportId, setConfirmDeleteReportId] = useState<string | null>(null);
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
@@ -379,9 +391,9 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
     }
   };
 
-  const handleSetAdminRole = async (
+  const handleSetUserRole = async (
     identifier: string,
-    grantAdmin: boolean,
+    nextRole: UserRole,
     displayLabel?: string
   ) => {
     const clean = identifier.trim();
@@ -392,16 +404,16 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
     setError(null);
     setNotice(null);
     try {
-      const res = await apiOwnerSetUserRole(token, clean, grantAdmin);
+      const res = await apiOwnerSetUserRole(token, clean, nextRole);
       setNotice(
-        grantAdmin
-          ? `Granted admin access to @${res.user.username}.`
-          : `Removed admin access from @${displayLabel || res.user.username}.`
+        nextRole === 'user'
+          ? `Removed staff role from @${displayLabel || res.user.username}.`
+          : `Assigned ${ROLE_META[nextRole].label} role to @${res.user.username}.`
       );
-      if (grantAdmin) setNewAdminIdentifier('');
+      if (clean === newAdminIdentifier.trim()) setNewAdminIdentifier('');
       await loadAll(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update admin access.');
+      setError(err instanceof Error ? err.message : 'Could not update role.');
     } finally {
       setBusyKey(null);
     }
@@ -1260,37 +1272,51 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               />
             </div>
 
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleSetAdminRole(newAdminIdentifier, true);
-              }}
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2 dark:border-[#27272A] dark:bg-[#0E0E11]"
-            >
-              <span className="inline-flex items-center gap-1.5 pl-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                <Shield className="h-3.5 w-3.5" />
-                Add admin
-              </span>
-              <input
-                type="text"
-                value={newAdminIdentifier}
-                onChange={(event) => setNewAdminIdentifier(event.target.value)}
-                placeholder="@username or email"
-                aria-label="Username or email to grant admin access"
-                className="min-h-9 w-52 max-w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={
-                  !newAdminIdentifier.trim() ||
-                  busyKey === `role:${newAdminIdentifier.trim()}`
-                }
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            {isPrimaryOwner && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSetUserRole(newAdminIdentifier, newRoleSelection);
+                }}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2 dark:border-[#27272A] dark:bg-[#0E0E11]"
               >
-                <UserPlus className="h-3.5 w-3.5" />
-                Make Admin
-              </button>
-            </form>
+                <span className="inline-flex items-center gap-1.5 pl-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  <Shield className="h-3.5 w-3.5" />
+                  Assign role
+                </span>
+                <input
+                  type="text"
+                  value={newAdminIdentifier}
+                  onChange={(event) => setNewAdminIdentifier(event.target.value)}
+                  placeholder="@username or email"
+                  aria-label="Username or email to assign staff role"
+                  className="min-h-9 w-48 max-w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                />
+                <select
+                  value={newRoleSelection}
+                  onChange={(event) => setNewRoleSelection(event.target.value as UserRole)}
+                  aria-label="Role to assign"
+                  className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                >
+                  {ASSIGNABLE_STAFF_ROLES.filter((r) => r !== 'user').map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_META[r].label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={
+                    !newAdminIdentifier.trim() ||
+                    busyKey === `role:${newAdminIdentifier.trim()}`
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Assign
+                </button>
+              </form>
+            )}
           </div>
 
           <div className="space-y-2.5">
@@ -1317,15 +1343,17 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                         />
                       </button>
                       <span className="font-mono text-xs text-zinc-500">@{user.username}</span>
-                      {user.isPrimaryOwner ? (
-                        <span className="rounded bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-white dark:bg-white dark:text-[#09090B]">
-                          Owner
-                        </span>
-                      ) : user.isOwner ? (
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-white dark:bg-zinc-200 dark:text-[#09090B]">
-                          Admin
-                        </span>
-                      ) : null}
+                      {(() => {
+                        const rowRole = resolveEffectiveRole(user);
+                        if (rowRole === 'user') return null;
+                        return (
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${ROLE_META[rowRole].badgeClass}`}
+                          >
+                            {ROLE_META[rowRole].label}
+                          </span>
+                        );
+                      })()}
                       {user.plan === 'business' ? (
                         <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-300">
                           Business{user.businessTrialExpiresAtMs ? ' Trial' : ''}
@@ -1372,125 +1400,140 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
 
                   {user.username.toLowerCase() !== 'logtocard' && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <div
-                        className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
-                        role="group"
-                        aria-label={`Plan for @${user.username}`}
-                      >
-                        {(['starter', 'pro', 'business'] as const).map((tier) => {
-                          const isCurrent = user.plan === tier && (
-                            (tier === 'business' && !user.businessTrialExpiresAtMs) ||
-                            (tier === 'pro' && !user.proTrialExpiresAtMs) ||
-                            tier === 'starter'
-                          );
-                          return (
-                            <button
-                              key={tier}
-                              type="button"
-                              disabled={busyKey === `plan:${user.id}`}
-                              onClick={() => void handleSetUserPlan(user.id, tier, user.username)}
-                              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
-                                isCurrent
-                                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
-                                  : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
-                              }`}
-                            >
-                              {tier === 'starter' ? 'Free' : tier === 'pro' ? 'Pro' : 'Business'}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {user.isVerified && (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="text"
-                            maxLength={24}
-                            value={userLabelDrafts[user.id] ?? user.verifiedSinceLabel ?? ''}
-                            onChange={(e) =>
-                              setUserLabelDrafts((prev) => ({ ...prev, [user.id]: e.target.value }))
-                            }
-                            placeholder="e.g. 330BC"
-                            aria-label={`Verified date label for ${user.username}`}
-                            className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
-                          />
+                      {isAdminOrOwner && (!user.isPrimaryOwner || isPrimaryOwner) && (
+                        <div
+                          className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                          role="group"
+                          aria-label={`Plan for @${user.username}`}
+                        >
+                          {(['starter', 'pro', 'business'] as const).map((tier) => {
+                            const isCurrent = user.plan === tier && (
+                              (tier === 'business' && !user.businessTrialExpiresAtMs) ||
+                              (tier === 'pro' && !user.proTrialExpiresAtMs) ||
+                              tier === 'starter'
+                            );
+                            return (
+                              <button
+                                key={tier}
+                                type="button"
+                                disabled={busyKey === `plan:${user.id}`}
+                                onClick={() => void handleSetUserPlan(user.id, tier, user.username)}
+                                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                                  isCurrent
+                                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                                }`}
+                              >
+                                {tier === 'starter' ? 'Free' : tier === 'pro' ? 'Pro' : 'Business'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {isAdminOrOwner && (
+                        <>
+                          {user.isVerified && (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                maxLength={24}
+                                value={userLabelDrafts[user.id] ?? user.verifiedSinceLabel ?? ''}
+                                onChange={(e) =>
+                                  setUserLabelDrafts((prev) => ({ ...prev, [user.id]: e.target.value }))
+                                }
+                                placeholder="e.g. 330BC"
+                                aria-label={`Verified date label for ${user.username}`}
+                                className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                              />
+                              <button
+                                type="button"
+                                disabled={busyKey === `verify:${user.id}`}
+                                onClick={() =>
+                                  void handleSetVerification(
+                                    user.id,
+                                    true,
+                                    user.username,
+                                    userLabelDrafts[user.id] ?? ''
+                                  )
+                                }
+                                className="inline-flex min-h-8 items-center rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-500/15 dark:text-blue-300 cursor-pointer disabled:opacity-50"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          )}
                           <button
                             type="button"
                             disabled={busyKey === `verify:${user.id}`}
                             onClick={() =>
                               void handleSetVerification(
                                 user.id,
-                                true,
+                                !user.isVerified,
                                 user.username,
-                                userLabelDrafts[user.id] ?? ''
+                                !user.isVerified ? userLabelDrafts[user.id] ?? '' : undefined
                               )
                             }
-                            className="inline-flex min-h-8 items-center rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-500/15 dark:text-blue-300 cursor-pointer disabled:opacity-50"
+                            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                              user.isVerified
+                                ? 'border-blue-500/30 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 dark:text-blue-300'
+                                : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200'
+                            }`}
                           >
-                            Save
+                            <UserCheck className="h-3.5 w-3.5" />
+                            {user.isVerified ? 'Unverify' : 'Verify'}
                           </button>
-                        </div>
+                        </>
                       )}
-                      <button
-                        type="button"
-                        disabled={busyKey === `verify:${user.id}`}
-                        onClick={() =>
-                          void handleSetVerification(
-                            user.id,
-                            !user.isVerified,
-                            user.username,
-                            !user.isVerified ? userLabelDrafts[user.id] ?? '' : undefined
-                          )
-                        }
-                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                          user.isVerified
-                            ? 'border-blue-500/30 bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 dark:text-blue-300'
-                            : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200'
-                        }`}
-                      >
-                        <UserCheck className="h-3.5 w-3.5" />
-                        {user.isVerified ? 'Unverify' : 'Verify'}
-                      </button>
-                      {!user.isPrimaryOwner && user.id !== currentUserId && (
+                      {!user.isPrimaryOwner && user.id !== currentUserId && canModerate && (
                         <>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              setReportAdjustTarget({
-                                userId: user.id,
-                                username: user.username,
-                                currentCount: user.openReportCount,
-                                count: 1,
-                                reason: 'spam',
-                                details: '',
-                              })
-                            }
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
-                          >
-                            <Flag className="h-3.5 w-3.5" />
-                            Reports{user.openReportCount > 0 ? ` (${user.openReportCount}/${threshold})` : ''}
-                          </button>
-                      {user.isOwner ? (
-                        <button
-                          type="button"
-                          disabled={busyKey === `role:${user.id}`}
-                          onClick={() => void handleSetAdminRole(user.id, false, user.username)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
-                        >
-                          <UserMinus className="h-3.5 w-3.5" />
-                          Remove Admin
-                        </button>
-                      ) : user.accountStatus === 'active' ? (
+                          {isPrimaryOwner && (
+                            <select
+                              value={resolveEffectiveRole(user)}
+                              disabled={busyKey === `role:${user.id}`}
+                              onChange={(event) =>
+                                void handleSetUserRole(
+                                  user.id,
+                                  event.target.value as UserRole,
+                                  user.username
+                                )
+                              }
+                              aria-label={`Role for @${user.username}`}
+                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs font-semibold text-zinc-800 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 disabled:opacity-50"
+                            >
+                              {ASSIGNABLE_STAFF_ROLES.map((r) => (
+                                <option key={r} value={r}>
+                                  {ROLE_META[r].label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {(isPrimaryOwner ||
+                            (actorRole === 'admin' && resolveEffectiveRole(user) !== 'owner') ||
+                            (actorRole === 'moderator' && resolveEffectiveRole(user) === 'user')) && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                setReportAdjustTarget({
+                                  userId: user.id,
+                                  username: user.username,
+                                  currentCount: user.openReportCount,
+                                  count: 1,
+                                  reason: 'spam',
+                                  details: '',
+                                })
+                              }
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                            >
+                              <Flag className="h-3.5 w-3.5" />
+                              Reports{user.openReportCount > 0 ? ` (${user.openReportCount}/${threshold})` : ''}
+                            </button>
+                          )}
+                      {(isPrimaryOwner ||
+                        (actorRole === 'admin' && resolveEffectiveRole(user) !== 'admin') ||
+                        (actorRole === 'moderator' && resolveEffectiveRole(user) === 'user')) &&
+                      user.accountStatus === 'active' ? (
                         <>
-                          <button
-                            type="button"
-                            disabled={busyKey === `role:${user.id}`}
-                            onClick={() => void handleSetAdminRole(user.id, true, user.username)}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
-                          >
-                            <UserPlus className="h-3.5 w-3.5" />
-                            Make Admin
-                          </button>
                           <button
                             type="button"
                             disabled={isBusy}
