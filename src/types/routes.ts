@@ -138,7 +138,9 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
       docSection: 'docs',
       scratchRedeemCode: rawCode.length >= 2 ? rawCode : undefined,
       scratchRedeemReward:
-        Number.isFinite(rawReward) && rawReward > 0 ? Math.floor(rawReward) : undefined,
+        Number.isFinite(rawReward) && rawReward > 0
+          ? Math.round((rawReward + Number.EPSILON) * 100) / 100
+          : undefined,
       clipQuery,
     };
   }

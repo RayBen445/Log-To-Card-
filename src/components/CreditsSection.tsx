@@ -25,6 +25,8 @@ import {
   AvailableRedeemCode,
   CreditSummary,
   CreditTransactionType,
+  formatCreditAmount,
+  formatCreditLabel,
 } from '../types/credits';
 
 interface CreditsSectionProps {
@@ -192,7 +194,7 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
       setRedeemKey(createIdempotencyKey('rdm'));
       setRedeemFeedback({
         kind: 'success',
-        text: `Redeemed +${res.creditsAwarded} credits. New balance: ${res.summary.balance} credits.`,
+        text: `Redeemed +${formatCreditLabel(res.creditsAwarded)}. New balance: ${formatCreditLabel(res.summary.balance)}.`,
       });
     } catch (err) {
       const typedErr = err as Error & { summary?: CreditSummary };
@@ -399,25 +401,25 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
             {summary
               ? summary.unlimitedCreditsEnabled
                 ? '∞'
-                : summary.balance
+                : formatCreditAmount(summary.balance)
               : '—'}
           </div>
           {summary?.buckets && (
             <div className="mt-1 text-[10px] text-zinc-500 tabular-nums">
-              Promo {summary.buckets.promotional} · Redeemed {summary.buckets.redeemed} · Purchased {summary.buckets.purchased}
+              Promo {formatCreditAmount(summary.buckets.promotional)} · Redeemed {formatCreditAmount(summary.buckets.redeemed)} · Purchased {formatCreditAmount(summary.buckets.purchased)}
             </div>
           )}
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
           <div className="text-[11px] font-medium text-zinc-500">Total Received</div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-zinc-950 dark:text-white">
-            {summary ? summary.totalReceived : '—'}
+            {summary ? formatCreditAmount(summary.totalReceived) : '—'}
           </div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
           <div className="text-[11px] font-medium text-zinc-500">Total Spent</div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-zinc-950 dark:text-white">
-            {summary ? summary.totalSpent : '—'}
+            {summary ? formatCreditAmount(summary.totalSpent) : '—'}
           </div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-[#27272A] dark:bg-[#09090B]">
@@ -723,7 +725,7 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
                         {code.code}
                       </div>
                       <div className="shrink-0 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                        +{code.creditReward} credits
+                        +{formatCreditLabel(code.creditReward)}
                       </div>
                     </div>
                     {code.note && (

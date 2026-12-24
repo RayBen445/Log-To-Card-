@@ -13,6 +13,23 @@ export const BUSINESS_MONTHLY_PRICE_NGN = 35000;
 export const PRO_MONTHLY_PRICE_USD = 9.99;
 export const BUSINESS_MONTHLY_PRICE_USD = 24.99;
 
+export function roundCreditAmount(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function formatCreditAmount(value: number): string {
+  const rounded = roundCreditAmount(value);
+  if (Number.isInteger(rounded)) return String(rounded);
+  return rounded.toFixed(2);
+}
+
+export function formatCreditLabel(value: number): string {
+  const rounded = roundCreditAmount(value);
+  const abs = Math.abs(rounded);
+  return `${formatCreditAmount(rounded)} ${abs === 1 ? 'credit' : 'credits'}`;
+}
+
 export type CreditTransactionType =
   | 'initial_grant'
   | 'monthly_promo_grant'
@@ -161,6 +178,7 @@ export interface PlatformConfig {
   fairUseDailyLimit?: number;
   proCreditAllocation: number | null;
   globalProTrialExpiresAtMs: number | null;
+  globalBusinessTrialExpiresAtMs?: number | null;
   creditPurchasesEnabled: boolean;
   creditPurchaseProvider: 'unconfigured' | 'paystack';
   updatedAtMs: number;

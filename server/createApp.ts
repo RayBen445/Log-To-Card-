@@ -77,6 +77,7 @@ import {
   processCardRetention,
   renewCardRetention,
   renewScratchCardRetention,
+  syncUserCardsRetentionOnPlanChange,
 } from './retentionService.ts';
 import { sanitizeSvgPayload } from './svgSanitizer.ts';
 import { isOwnedCardImageLayer } from './cardImageLayers.ts';
@@ -796,9 +797,31 @@ function normalizeScratchCard(raw: Partial<StoredScratchCard>): StoredScratchCar
 }
 
 function sanitizeScratchCardForResponse(
-  card: StoredScratchCard
-): Omit<StoredScratchCard, 'editKey'> {
+  card: StoredScratchCard,
+  store?: StoreData
+): Omit<StoredScratchCard, 'editKey'> & {
+  redeemMeta?: {
+    creditReward: number;
+    active: boolean;
+    remainingUses: number;
+    expiresAtMs: number | null;
+  };
+} {
   const { editKey: _omit, ...rest } = card;
+  if (store && rest.redeemCode) {
+    const match = (store.redeemCodes || []).find((c) => c.code === rest.redeemCode);
+    if (match) {
+      return {
+        ...rest,
+        redeemMeta: {
+          creditReward: match.creditReward,
+          active: match.active,
+          remainingUses: Math.max(0, match.maxUses - match.usedCount),
+          expiresAtMs: match.expiresAtMs ?? null,
+        },
+      };
+    }
+  }
   return rest;
 }
 
@@ -1709,6 +1732,8 @@ function toPublicUser(
     brandKit: normalizeBrandKit(user.brandKit, user.customWatermark),
     storageLimit,
     proTrialExpiresAtMs,
+    businessTrialExpiresAtMs:
+      (user.businessTrialExpiresAtMs ?? 0) > now ? user.businessTrialExpiresAtMs : undefined,
     downgradeGraceExpiresAtMs: user.downgradeGraceExpiresAtMs ?? null,
     downgradedFromPlan: user.downgradedFromPlan ?? null,
     downgradeKeepCardIds: Array.isArray(user.downgradeKeepCardIds)
@@ -8831,7 +8856,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             fullName: u.fullName,
             email: u.email,
             profilePhotoUrl: u.profilePhotoUrl || '',
-            plan: u.plan,
+            plan: getEffectiveUserPlan(
+              u,
+              now,
+              normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs,
+              normalizePlatformConfig(store.platformConfig).globalBusinessTrialExpiresAtMs
+            ),
+            basePlan: u.plan,
+            proTrialExpiresAtMs:
+              (u.proTrialExpiresAtMs ?? 0) > now ? u.proTrialExpiresAtMs : undefined,
+            businessTrialExpiresAtMs:
+              (u.businessTrialExpiresAtMs ?? 0) > now ? u.businessTrialExpiresAtMs : undefined,
             isOwner: isOwnerAccount(u),
             isPrimaryOwner: isPrimaryOwnerUser(u),
             isAdmin: u.isAdmin === true,
@@ -9085,6 +9120,101 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             username: user.username,
             fullName: user.fullName,
             email: user.email,
+            isOwner: isOwnerAccount(user),
+            isPrimaryOwner: isPrimaryOwnerUser(user),
+            isAdmin: user.isAdmin === true,
+            accountStatus: getEffectiveAccountStatus(user, now),
+          },
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  app.patch(
+    '/api/owner/users/:userId/plan',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const targetParam = String(req.params['userId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const nextPlan = body['plan'];
+      if (nextPlan !== 'starter' && nextPlan !== 'pro' && nextPlan !== 'business') {
+        res.status(400).json({ error: 'Plan must be starter, pro, or business.' });
+        return;
+      }
+
+      const result = await withStoreLock((store) => {
+        const cleanQuery = targetParam.replace(/^@/, '').toLowerCase();
+        const user = store.users.find(
+          (u) =>
+            u.id === targetParam ||
+            u.username.toLowerCase() === cleanQuery ||
+            u.email.trim().toLowerCase() === cleanQuery
+        );
+        if (!user) {
+          return { errorStatus: 404, error: 'User account not found.' } as const;
+        }
+        if (user.id === OFFICIAL_CHANGELOG_USER_ID) {
+          return { errorStatus: 400, error: 'System accounts cannot change plan.' } as const;
+        }
+
+        const now = Date.now();
+        const prevPlan = user.plan;
+        user.plan = nextPlan;
+        user.proTrialExpiresAtMs = undefined;
+        user.businessTrialExpiresAtMs = undefined;
+        syncUserCardsRetentionOnPlanChange(store, user, now);
+
+        const planLabel =
+          nextPlan === 'business' ? 'Business' : nextPlan === 'pro' ? 'Pro' : 'Free Starter';
+        store.notifications.unshift({
+          id: `ntf_${crypto.randomBytes(8).toString('hex')}`,
+          userId: user.id,
+          type: 'system',
+          title:
+            nextPlan === 'starter'
+              ? 'Account plan updated to Free Starter'
+              : `${planLabel} plan activated`,
+          message:
+            nextPlan === 'starter'
+              ? `@${actor.username} updated your account plan to Free Starter.`
+              : `@${actor.username} granted you the ${planLabel} plan on LogToCard.`,
+          read: false,
+          createdAtMs: now,
+        });
+
+        store.ownerMessages.unshift({
+          id: `omsg_${crypto.randomBytes(8).toString('hex')}`,
+          recipientEmail: OWNER_FEEDBACK_EMAIL,
+          source: 'direct',
+          category: 'plan_admin',
+          title: `Plan updated: @${user.username} → ${planLabel}`,
+          body: `@${actor.username} (${actor.email}) changed @${user.username} (${user.email}) from ${prevPlan} to ${nextPlan}.`,
+          senderUserId: actor.id,
+          senderUsername: actor.username,
+          senderEmail: actor.email,
+          status: 'unread',
+          createdAtMs: now,
+        });
+
+        return {
+          user: {
+            id: user.id,
+            username: user.username,
+            fullName: user.fullName,
+            email: user.email,
+            plan: nextPlan,
+            basePlan: nextPlan,
             isOwner: isOwnerAccount(user),
             isPrimaryOwner: isPrimaryOwnerUser(user),
             isAdmin: user.isAdmin === true,
@@ -9838,7 +9968,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         )
         .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs))
         .slice(0, 50)
-        .map(sanitizeScratchCardForResponse);
+        .map((card) => sanitizeScratchCardForResponse(card, store));
       res.json({ scratchCards: list });
     }
   );
@@ -10219,7 +10349,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       return;
     }
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ scratchCard: sanitizeScratchCardForResponse(item) });
+    res.json({ scratchCard: sanitizeScratchCardForResponse(item, store) });
   });
 
   app.patch(

@@ -97,6 +97,7 @@ export interface StoredUser {
   legacyCardCreditsAdjusted?: boolean;
   ownerUnlimitedCreditsEnabled?: boolean;
   proTrialExpiresAtMs?: number;
+  businessTrialExpiresAtMs?: number;
   downgradeGraceExpiresAtMs?: number | null;
   downgradedFromPlan?: 'pro' | 'business' | null;
   downgradeKeepCardIds?: string[];
@@ -485,6 +486,7 @@ export interface StoredPlatformConfig {
   fairUseDailyLimit: number;
   proCreditAllocation: number | null;
   globalProTrialExpiresAtMs: number | null;
+  globalBusinessTrialExpiresAtMs?: number | null;
   creditPurchasesEnabled: boolean;
   creditPurchaseProvider: 'unconfigured' | 'paystack';
   updatedAtMs: number;

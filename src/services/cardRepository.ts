@@ -300,6 +300,9 @@ export interface AdminManagedUser {
   email: string;
   profilePhotoUrl?: string;
   plan: WorkspacePlanTier;
+  basePlan?: WorkspacePlanTier;
+  proTrialExpiresAtMs?: number;
+  businessTrialExpiresAtMs?: number;
   isOwner: boolean;
   isPrimaryOwner?: boolean;
   isAdmin?: boolean;
@@ -1819,6 +1822,38 @@ export async function apiOwnerSetUserRole(
   return parseApiResponse(res);
 }
 
+export async function apiOwnerSetUserPlan(
+  token: string,
+  userIdentifier: string,
+  plan: WorkspacePlanTier
+): Promise<{
+  user: {
+    id: string;
+    username: string;
+    fullName: string;
+    email: string;
+    plan: WorkspacePlanTier;
+    basePlan: WorkspacePlanTier;
+    isOwner: boolean;
+    isPrimaryOwner: boolean;
+    isAdmin: boolean;
+    accountStatus: 'active' | 'suspended' | 'banned';
+  };
+}> {
+  const res = await fetch(
+    `/api/owner/users/${encodeURIComponent(userIdentifier.trim())}/plan`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ plan }),
+    }
+  );
+  return parseApiResponse(res);
+}
+
 export async function apiOwnerSetUserVerification(
   token: string,
   userIdentifier: string,
@@ -2437,6 +2472,12 @@ export interface ScratchCardRecord {
   logoVariant: ScratchLogoVariant;
   revealMessage: string;
   redeemCode?: string;
+  redeemMeta?: {
+    creditReward: number;
+    active: boolean;
+    remainingUses: number;
+    expiresAtMs: number | null;
+  };
   attribution: string;
   theme: CardThemeId;
   font: CardFontId;

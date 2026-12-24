@@ -7,6 +7,9 @@ import {
   FREE_PROMO_CREDIT_CAP,
   PRO_SAVED_CARD_LIMIT,
   STARTER_SAVED_CARD_LIMIT,
+  formatCreditAmount,
+  formatCreditLabel,
+  roundCreditAmount,
   type WorkspacePlanTier,
 } from '../src/types/credits.ts';
 import type {
@@ -81,6 +84,7 @@ export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig
     fairUseDailyLimit: 600,
     proCreditAllocation: null,
     globalProTrialExpiresAtMs: null,
+    globalBusinessTrialExpiresAtMs: null,
     creditPurchasesEnabled: paystackReady,
     creditPurchaseProvider: paystackReady ? 'paystack' : 'unconfigured',
     updatedAtMs: now,
@@ -183,6 +187,12 @@ export function normalizePlatformConfig(
     raw.globalProTrialExpiresAtMs > 0
       ? raw.globalProTrialExpiresAtMs
       : null;
+  const globalBusinessTrialExpiresAtMs =
+    typeof raw.globalBusinessTrialExpiresAtMs === 'number' &&
+    Number.isFinite(raw.globalBusinessTrialExpiresAtMs) &&
+    raw.globalBusinessTrialExpiresAtMs > 0
+      ? raw.globalBusinessTrialExpiresAtMs
+      : null;
 
   const paystackReady = Boolean((process.env['PAYSTACK_SECRET_KEY'] || '').trim());
 
@@ -209,6 +219,7 @@ export function normalizePlatformConfig(
     fairUseDailyLimit,
     proCreditAllocation,
     globalProTrialExpiresAtMs,
+    globalBusinessTrialExpiresAtMs,
     creditPurchasesEnabled: Boolean(raw.creditPurchasesEnabled) || paystackReady,
     creditPurchaseProvider: paystackReady ? 'paystack' : 'unconfigured',
     updatedAtMs:
@@ -219,11 +230,20 @@ export function normalizePlatformConfig(
 }
 
 export function getEffectiveUserPlan(
-  user: Pick<StoredUser, 'plan' | 'proTrialExpiresAtMs'> | undefined,
+  user:
+    | Pick<StoredUser, 'plan' | 'proTrialExpiresAtMs' | 'businessTrialExpiresAtMs'>
+    | undefined,
   now = Date.now(),
-  globalProTrialExpiresAtMs?: number | null
+  globalProTrialExpiresAtMs?: number | null,
+  globalBusinessTrialExpiresAtMs?: number | null
 ): WorkspacePlanTier {
-  if (user?.plan === 'business') {
+  if (
+    user?.plan === 'business' ||
+    (user?.businessTrialExpiresAtMs ?? 0) > now ||
+    (user &&
+      typeof globalBusinessTrialExpiresAtMs === 'number' &&
+      globalBusinessTrialExpiresAtMs > now)
+  ) {
     return 'business';
   }
   if (
@@ -236,6 +256,22 @@ export function getEffectiveUserPlan(
     return 'pro';
   }
   return 'starter';
+}
+
+export function getEffectiveBusinessTrialExpiresAtMs(
+  user: Pick<StoredUser, 'plan' | 'businessTrialExpiresAtMs'> | undefined,
+  now = Date.now(),
+  globalBusinessTrialExpiresAtMs?: number | null
+): number | undefined {
+  if (!user || user.plan === 'business') return undefined;
+  const effective = Math.max(
+    user.businessTrialExpiresAtMs ?? 0,
+    typeof globalBusinessTrialExpiresAtMs === 'number' &&
+      globalBusinessTrialExpiresAtMs > now
+      ? globalBusinessTrialExpiresAtMs
+      : 0
+  );
+  return effective > now ? effective : undefined;
 }
 
 export function getEffectiveProTrialExpiresAtMs(
@@ -360,7 +396,7 @@ export function syncUserCreditBuckets(
   if (user.id === OFFICIAL_SYSTEM_USER_ID) return false;
   const cfg = normalizePlatformConfig(store.platformConfig);
   const promoCap = Math.max(0, cfg.freePromoCreditCap || FREE_PROMO_CREDIT_CAP);
-  const total = Math.max(0, Math.floor(user.creditsBalance ?? 0));
+  const total = Math.max(0, roundCreditAmount(user.creditsBalance ?? 0));
   let dirty = false;
 
   const hasBuckets =
@@ -399,31 +435,31 @@ export function syncUserCreditBuckets(
     user.redeemedCreditsBalance = redeemed;
     dirty = true;
   } else {
-    let promo = Math.max(0, Math.floor(user.promoCreditsBalance!));
-    let redeemed = Math.max(0, Math.floor(user.redeemedCreditsBalance!));
-    let purchased = Math.max(0, Math.floor(user.purchasedCreditsBalance!));
+    let promo = Math.max(0, roundCreditAmount(user.promoCreditsBalance!));
+    let redeemed = Math.max(0, roundCreditAmount(user.redeemedCreditsBalance!));
+    let purchased = Math.max(0, roundCreditAmount(user.purchasedCreditsBalance!));
 
     if (promo > promoCap) {
-      const overflow = promo - promoCap;
+      const overflow = roundCreditAmount(promo - promoCap);
       promo = promoCap;
-      redeemed += overflow;
+      redeemed = roundCreditAmount(redeemed + overflow);
       dirty = true;
     }
 
-    const bucketSum = promo + redeemed + purchased;
-    if (bucketSum !== total) {
+    const bucketSum = roundCreditAmount(promo + redeemed + purchased);
+    if (Math.abs(bucketSum - total) >= 0.005) {
       if (total > bucketSum) {
-        redeemed += total - bucketSum;
+        redeemed = roundCreditAmount(redeemed + (total - bucketSum));
       } else {
-        let deficit = bucketSum - total;
+        let deficit = roundCreditAmount(bucketSum - total);
         const fromPromo = Math.min(promo, deficit);
-        promo -= fromPromo;
-        deficit -= fromPromo;
+        promo = roundCreditAmount(promo - fromPromo);
+        deficit = roundCreditAmount(deficit - fromPromo);
         const fromRedeemed = Math.min(redeemed, deficit);
-        redeemed -= fromRedeemed;
-        deficit -= fromRedeemed;
+        redeemed = roundCreditAmount(redeemed - fromRedeemed);
+        deficit = roundCreditAmount(deficit - fromRedeemed);
         const fromPurchased = Math.min(purchased, deficit);
-        purchased -= fromPurchased;
+        purchased = roundCreditAmount(purchased - fromPurchased);
       }
       dirty = true;
     }
@@ -456,8 +492,8 @@ export function debitUserBuckets(
   now = Date.now()
 ): void {
   syncUserCreditBuckets(store, user, now);
-  const amount = Math.max(0, Math.floor(rawAmount));
-  if (amount === 0) return;
+  const amount = Math.max(0, roundCreditAmount(rawAmount));
+  if (amount <= 0) return;
 
   let remaining = amount;
   let promo = user.promoCreditsBalance ?? 0;
@@ -466,22 +502,24 @@ export function debitUserBuckets(
 
   // Spend promotional credits first, then redeemed codes/transfers, keeping purchased credits protected longest.
   const takePromo = Math.min(promo, remaining);
-  promo -= takePromo;
-  remaining -= takePromo;
+  promo = roundCreditAmount(promo - takePromo);
+  remaining = roundCreditAmount(remaining - takePromo);
 
   const takeRedeemed = Math.min(redeemed, remaining);
-  redeemed -= takeRedeemed;
-  remaining -= takeRedeemed;
+  redeemed = roundCreditAmount(redeemed - takeRedeemed);
+  remaining = roundCreditAmount(remaining - takeRedeemed);
 
   const takePurchased = Math.min(purchased, remaining);
-  purchased -= takePurchased;
-  remaining -= takePurchased;
+  purchased = roundCreditAmount(purchased - takePurchased);
+  remaining = roundCreditAmount(remaining - takePurchased);
 
   user.promoCreditsBalance = promo;
   user.redeemedCreditsBalance = redeemed;
   user.purchasedCreditsBalance = purchased;
-  user.creditsBalance = promo + redeemed + purchased;
-  user.totalCreditsSpent = (user.totalCreditsSpent ?? 0) + (amount - remaining);
+  user.creditsBalance = roundCreditAmount(promo + redeemed + purchased);
+  user.totalCreditsSpent = roundCreditAmount(
+    (user.totalCreditsSpent ?? 0) + (amount - remaining)
+  );
 }
 
 export function applyMonthlyPromoRefill(
@@ -562,14 +600,22 @@ export function ensureUserCreditsInitialized(
   if (user.id === OFFICIAL_SYSTEM_USER_ID) {
     return false;
   }
-  const globalTrialExpiry =
-    normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
-  const trialUpdated =
+  const normalizedCfg = normalizePlatformConfig(store.platformConfig);
+  const globalTrialExpiry = normalizedCfg.globalProTrialExpiresAtMs;
+  const globalBusinessTrialExpiry = normalizedCfg.globalBusinessTrialExpiresAtMs;
+  const proTrialUpdated =
     user.plan === 'starter' &&
     typeof globalTrialExpiry === 'number' &&
     globalTrialExpiry > now &&
     (user.proTrialExpiresAtMs ?? 0) < globalTrialExpiry;
-  if (trialUpdated) user.proTrialExpiresAtMs = globalTrialExpiry;
+  if (proTrialUpdated) user.proTrialExpiresAtMs = globalTrialExpiry;
+  const businessTrialUpdated =
+    user.plan !== 'business' &&
+    typeof globalBusinessTrialExpiry === 'number' &&
+    globalBusinessTrialExpiry > now &&
+    (user.businessTrialExpiresAtMs ?? 0) < globalBusinessTrialExpiry;
+  if (businessTrialUpdated) user.businessTrialExpiresAtMs = globalBusinessTrialExpiry;
+  const trialUpdated = proTrialUpdated || businessTrialUpdated;
   if (typeof user.creditsInitializedAt === 'number' && user.creditsInitializedAt > 0) {
     if (typeof user.creditsBalance !== 'number' || !Number.isFinite(user.creditsBalance)) {
       user.creditsBalance = 0;
@@ -1294,15 +1340,22 @@ export function redeemCodeForUser(
     );
   }
 
-  const reward = Math.max(1, Math.floor(codeRecord.creditReward));
-  const prevBalance = user.creditsBalance ?? 0;
-  const nextBalance = prevBalance + reward;
+  const reward = Math.max(0.01, roundCreditAmount(codeRecord.creditReward));
+  const prevBalance = roundCreditAmount(user.creditsBalance ?? 0);
+  const nextBalance = roundCreditAmount(prevBalance + reward);
+  const rewardFormatted = formatCreditAmount(reward);
+  const rewardLabel = formatCreditLabel(reward);
+  const nextBalanceFormatted = formatCreditAmount(nextBalance);
 
   codeRecord.usedCount += 1;
   syncUserCreditBuckets(store, user, now);
-  user.redeemedCreditsBalance = (user.redeemedCreditsBalance ?? 0) + reward;
+  user.redeemedCreditsBalance = roundCreditAmount(
+    (user.redeemedCreditsBalance ?? 0) + reward
+  );
   user.creditsBalance = nextBalance;
-  user.totalCreditsReceived = (user.totalCreditsReceived ?? 0) + reward;
+  user.totalCreditsReceived = roundCreditAmount(
+    (user.totalCreditsReceived ?? 0) + reward
+  );
 
   const attempt: StoredRedemptionAttempt = {
     id: makeAttemptId(),
@@ -1312,7 +1365,7 @@ export function redeemCodeForUser(
     username: user.username,
     success: true,
     creditsAwarded: reward,
-    reason: `Redeemed ${reward} credits`,
+    reason: `Redeemed ${rewardLabel}`,
     idempotencyKey: normalizedKey || undefined,
     createdAtMs: now,
   };
@@ -1325,7 +1378,7 @@ export function redeemCodeForUser(
     amount: reward,
     previousBalance: prevBalance,
     newBalance: nextBalance,
-    description: `Redeemed code ${codeRecord.code} (+${reward} credits)`,
+    description: `Redeemed code ${codeRecord.code} (+${rewardLabel})`,
     referenceId: attempt.id,
     idempotencyKey: normalizedKey || undefined,
     createdAtMs: now,
@@ -1340,8 +1393,8 @@ export function redeemCodeForUser(
   createNotification(store, {
     userId: user.id,
     type: 'credit_redeemed',
-    title: `Redeemed +${reward} credits`,
-    message: `Code ${codeRecord.code} added ${reward} credits to your balance. New balance: ${nextBalance}.`,
+    title: `Redeemed +${rewardLabel}`,
+    message: `Code ${codeRecord.code} added ${rewardFormatted} ${reward === 1 ? 'credit' : 'credits'} to your balance. New balance: ${nextBalanceFormatted}.`,
     referenceId: attempt.id,
     now,
   });
@@ -1385,12 +1438,20 @@ export function createRedeemCodesBatch(
   }
 ): { ok: true; codes: StoredRedeemCode[] } | CreditMutationError {
   const now = input.now ?? Date.now();
-  const creditReward = Math.floor(input.creditReward);
+  const creditReward = roundCreditAmount(input.creditReward);
   const maxUses = Math.floor(input.maxUses);
   const maxUsesPerUser = Math.floor(input.maxUsesPerUser);
 
-  if (!Number.isFinite(creditReward) || creditReward < 1 || creditReward > 100_000) {
-    return { ok: false, status: 400, error: 'Credit reward must be between 1 and 100,000.' };
+  if (
+    !Number.isFinite(input.creditReward) ||
+    creditReward < 0.01 ||
+    creditReward > 100_000
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Credit reward must be between 0.01 and 100,000.',
+    };
   }
   if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 100_000) {
     return { ok: false, status: 400, error: 'Max total uses must be at least 1.' };
@@ -1487,9 +1548,17 @@ export function adminAdjustUserCredits(
   }
   ensureUserCreditsInitialized(store, target, now);
 
-  const delta = Math.trunc(input.delta);
-  if (!Number.isInteger(input.delta) || delta === 0 || Math.abs(delta) > 1_000_000) {
-    return { ok: false, status: 400, error: 'Adjustment amount must be a non-zero integer.' };
+  const delta = roundCreditAmount(input.delta);
+  if (
+    !Number.isFinite(input.delta) ||
+    Math.abs(delta) < 0.01 ||
+    Math.abs(delta) > 1_000_000
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Adjustment amount must be a non-zero number (min 0.01, e.g. 0.50).',
+    };
   }
 
   const reason = input.reason.trim().slice(0, 180);
@@ -1497,25 +1566,30 @@ export function adminAdjustUserCredits(
     return { ok: false, status: 400, error: 'Enter a brief audit reason (4+ characters).' };
   }
 
-  const prevBalance = target.creditsBalance ?? 0;
-  const nextBalance = prevBalance + delta;
+  const prevBalance = roundCreditAmount(target.creditsBalance ?? 0);
+  const nextBalance = roundCreditAmount(prevBalance + delta);
   if (nextBalance < 0) {
     return {
       ok: false,
       status: 400,
-      error: `Adjustment would result in negative balance (${nextBalance}). Available: ${prevBalance}.`,
+      error: `Adjustment would result in negative balance (${formatCreditAmount(nextBalance)}). Available: ${formatCreditAmount(prevBalance)}.`,
     };
   }
 
   syncUserCreditBuckets(store, target, now);
   if (delta > 0) {
-    target.redeemedCreditsBalance = (target.redeemedCreditsBalance ?? 0) + delta;
+    target.redeemedCreditsBalance = roundCreditAmount(
+      (target.redeemedCreditsBalance ?? 0) + delta
+    );
     target.creditsBalance = nextBalance;
-    target.totalCreditsReceived = (target.totalCreditsReceived ?? 0) + delta;
+    target.totalCreditsReceived = roundCreditAmount(
+      (target.totalCreditsReceived ?? 0) + delta
+    );
   } else {
     debitUserBuckets(store, target, Math.abs(delta), now);
   }
 
+  const deltaLabel = delta > 0 ? `+${formatCreditAmount(delta)}` : formatCreditAmount(delta);
   const refId =
     input.referenceId?.trim().slice(0, 80) ||
     `adj_${crypto.randomBytes(6).toString('hex')}`;
@@ -1527,7 +1601,7 @@ export function adminAdjustUserCredits(
     amount: delta,
     previousBalance: prevBalance,
     newBalance: nextBalance,
-    description: `Admin adjustment (${delta > 0 ? `+${delta}` : delta}): ${reason}`,
+    description: `Admin adjustment (${deltaLabel}): ${reason}`,
     referenceId: refId,
     createdAtMs: now,
     status: 'completed',
@@ -1540,13 +1614,117 @@ export function adminAdjustUserCredits(
   createNotification(store, {
     userId: target.id,
     type: 'credit_admin_adjustment',
-    title: `Account credit adjustment (${delta > 0 ? `+${delta}` : delta})`,
-    message: `${reason}. New balance: ${nextBalance} credits.`,
+    title: `Account credit adjustment (${deltaLabel})`,
+    message: `${reason}. New balance: ${formatCreditLabel(nextBalance)}.`,
     referenceId: refId,
     now,
   });
 
   return { ok: true, transaction, balance: nextBalance };
+}
+
+export function adminAdjustAllUsersCredits(
+  store: StoreData,
+  input: {
+    adminUserId: string;
+    delta: number;
+    reason: string;
+    referenceId?: string;
+    now?: number;
+  }
+):
+  | {
+      ok: true;
+      delta: number;
+      affectedUsers: number;
+      skippedUsers: number;
+      referenceId: string;
+    }
+  | CreditMutationError {
+  const now = input.now ?? Date.now();
+  const delta = roundCreditAmount(input.delta);
+  if (
+    !Number.isFinite(input.delta) ||
+    Math.abs(delta) < 0.01 ||
+    Math.abs(delta) > 1_000_000
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Adjustment amount must be a non-zero number (min 0.01, e.g. 0.50).',
+    };
+  }
+  const reason = input.reason.trim().slice(0, 180);
+  if (reason.length < 4) {
+    return { ok: false, status: 400, error: 'Enter a brief audit reason (4+ characters).' };
+  }
+
+  const refId =
+    input.referenceId?.trim().slice(0, 80) ||
+    `adj_all_${crypto.randomBytes(6).toString('hex')}`;
+  const deltaLabel = delta > 0 ? `+${formatCreditAmount(delta)}` : formatCreditAmount(delta);
+
+  let affectedUsers = 0;
+  let skippedUsers = 0;
+
+  for (const user of store.users) {
+    if (user.id === OFFICIAL_SYSTEM_USER_ID) continue;
+    ensureUserCreditsInitialized(store, user, now);
+    const prevBalance = roundCreditAmount(user.creditsBalance ?? 0);
+    const nextBalance = roundCreditAmount(prevBalance + delta);
+    if (nextBalance < 0) {
+      skippedUsers += 1;
+      continue;
+    }
+
+    syncUserCreditBuckets(store, user, now);
+    if (delta > 0) {
+      user.redeemedCreditsBalance = roundCreditAmount(
+        (user.redeemedCreditsBalance ?? 0) + delta
+      );
+      user.creditsBalance = nextBalance;
+      user.totalCreditsReceived = roundCreditAmount(
+        (user.totalCreditsReceived ?? 0) + delta
+      );
+    } else {
+      debitUserBuckets(store, user, Math.abs(delta), now);
+    }
+
+    store.creditLedger.unshift({
+      id: makeLedgerId(),
+      userId: user.id,
+      type: 'admin_adjustment',
+      amount: delta,
+      previousBalance: prevBalance,
+      newBalance: nextBalance,
+      description: `Admin drop (${deltaLabel}): ${reason}`,
+      referenceId: refId,
+      createdAtMs: now,
+      status: 'completed',
+      metadata: {
+        adminUserId: input.adminUserId,
+        bulkDrop: true,
+      },
+    });
+
+    createNotification(store, {
+      userId: user.id,
+      type: 'credit_admin_adjustment',
+      title: `Credit drop (${deltaLabel})`,
+      message: `${reason}. New balance: ${formatCreditLabel(nextBalance)}.`,
+      referenceId: refId,
+      now,
+    });
+    affectedUsers += 1;
+  }
+
+  return {
+    ok: true,
+    delta,
+    affectedUsers,
+    skippedUsers,
+    referenceId: refId,
+  };
 }
 
 export function getUserCreditSummary(store: StoreData, userId: string, now = Date.now()) {
@@ -1596,7 +1774,7 @@ export function getUserCreditSummary(store: StoreData, userId: string, now = Dat
       promotionalCap: promoCap,
       redeemed,
       purchased,
-      total: promotional + redeemed + purchased,
+      total: roundCreditAmount(promotional + redeemed + purchased),
       monthlyPromoGrant: cfg.freeMonthlyPromoCredits,
       nextPromoRefillAtMs,
     },

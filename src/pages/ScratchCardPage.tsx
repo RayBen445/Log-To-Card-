@@ -55,7 +55,11 @@ import {
   ScratchPanelShape,
 } from '../services/cardRepository';
 import { apiRedeemCode, createIdempotencyKey } from '../services/creditsApi';
-import { WorkspacePlanTier } from '../types/credits';
+import {
+  formatCreditAmount,
+  formatCreditLabel,
+  WorkspacePlanTier,
+} from '../types/credits';
 import { exportCardToPng } from '../utils/exportCardPng';
 import {
   BrandMark,
@@ -65,6 +69,7 @@ import {
 } from '../components/BrandLogo';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
+import { RedeemVoucherScratchCard } from '../components/RedeemVoucherScratchCard';
 import { ScratchCardCanvas } from '../components/ScratchCardCanvas';
 
 interface ScratchCardPageProps {
@@ -716,21 +721,21 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
 
   useEffect(() => {
     if (!isOwner || !initialRedeemCode || scratchCardId || editingCardId) return;
-    const rewardCopy = initialRedeemReward
-      ? ` (+${initialRedeemReward} credits)`
-      : '';
+    const rewardLabel = initialRedeemReward ? formatCreditLabel(initialRedeemReward) : '';
     setActivePresetId('');
     setRedeemCode(initialRedeemCode);
     setCoverPrompt(
-      initialRedeemReward
-        ? `Scratch to unlock +${initialRedeemReward} credits`
-        : 'Scratch foil to reveal redeem code'
+      rewardLabel
+        ? `Scratch to claim +${rewardLabel}`
+        : 'Scratch foil to unlock your credit code'
     );
     setHeaderBadge(
-      initialRedeemReward ? `+${initialRedeemReward} CREDITS GIFT` : 'REDEEM CODE DROP'
+      rewardLabel ? `+${rewardLabel.toUpperCase()} DROP` : 'REDEEM CODE DROP'
     );
     setRevealMessage(
-      `Your credit gift code is ${initialRedeemCode}${rewardCopy}. Redeem it directly below!`
+      rewardLabel
+        ? `Scratch the metallic strip below, then click the code to claim +${rewardLabel}.`
+        : 'Scratch the metallic strip below, then click the code to redeem instantly.'
     );
     setAttribution('@logtocard · Credits Drop');
     setFoilStyle('brass');
@@ -755,7 +760,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
       setRedeemKey(createIdempotencyKey('scr_rdm'));
       setRedeemResult({
         kind: 'success',
-        text: `Redeemed +${res.creditsAwarded} credits. New balance: ${res.summary.balance} credits.`,
+        text: `Redeemed +${formatCreditLabel(res.creditsAwarded)}. New balance: ${formatCreditLabel(res.summary.balance)}.`,
       });
       onCreditsUpdated?.();
     } catch (err) {
@@ -1192,109 +1197,62 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
             </div>
           </div>
 
-          {/* Centered Museum Reveal Pedestal */}
-          <div className="relative overflow-hidden rounded-3xl border liquid-glass p-5 sm:p-10">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-3xl"
-              style={{ backgroundColor: activeFoilMeta.posterAccent }}
-            />
-            <div className="relative z-10 mx-auto max-w-2xl">
-              <ScratchCardCanvas
-                card={viewerCardState}
-                coverPrompt={loadedCard.coverPrompt}
-                foilStyle={loadedCard.foilStyle}
-                logoVariant={loadedCard.logoVariant}
-                revealed={viewerRevealed}
-                onReveal={handleViewerReveal}
+          {/* Centered Museum Reveal Pedestal (Dedicated Voucher Design for Redeem Code Drops) */}
+          {loadedCard.redeemCode ? (
+            <div className="relative overflow-hidden rounded-3xl border liquid-glass p-4 sm:p-8">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-3xl"
+                style={{ backgroundColor: activeFoilMeta.posterAccent }}
               />
-            </div>
-          </div>
-
-          {viewerRevealed && loadedCard.redeemCode && (
-            <div className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-emerald-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-emerald-400">
-                    <Gift className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-zinc-500">
-                      Unlocked Credit Redeem Code
-                    </div>
-                    <div className="font-mono text-base sm:text-lg font-bold tracking-wider text-zinc-950 dark:text-white truncate">
-                      {loadedCard.redeemCode}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(loadedCard.redeemCode!);
-                      setCopiedRedeemCode(true);
-                      window.setTimeout(() => setCopiedRedeemCode(false), 1600);
-                    }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
-                  >
-                    {copiedRedeemCode ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    {copiedRedeemCode ? 'Copied Code' : 'Copy Code'}
-                  </button>
-                  {isSignedIn ? (
-                    <button
-                      type="button"
-                      disabled={redeemingCode}
-                      onClick={() => void handleViewerRedeemCode(loadedCard.redeemCode!)}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#09090B] px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
-                    >
-                      {redeemingCode ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Gift className="h-3.5 w-3.5" />
-                      )}
-                      {redeemingCode ? 'Redeeming…' : 'Redeem Credits Now'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenCreditsWithCode
-                          ? onOpenCreditsWithCode(loadedCard.redeemCode!)
-                          : onNavigateSignIn()
-                      }
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#09090B] px-4 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
-                    >
-                      <Gift className="h-3.5 w-3.5" />
-                      Sign in to Redeem
-                    </button>
-                  )}
-                </div>
+              <div className="relative z-10">
+                <RedeemVoucherScratchCard
+                  code={loadedCard.redeemCode}
+                  rewardAmount={loadedCard.redeemMeta?.creditReward}
+                  active={loadedCard.redeemMeta?.active ?? true}
+                  remainingUses={loadedCard.redeemMeta?.remainingUses}
+                  expiresAtMs={loadedCard.redeemMeta?.expiresAtMs}
+                  coverPrompt={loadedCard.coverPrompt}
+                  message={loadedCard.revealMessage}
+                  attribution={loadedCard.attribution}
+                  foilStyle={loadedCard.foilStyle}
+                  logoVariant={loadedCard.logoVariant}
+                  revealed={viewerRevealed}
+                  onReveal={handleViewerReveal}
+                  isSignedIn={isSignedIn}
+                  redeeming={redeemingCode}
+                  redeemResult={redeemResult}
+                  onRedeem={() => void handleViewerRedeemCode(loadedCard.redeemCode!)}
+                  onSignInToRedeem={() =>
+                    onOpenCreditsWithCode
+                      ? onOpenCreditsWithCode(loadedCard.redeemCode!)
+                      : onNavigateSignIn()
+                  }
+                  onOpenWallet={
+                    onOpenCreditsWithCode
+                      ? () => onOpenCreditsWithCode(loadedCard.redeemCode!)
+                      : undefined
+                  }
+                />
               </div>
-              {redeemResult && (
-                <div
-                  role={redeemResult.kind === 'error' ? 'alert' : 'status'}
-                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
-                    redeemResult.kind === 'success'
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
-                      : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-                  }`}
-                >
-                  <span>{redeemResult.text}</span>
-                  {onOpenCreditsWithCode && redeemResult.kind === 'success' && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenCreditsWithCode(loadedCard.redeemCode!)}
-                      className="underline underline-offset-2 font-semibold cursor-pointer whitespace-nowrap"
-                    >
-                      View Credit Wallet
-                    </button>
-                  )}
-                </div>
-              )}
+            </div>
+          ) : (
+            <div className="relative overflow-hidden rounded-3xl border liquid-glass p-5 sm:p-10">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-20 blur-3xl"
+                style={{ backgroundColor: activeFoilMeta.posterAccent }}
+              />
+              <div className="relative z-10 mx-auto max-w-2xl">
+                <ScratchCardCanvas
+                  card={viewerCardState}
+                  coverPrompt={loadedCard.coverPrompt}
+                  foilStyle={loadedCard.foilStyle}
+                  logoVariant={loadedCard.logoVariant}
+                  revealed={viewerRevealed}
+                  onReveal={handleViewerReveal}
+                />
+              </div>
             </div>
           )}
 
@@ -2031,19 +1989,38 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                     style={{ backgroundColor: activeFoilOption.posterAccent }}
                   />
 
-                  <div className="relative z-10 w-full max-w-sm sm:max-w-md flex flex-col items-center">
-                    <ScratchCardCanvas
-                      card={studioPreviewCardState}
-                      coverPrompt={coverPrompt}
-                      foilStyle={foilStyle}
-                      logoVariant={logoVariant}
-                      revealed={testRevealed}
-                      onReveal={() => setTestRevealed(true)}
-                      allowReset
-                      onReset={() => setTestRevealed(false)}
-                    />
+                  <div className={`relative z-10 w-full flex flex-col items-center ${isOwner && redeemCode ? 'max-w-xl' : 'max-w-sm sm:max-w-md'}`}>
+                    {isOwner && redeemCode ? (
+                      <RedeemVoucherScratchCard
+                        code={redeemCode}
+                        rewardAmount={initialRedeemReward}
+                        coverPrompt={coverPrompt}
+                        message={revealMessage}
+                        attribution={attribution}
+                        foilStyle={foilStyle}
+                        logoVariant={logoVariant}
+                        revealed={testRevealed}
+                        onReveal={() => setTestRevealed(true)}
+                        allowReset
+                        onReset={() => setTestRevealed(false)}
+                        isPreview
+                      />
+                    ) : (
+                      <ScratchCardCanvas
+                        card={studioPreviewCardState}
+                        coverPrompt={coverPrompt}
+                        foilStyle={foilStyle}
+                        logoVariant={logoVariant}
+                        revealed={testRevealed}
+                        onReveal={() => setTestRevealed(true)}
+                        allowReset
+                        onReset={() => setTestRevealed(false)}
+                      />
+                    )}
                     <p className="mt-3 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Rub across the metallic surface above to simulate recipient scratch reveal
+                      {isOwner && redeemCode
+                        ? 'Voucher preview — recipients scratch the foil strip and click the code directly to redeem'
+                        : 'Rub across the metallic surface above to simulate recipient scratch reveal'}
                     </p>
                   </div>
                 </div>

@@ -24,6 +24,8 @@ import {
   apiOwnerUpdateSelfEntitlements,
 } from '../services/creditsApi';
 import {
+  formatCreditAmount,
+  formatCreditLabel,
   PlatformConfig,
   RedeemCodeRecord,
   RedemptionAttempt,
@@ -72,6 +74,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [lastCreatedCodes, setLastCreatedCodes] = useState<RedeemCodeRecord[]>([]);
 
   // Admin credit adjustment
+  const [adjTarget, setAdjTarget] = useState<'user' | 'all'>('user');
   const [adjUsername, setAdjUsername] = useState('');
   const [adjDelta, setAdjDelta] = useState('');
   const [adjReason, setAdjReason] = useState('');
@@ -101,6 +104,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [unlimitedCreditsEnabled, setUnlimitedCreditsEnabled] = useState(false);
   const [savingOwnerEntitlements, setSavingOwnerEntitlements] = useState(false);
   const [trialDays, setTrialDays] = useState('7');
+  const [trialPlan, setTrialPlan] = useState<'pro' | 'business'>('pro');
   const [trialTarget, setTrialTarget] = useState<'all' | 'users'>('all');
   const [trialIdentifiers, setTrialIdentifiers] = useState('');
   const [grantingTrial, setGrantingTrial] = useState(false);
@@ -260,15 +264,32 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
     setError(null);
     setNotice(null);
     try {
+      const parsedDelta = Number(adjDelta);
       const res = await apiOwnerAdjustCredits(token, {
-        username: adjUsername.trim(),
-        delta: Number(adjDelta),
+        target: adjTarget,
+        username: adjTarget === 'user' ? adjUsername.trim() : undefined,
+        delta: parsedDelta,
         reason: adjReason.trim(),
         referenceId: adjRef.trim() || undefined,
       });
-      setNotice(
-        `Adjusted @${adjUsername.trim().replace(/^@/, '')} (${res.transaction.amount > 0 ? `+${res.transaction.amount}` : res.transaction.amount}). New balance: ${res.balance} credits.`
-      );
+      if (adjTarget === 'all') {
+        const appliedDelta = res.delta ?? parsedDelta;
+        const deltaStr =
+          appliedDelta > 0
+            ? `+${formatCreditAmount(appliedDelta)}`
+            : formatCreditAmount(appliedDelta);
+        setNotice(
+          `Applied ${deltaStr} credit drop to ${res.affectedUsers ?? 0} user(s)${
+            res.skippedUsers ? ` (${res.skippedUsers} skipped to avoid negative balance)` : ''
+          }.`
+        );
+      } else {
+        const amt = res.transaction?.amount ?? parsedDelta;
+        const amtStr = amt > 0 ? `+${formatCreditAmount(amt)}` : formatCreditAmount(amt);
+        setNotice(
+          `Adjusted @${adjUsername.trim().replace(/^@/, '')} (${amtStr}). New balance: ${formatCreditLabel(res.balance ?? 0)}.`
+        );
+      }
       setAdjUsername('');
       setAdjDelta('');
       setAdjReason('');
@@ -369,17 +390,19 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
     try {
       const result = await apiOwnerGrantProTrial(token, {
         target: trialTarget,
+        plan: trialPlan,
         days: Number(trialDays),
         identifiers: trialTarget === 'users' ? identifiers : undefined,
       });
+      const planLabel = trialPlan === 'business' ? 'Business' : 'Pro';
       setNotice(
-        `Granted a ${trialDays}-day Pro trial to ${result.affectedUsers} user${result.affectedUsers === 1 ? '' : 's'}.`
+        `Granted a ${trialDays}-day ${planLabel} trial to ${result.affectedUsers} user${result.affectedUsers === 1 ? '' : 's'}.`
       );
       setTrialIdentifiers('');
       const refreshed = await apiOwnerGetPlatformConfig(token);
       setConfig(refreshed.config);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not grant Pro trial.');
+      setError(err instanceof Error ? err.message : 'Could not grant plan trial.');
     } finally {
       setGrantingTrial(false);
     }
@@ -514,13 +537,30 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 </label>
                 <input
                   type="number"
-                  min={1}
+                  min={0.01}
                   max={100000}
+                  step="0.01"
                   required
                   value={creditReward}
                   onChange={(e) => setCreditReward(e.target.value)}
                   className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                 />
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {['0.50', '1', '5', '10', '20', '50'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCreditReward(preset)}
+                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] cursor-pointer ${
+                        creditReward === preset
+                          ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950'
+                          : 'border-zinc-200 text-zinc-500 hover:text-zinc-900 dark:border-[#27272A] dark:hover:text-white'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>
@@ -713,7 +753,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          +{c.creditReward}
+                          +{formatCreditAmount(c.creditReward)}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums">
                           {c.usedCount} / {c.maxUses}
@@ -784,33 +824,71 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
             )}
           </div>
 
-          {/* Authorized Credit Adjustment Form */}
+          {/* Authorized Credit Adjustment / All-Users Drop Form */}
           <form
             onSubmit={(e) => void handleAdjustCredits(e)}
             className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] space-y-4"
           >
-            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
-              <ShieldCheck className="h-4 w-4 text-zinc-500" />
-              <span>Authorized Credit Adjustment / Transfer Reversal</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
+                <ShieldCheck className="h-4 w-4 text-zinc-500" />
+                <span>Authorized Credit Adjustment / Drop</span>
+              </div>
+              <div
+                role="group"
+                aria-label="Credit drop target"
+                className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setAdjTarget('user')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                    adjTarget === 'user'
+                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  Single User
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjTarget('all')}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer ${
+                    adjTarget === 'all'
+                      ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  All Users
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <input
-                type="text"
-                required
-                value={adjUsername}
-                onChange={(e) => setAdjUsername(e.target.value)}
-                placeholder="@username"
-                className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-              />
-              <input
-                type="number"
-                required
-                step={1}
-                value={adjDelta}
-                onChange={(e) => setAdjDelta(e.target.value)}
-                placeholder="Delta (e.g. +10 or -4)"
-                className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-              />
+              {adjTarget === 'user' ? (
+                <input
+                  type="text"
+                  required
+                  value={adjUsername}
+                  onChange={(e) => setAdjUsername(e.target.value)}
+                  placeholder="@username"
+                  className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              ) : (
+                <div className="flex min-h-[40px] items-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 text-xs font-medium text-zinc-600 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
+                  Every user account
+                </div>
+              )}
+              <div>
+                <input
+                  type="number"
+                  required
+                  step="0.01"
+                  value={adjDelta}
+                  onChange={(e) => setAdjDelta(e.target.value)}
+                  placeholder="Delta (e.g. 0.50 or -4)"
+                  className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
               <input
                 type="text"
                 required
@@ -830,13 +908,30 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
             </div>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                <span>Quick drop:</span>
+                {['0.50', '1', '5', '10'].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setAdjDelta(val)}
+                    className="rounded border border-zinc-200 px-2 py-0.5 font-mono text-[10px] text-zinc-600 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:text-zinc-300 dark:hover:text-white cursor-pointer"
+                  >
+                    +{val}
+                  </button>
+                ))}
+              </div>
               <button
                 type="submit"
                 disabled={adjusting}
                 className="min-h-[40px] rounded-lg bg-[#09090B] px-5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer disabled:opacity-50"
               >
-                {adjusting ? 'Applying...' : 'Apply Credit Adjustment'}
+                {adjusting
+                  ? 'Applying...'
+                  : adjTarget === 'all'
+                    ? 'Drop Credits to All Users'
+                    : 'Apply Credit Adjustment'}
               </button>
             </div>
           </form>
@@ -896,20 +991,42 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         >
           <div className="border-b border-zinc-200 pb-3 dark:border-[#27272A]">
             <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Grant a Pro Trial
+              Grant a Pro or Business Trial
             </h2>
             <p className="mt-1 text-xs text-zinc-500">
-              All-users trials include existing accounts and new sign-ups until the campaign ends. Targeted trials return users to their existing plan when they expire.
+              All-users trials include existing accounts and new sign-ups until the campaign ends. Targeted trials return users or admins to their base plan when they expire.
             </p>
             {config.globalProTrialExpiresAtMs &&
               config.globalProTrialExpiresAtMs > Date.now() && (
                 <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  Current all-user trial ends{' '}
+                  Current all-user Pro trial ends{' '}
                   {new Date(config.globalProTrialExpiresAtMs).toLocaleString()}.
                 </p>
               )}
+            {config.globalBusinessTrialExpiresAtMs &&
+              config.globalBusinessTrialExpiresAtMs > Date.now() && (
+                <p className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  Current all-user Business trial ends{' '}
+                  {new Date(config.globalBusinessTrialExpiresAtMs).toLocaleString()}.
+                </p>
+              )}
           </div>
-          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Plan tier
+              </label>
+              <select
+                value={trialPlan}
+                onChange={(event) =>
+                  setTrialPlan(event.target.value as 'pro' | 'business')
+                }
+                className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              >
+                <option value="pro">Pro (500 cards)</option>
+                <option value="business">Business (2,500 cards &amp; teams)</option>
+              </select>
+            </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Trial length (days)
@@ -936,11 +1053,11 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
                 className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               >
                 <option value="all">All users (including future sign-ups)</option>
-                <option value="users">Selected users</option>
+                <option value="users">Selected users or admins</option>
               </select>
             </div>
             {trialTarget === 'users' && (
-              <div>
+              <div className="sm:col-span-3">
                 <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Usernames or emails (comma or newline separated)
                 </label>
@@ -961,7 +1078,9 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               disabled={grantingTrial}
               className="min-h-10 rounded-lg bg-zinc-950 px-5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] disabled:opacity-50"
             >
-              {grantingTrial ? 'Granting...' : 'Grant Pro Trial'}
+              {grantingTrial
+                ? 'Granting...'
+                : `Grant ${trialPlan === 'business' ? 'Business' : 'Pro'} Trial`}
             </button>
           </div>
         </form>

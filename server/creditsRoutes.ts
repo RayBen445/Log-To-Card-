@@ -1,6 +1,7 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { WorkspacePlanTier } from '../src/types/credits.ts';
 import {
+  adminAdjustAllUsersCredits,
   adminAdjustUserCredits,
   createRedeemCodesBatch,
   createNotification,
@@ -635,15 +636,52 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
       const body = (req.body || {}) as Record<string, unknown>;
       const days = Number(body['days']);
       const target = body['target'];
+      const rawPlan = body['plan'];
+      const trialPlan: 'pro' | 'business' =
+        rawPlan === undefined || rawPlan === 'pro'
+          ? 'pro'
+          : rawPlan === 'business'
+            ? 'business'
+            : ('' as 'pro');
+      if (!trialPlan) {
+        res.status(400).json({ error: 'Trial plan must be pro or business.' });
+        return;
+      }
       if (!Number.isInteger(days) || days < 1 || days > 3650) {
         res.status(400).json({ error: 'Trial duration must be between 1 and 3650 whole days.' });
         return;
       }
 
       const now = Date.now();
+      const actorUsername = req.authUser?.username || 'admin';
       const result = await deps.withStoreLock((store) => {
         if (target === 'all') {
           const currentConfig = normalizePlatformConfig(store.platformConfig);
+          if (trialPlan === 'business') {
+            const expiresAtMs =
+              Math.max(now, currentConfig.globalBusinessTrialExpiresAtMs ?? 0) +
+              days * DAY_MS;
+            store.platformConfig = normalizePlatformConfig({
+              ...currentConfig,
+              globalBusinessTrialExpiresAtMs: expiresAtMs,
+              updatedAtMs: now,
+            });
+            const eligibleUsers = store.users.filter((user) => user.plan !== 'business');
+            for (const user of eligibleUsers) {
+              user.businessTrialExpiresAtMs = Math.max(
+                user.businessTrialExpiresAtMs ?? 0,
+                expiresAtMs
+              );
+              syncUserCardsRetentionOnPlanChange(store, user, now);
+            }
+            return {
+              target: 'all' as const,
+              plan: 'business' as const,
+              expiresAtMs,
+              affectedUsers: eligibleUsers.length,
+            };
+          }
+
           const expiresAtMs =
             Math.max(now, currentConfig.globalProTrialExpiresAtMs ?? 0) +
             days * DAY_MS;
@@ -662,6 +700,7 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
           }
           return {
             target: 'all' as const,
+            plan: 'pro' as const,
             expiresAtMs,
             affectedUsers: eligibleUsers.length,
           };
@@ -701,16 +740,39 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             error: `No account found for: ${missing.join(', ')}`,
           } as const;
         }
-        const eligibleUsers = users.filter(
-          (user): user is StoredUser => Boolean(user && user.plan === 'starter')
+        const eligibleUsers = users.filter((user): user is StoredUser =>
+          Boolean(
+            user &&
+              (trialPlan === 'business'
+                ? user.plan !== 'business'
+                : user.plan === 'starter')
+          )
         );
         for (const user of eligibleUsers) {
-          user.proTrialExpiresAtMs =
-            Math.max(now, user.proTrialExpiresAtMs ?? 0) + days * DAY_MS;
+          if (trialPlan === 'business') {
+            user.businessTrialExpiresAtMs =
+              Math.max(now, user.businessTrialExpiresAtMs ?? 0) + days * DAY_MS;
+          } else {
+            user.proTrialExpiresAtMs =
+              Math.max(now, user.proTrialExpiresAtMs ?? 0) + days * DAY_MS;
+          }
           syncUserCardsRetentionOnPlanChange(store, user, now);
+          createNotification(store, {
+            userId: user.id,
+            type: 'system',
+            title:
+              trialPlan === 'business'
+                ? `${days}-day Business plan trial granted`
+                : `${days}-day Pro plan trial granted`,
+            message: `@${actorUsername} granted you a ${days}-day ${
+              trialPlan === 'business' ? 'Business' : 'Pro'
+            } plan trial.`,
+            now,
+          });
         }
         return {
           target: 'users' as const,
+          plan: trialPlan,
           expiresAtMs: now + days * DAY_MS,
           affectedUsers: eligibleUsers.length,
           usernames: eligibleUsers.map((user) => user.username),
@@ -734,6 +796,7 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         return;
       }
       const body = (req.body || {}) as Record<string, unknown>;
+      const target = body['target'] === 'all' ? 'all' : 'user';
       const username = typeof body['username'] === 'string' ? body['username'] : '';
       const delta = Number(body['delta']);
       const reason = typeof body['reason'] === 'string' ? body['reason'] : '';
@@ -741,6 +804,29 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         typeof body['referenceId'] === 'string' ? body['referenceId'] : undefined;
 
       const adminId = req.authUser.id;
+      if (target === 'all') {
+        const result = await deps.withStoreLock((store) =>
+          adminAdjustAllUsersCredits(store, {
+            adminUserId: adminId,
+            delta,
+            reason,
+            referenceId,
+          })
+        );
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+        res.json({
+          target: 'all',
+          delta: result.delta,
+          affectedUsers: result.affectedUsers,
+          skippedUsers: result.skippedUsers,
+          referenceId: result.referenceId,
+        });
+        return;
+      }
+
       const result = await deps.withStoreLock((store) =>
         adminAdjustUserCredits(store, {
           adminUserId: adminId,
@@ -757,6 +843,7 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
       }
 
       res.json({
+        target: 'user',
         transaction: result.transaction,
         balance: result.balance,
       });

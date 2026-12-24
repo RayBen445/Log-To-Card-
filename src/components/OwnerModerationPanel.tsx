@@ -33,12 +33,14 @@ import {
   apiOwnerModerateUser,
   apiOwnerReviewAppeal,
   apiOwnerSetTeamVerification,
+  apiOwnerSetUserPlan,
   apiOwnerSetUserRole,
   apiOwnerSetUserVerification,
   apiOwnerUpdateReportStatus,
   SafetyReportRecord,
 } from '../services/cardRepository';
 import { OfficialTeamFunction } from '../types/card';
+import { WorkspacePlanTier } from '../types/credits';
 import { UserBadges, VerifiedBadge, officialSealVariant } from './VerifiedBadge';
 
 interface OwnerModerationPanelProps {
@@ -434,6 +436,29 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update verification badge.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSetUserPlan = async (
+    userId: string,
+    nextPlan: WorkspacePlanTier,
+    username: string
+  ) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`plan:${userId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiOwnerSetUserPlan(token, userId, nextPlan);
+      const planLabel =
+        nextPlan === 'business' ? 'Business' : nextPlan === 'pro' ? 'Pro' : 'Free';
+      setNotice(`Updated @${username} to the ${planLabel} plan.`);
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update user plan.');
     } finally {
       setBusyKey(null);
     }
@@ -1301,6 +1326,15 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           Admin
                         </span>
                       ) : null}
+                      {user.plan === 'business' ? (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-300">
+                          Business{user.businessTrialExpiresAtMs ? ' Trial' : ''}
+                        </span>
+                      ) : user.plan === 'pro' ? (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-amber-700 dark:text-amber-300">
+                          Pro{user.proTrialExpiresAtMs ? ' Trial' : ''}
+                        </span>
+                      ) : null}
                       {user.accountStatus !== 'active' && (
                         <span
                           className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
@@ -1338,6 +1372,34 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
 
                   {user.username.toLowerCase() !== 'logtocard' && (
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div
+                        className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                        role="group"
+                        aria-label={`Plan for @${user.username}`}
+                      >
+                        {(['starter', 'pro', 'business'] as const).map((tier) => {
+                          const isCurrent = user.plan === tier && (
+                            (tier === 'business' && !user.businessTrialExpiresAtMs) ||
+                            (tier === 'pro' && !user.proTrialExpiresAtMs) ||
+                            tier === 'starter'
+                          );
+                          return (
+                            <button
+                              key={tier}
+                              type="button"
+                              disabled={busyKey === `plan:${user.id}`}
+                              onClick={() => void handleSetUserPlan(user.id, tier, user.username)}
+                              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                                isCurrent
+                                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                                  : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white'
+                              }`}
+                            >
+                              {tier === 'starter' ? 'Free' : tier === 'pro' ? 'Pro' : 'Business'}
+                            </button>
+                          );
+                        })}
+                      </div>
                       {user.isVerified && (
                         <div className="flex items-center gap-1">
                           <input

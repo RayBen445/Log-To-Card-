@@ -259,12 +259,21 @@ export async function apiOwnerDeleteRedeemCodes(
 export async function apiOwnerAdjustCredits(
   token: string,
   payload: {
-    username: string;
+    target?: 'user' | 'all';
+    username?: string;
     delta: number;
     reason: string;
     referenceId?: string;
   }
-): Promise<{ transaction: CreditTransaction; balance: number }> {
+): Promise<{
+  target?: 'user' | 'all';
+  transaction?: CreditTransaction;
+  balance?: number;
+  delta?: number;
+  affectedUsers?: number;
+  skippedUsers?: number;
+  referenceId?: string;
+}> {
   const res = await fetch('/api/owner/credits/adjust', {
     method: 'POST',
     headers: {
@@ -292,9 +301,15 @@ export interface OwnerSelfEntitlements {
 
 export async function apiOwnerGrantProTrial(
   token: string,
-  payload: { target: 'all' | 'users'; days: number; identifiers?: string[] }
+  payload: {
+    target: 'all' | 'users';
+    days: number;
+    plan?: 'pro' | 'business';
+    identifiers?: string[];
+  }
 ): Promise<{
   target: 'all' | 'users';
+  plan?: 'pro' | 'business';
   expiresAtMs: number;
   affectedUsers: number;
   usernames?: string[];
