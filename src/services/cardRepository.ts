@@ -89,6 +89,7 @@ export interface ServerCard extends CardState {
   ownerIsPro?: boolean;
   ownerIsVerified?: boolean;
   ownerAffiliation?: CreatorAffiliation | null;
+  ownerAffiliations?: CreatorAffiliation[];
   visibility: CardVisibility;
   likedBy?: string[];
   bookmarkedBy?: string[];
@@ -191,6 +192,7 @@ export interface CreatorProfileData {
     closeFriendsCount: number;
     closeFriends: CloseFriendUser[];
     affiliation?: CreatorAffiliation | null;
+    affiliations?: CreatorAffiliation[];
     joinedAt: number;
     publicCount: number;
     publicScratchCount?: number;
@@ -223,7 +225,9 @@ export interface ServerUser {
   featuredCardIds?: string[];
   preferredCardBadge?: CardBadgePreference | null;
   affiliatedTeamId?: string | null;
+  affiliatedTeamIds?: string[];
   affiliation?: CreatorAffiliation | null;
+  affiliations?: CreatorAffiliation[];
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   themePreference?: 'light' | 'dark';
@@ -855,6 +859,7 @@ export async function apiUpdateAccount(
     featuredCardIds?: string[];
     preferredCardBadge?: CardBadgePreference | null;
     affiliatedTeamId?: string | null;
+    affiliatedTeamIds?: string[];
     plan?: WorkspacePlanTier;
     themePreference?: 'light' | 'dark';
     customWatermark?: string;

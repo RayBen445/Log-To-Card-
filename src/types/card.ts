@@ -903,6 +903,60 @@ export function getCardPixelDimensions(
   return { width: 1200, height: 1200 };
 }
 
+export type CardExportResolutionPreset = 'standard' | '4k';
+
+export const CARD_4K_LONG_EDGE_PX = 3840;
+export const CARD_MAX_CANVAS_SIDE_PX = 8192;
+export const CARD_MAX_CANVAS_AREA_PX = 40_000_000;
+
+export function getCardExportDimensions(
+  aspectRatio: CardAspectRatio,
+  custom?: CardCustomDimensions,
+  options?: {
+    scale?: 1 | 2 | 3 | 4;
+    resolutionPreset?: CardExportResolutionPreset;
+  }
+): {
+  baseWidth: number;
+  baseHeight: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
+  is4k: boolean;
+} {
+  const base = getCardPixelDimensions(aspectRatio, custom);
+  if (options?.resolutionPreset === '4k') {
+    const longEdge = Math.max(base.width, base.height);
+    let scaleFactor = CARD_4K_LONG_EDGE_PX / longEdge;
+    const width = Math.round(base.width * scaleFactor);
+    const height = Math.round(base.height * scaleFactor);
+    const area = width * height;
+    if (width > CARD_MAX_CANVAS_SIDE_PX || height > CARD_MAX_CANVAS_SIDE_PX) {
+      scaleFactor *= CARD_MAX_CANVAS_SIDE_PX / Math.max(width, height);
+    } else if (area > CARD_MAX_CANVAS_AREA_PX) {
+      scaleFactor *= Math.sqrt(CARD_MAX_CANVAS_AREA_PX / area);
+    }
+    return {
+      baseWidth: base.width,
+      baseHeight: base.height,
+      width: Math.max(320, Math.round(base.width * scaleFactor)),
+      height: Math.max(320, Math.round(base.height * scaleFactor)),
+      scaleFactor,
+      is4k: true,
+    };
+  }
+  const scale =
+    options?.scale === 4 ? 4 : options?.scale === 3 ? 3 : options?.scale === 2 ? 2 : 1;
+  return {
+    baseWidth: base.width,
+    baseHeight: base.height,
+    width: base.width * scale,
+    height: base.height * scale,
+    scaleFactor: scale,
+    is4k: false,
+  };
+}
+
 export function resolveCardLayout(layout?: Partial<CardLayoutConfig>): CardLayoutConfig {
   return {
     textAlign:

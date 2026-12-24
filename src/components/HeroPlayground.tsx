@@ -54,8 +54,10 @@ import {
   CardState,
   CardTemplate,
   CardThemeId,
+  CARD_MAX_CANVAS_AREA_PX,
+  CARD_MAX_CANVAS_SIDE_PX,
   CardVerticalAlign,
-  getCardPixelDimensions,
+  getCardExportDimensions,
   getQuoteOfTheDay,
   resolveCardLayout,
   TeamMemberRole,
@@ -196,7 +198,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [copyingImage, setCopyingImage] = useState(false);
   const [copyImageSuccess, setCopyImageSuccess] = useState(false);
   const [exportQuality, setExportQuality] = useState(0.92);
-  const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4>(1);
+  const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4 | '4k'>(1);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | 'layer' | null>(null);
@@ -232,13 +234,27 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     }
   }, [isPro, exportScale]);
 
+  useEffect(() => {
+    if (!editingCardId && includeQrStamp) {
+      setIncludeQrStamp(false);
+    }
+  }, [editingCardId, includeQrStamp]);
+
+  const cardQrPath = editingCardId ? `/c/${encodeURIComponent(editingCardId)}` : undefined;
+
   const filteredThemes = useMemo(() => {
     if (collectionTab === 'all') return CARD_THEME_LIST;
     return CARD_THEME_LIST.filter((t) => t.collection === collectionTab);
   }, [collectionTab]);
 
-  const basePx = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
-  const activeScale = isPro ? exportScale : 1;
+  const activeResolution = isPro ? exportScale : 1;
+  const activeScale: 1 | 2 | 3 | 4 = activeResolution === '4k' ? 1 : activeResolution;
+  const activePreset = activeResolution === '4k' ? ('4k' as const) : ('standard' as const);
+  const exportDims = getCardExportDimensions(card.aspectRatio, card.customDimensions, {
+    scale: activeScale,
+    resolutionPreset: activePreset,
+  });
+  const basePx = { width: exportDims.baseWidth, height: exportDims.baseHeight };
   const activeMode = card.mode || 'quote';
 
   const activeWatermarkText = isPro
@@ -259,12 +275,12 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   };
 
   const handleExportImage = async () => {
-    const outputWidth = basePx.width * activeScale;
-    const outputHeight = basePx.height * activeScale;
+    const outputWidth = exportDims.width;
+    const outputHeight = exportDims.height;
     if (
-      outputWidth > 8192 ||
-      outputHeight > 8192 ||
-      outputWidth * outputHeight > 40_000_000
+      outputWidth > CARD_MAX_CANVAS_SIDE_PX ||
+      outputHeight > CARD_MAX_CANVAS_SIDE_PX ||
+      outputWidth * outputHeight > CARD_MAX_CANVAS_AREA_PX
     ) {
       setActionError('Reduce the card dimensions to export at this resolution.');
       return;
@@ -273,27 +289,29 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setIsExporting(true);
     setActionError(null);
     try {
-      const targetLinkPath = editingCardId
-        ? `/c/${encodeURIComponent(editingCardId)}`
-        : card.modeMeta?.ctaUrl?.trim() || '/studio';
-    await exportCardToImage(card, {
-      customWatermark: activeWatermarkText || undefined,
-      brandName: activeBrandName || undefined,
-      brandAccentColor: activeBrandAccent,
-      brandLogoUrl: activeBrandLogo,
-      ownerBadge,
-      scale: isPro ? exportScale : 1,
+      await exportCardToImage(card, {
+        customWatermark: activeWatermarkText || undefined,
+        brandName: activeBrandName || undefined,
+        brandAccentColor: activeBrandAccent,
+        brandLogoUrl: activeBrandLogo,
+        ownerBadge,
+        scale: activeScale,
+        resolutionPreset: activePreset,
         quality: exportQuality,
-        includeQr: includeQrStamp,
-        qrUrl: targetLinkPath,
+        includeQr: includeQrStamp && Boolean(cardQrPath),
+        qrUrl: cardQrPath,
         attributionUrl: '/',
       }, exportFormat);
       setExportedFormat(exportFormat);
       setExportSuccess(true);
       setTimeout(() => setExportSuccess(false), 2000);
       onPromptFeedback();
-    } catch {
-      setActionError(`Unable to export ${exportFormat.toUpperCase()} in this browser.`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : `Unable to export ${exportFormat.toUpperCase()} in this browser.`
+      );
       onPromptFeedback();
     } finally {
       setIsExporting(false);
@@ -304,18 +322,16 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setCopyingImage(true);
     setActionError(null);
     try {
-      const targetLinkPath = editingCardId
-        ? `/c/${encodeURIComponent(editingCardId)}`
-        : card.modeMeta?.ctaUrl?.trim() || '/studio';
-    await copyCardImageToClipboard(card, {
-      customWatermark: activeWatermarkText || undefined,
-      brandName: activeBrandName || undefined,
-      brandAccentColor: activeBrandAccent,
-      brandLogoUrl: activeBrandLogo,
-      ownerBadge,
-      scale: isPro ? exportScale : 1,
-        includeQr: includeQrStamp,
-        qrUrl: targetLinkPath,
+      await copyCardImageToClipboard(card, {
+        customWatermark: activeWatermarkText || undefined,
+        brandName: activeBrandName || undefined,
+        brandAccentColor: activeBrandAccent,
+        brandLogoUrl: activeBrandLogo,
+        ownerBadge,
+        scale: activeScale,
+        resolutionPreset: activePreset,
+        includeQr: includeQrStamp && Boolean(cardQrPath),
+        qrUrl: cardQrPath,
       });
       setCopyImageSuccess(true);
       setTimeout(() => setCopyImageSuccess(false), 2000);
@@ -950,7 +966,8 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     ·
                   </span>
                   <span className="font-mono tabular-nums truncate">
-                    {basePx.width * activeScale} × {basePx.height * activeScale} px
+                    {exportDims.is4k ? '4K HD · ' : ''}
+                    {exportDims.width} × {exportDims.height} px
                   </span>
                 </div>
 
@@ -960,29 +977,42 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     aria-label="Export resolution"
                     className="inline-flex shrink-0 rounded-lg border border-zinc-200/80 liquid-glass-bar p-0.5 dark:border-white/10"
                   >
-                    {([1, 2, 3, 4] as const).map((scaleOpt) => {
-                      const active = activeScale === scaleOpt;
-                      const locked = scaleOpt > 1 && !isPro;
-                      const outputWidth = basePx.width * scaleOpt;
-                      const outputHeight = basePx.height * scaleOpt;
+                    {([1, 2, 3, 4, '4k'] as const).map((scaleOpt) => {
+                      const is4kOpt = scaleOpt === '4k';
+                      const active = activeResolution === scaleOpt;
+                      const locked = scaleOpt !== 1 && !isPro;
+                      const dimsForOpt = getCardExportDimensions(
+                        card.aspectRatio,
+                        card.customDimensions,
+                        is4kOpt
+                          ? { resolutionPreset: '4k' }
+                          : { scale: scaleOpt, resolutionPreset: 'standard' }
+                      );
                       const exceedsCanvasLimit =
-                        outputWidth > 8192 ||
-                        outputHeight > 8192 ||
-                        outputWidth * outputHeight > 40_000_000;
+                        !is4kOpt &&
+                        (dimsForOpt.width > CARD_MAX_CANVAS_SIDE_PX ||
+                          dimsForOpt.height > CARD_MAX_CANVAS_SIDE_PX ||
+                          dimsForOpt.width * dimsForOpt.height > CARD_MAX_CANVAS_AREA_PX);
                       return (
                         <button
-                          key={scaleOpt}
+                          key={String(scaleOpt)}
                           type="button"
                           disabled={exceedsCanvasLimit}
                           title={
                             exceedsCanvasLimit
                               ? 'This resolution is too large for a reliable browser export. Reduce the card dimensions.'
-                              : undefined
+                              : is4kOpt
+                                ? `True 4K HD export (${dimsForOpt.width} × ${dimsForOpt.height} px)`
+                                : `${dimsForOpt.width} × ${dimsForOpt.height} px`
                           }
                           onClick={() => {
                             if (exceedsCanvasLimit) return;
                             if (locked) {
-                              setProPrompt(`${scaleOpt}× high-resolution PNG export requires Pro.`);
+                              setProPrompt(
+                                is4kOpt
+                                  ? '4K HD card export requires Pro.'
+                                  : `${scaleOpt}× high-resolution PNG export requires Pro.`
+                              );
                               return;
                             }
                             setProPrompt(null);
@@ -995,7 +1025,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           }`}
                         >
                           {locked && <Lock className="h-2.5 w-2.5" />}
-                          {scaleOpt}×
+                          {is4kOpt ? '4K HD' : `${scaleOpt}×`}
                         </button>
                       );
                     })}
@@ -1157,13 +1187,37 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                       )}
                       <button
                         type="button"
-                        aria-pressed={includeQrStamp}
-                        onClick={() => setIncludeQrStamp((prev) => !prev)}
-                        title="Stamp a scannable link QR code onto your downloaded image or PDF"
+                        aria-pressed={includeQrStamp && Boolean(cardQrPath)}
+                        aria-disabled={!cardQrPath}
+                        onClick={() => {
+                          if (!cardQrPath) {
+                            setActionError(
+                              'Save this card first so the QR code links directly to this card.'
+                            );
+                            return;
+                          }
+                          setActionError(null);
+                          setIncludeQrStamp((prev) => {
+                            const next = !prev;
+                            if (next && card.visibility !== 'public') {
+                              setActionError(
+                                'Tip: set visibility to Public so anyone scanning this card QR can open it.'
+                              );
+                            }
+                            return next;
+                          });
+                        }}
+                        title={
+                          cardQrPath
+                            ? "Stamp this card's scannable QR code onto your downloaded image or PDF"
+                            : 'Save this card first to attach its card QR code'
+                        }
                         className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                          includeQrStamp
+                          includeQrStamp && cardQrPath
                             ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                            : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800'
+                            : !cardQrPath
+                              ? 'border-zinc-200 bg-white text-zinc-400 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-500'
+                              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800'
                         }`}
                       >
                         <QrCode className="h-3.5 w-3.5" />
@@ -1185,9 +1239,15 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           <Download className="h-4 w-4" />
                           {isExporting
                             ? 'Rendering...'
-                            : activeScale > 1 && exportFormat !== 'pdf' && exportFormat !== 'svg'
-                              ? `Export ${activeScale}× ${exportFormat.toUpperCase()}`
-                              : `Export ${exportFormat.toUpperCase()}`}
+                            : activeResolution === '4k' &&
+                                exportFormat !== 'pdf' &&
+                                exportFormat !== 'svg'
+                              ? `Export 4K HD ${exportFormat.toUpperCase()}`
+                              : activeScale > 1 &&
+                                  exportFormat !== 'pdf' &&
+                                  exportFormat !== 'svg'
+                                ? `Export ${activeScale}× ${exportFormat.toUpperCase()}`
+                                : `Export ${exportFormat.toUpperCase()}`}
                         </>
                       )}
                     </button>

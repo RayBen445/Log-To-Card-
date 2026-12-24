@@ -4,6 +4,7 @@ import {
 } from './brandedQrCode';
 import {
   CARD_THEMES,
+  CardExportResolutionPreset,
   CardFontId,
   CardLayoutConfig,
   CardOwnerBadge,
@@ -11,7 +12,7 @@ import {
   CardState,
   CardShapeElement,
   CardThemeId,
-  getCardPixelDimensions,
+  getCardExportDimensions,
   getCardTextRuns,
   resolveCardLayout,
   sanitizeSafeCardHref,
@@ -298,6 +299,7 @@ export interface RenderCardOptions {
   brandLogoUrl?: string;
   ownerBadge?: CardOwnerBadge;
   scale?: 1 | 2 | 3 | 4;
+  resolutionPreset?: CardExportResolutionPreset;
   dimensionMultiplier?: number;
   format?: 'png' | 'jpg' | 'webp';
   quality?: number;
@@ -313,6 +315,16 @@ interface ExportLinkRegion {
   w: number;
   h: number;
   url: string;
+}
+
+export function resolveCardQrUrl(raw?: string | null): string | null {
+  const safe = sanitizeSafeCardHref(raw);
+  if (!safe) return null;
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://logtocard.kontyra.name.ng';
+  return safe.startsWith('/') ? `${origin}${safe}` : safe;
 }
 
 function resolveAbsoluteActionUrl(raw?: string | null, fallbackPath = '/'): string {
@@ -429,7 +441,11 @@ async function renderCardWithRegions(
     await document.fonts.ready;
   }
 
-  const scale = opts.scale === 4 ? 4 : opts.scale === 3 ? 3 : opts.scale === 2 ? 2 : 1;
+  const exportDims = getCardExportDimensions(card.aspectRatio, card.customDimensions, {
+    scale: opts.scale,
+    resolutionPreset: opts.resolutionPreset,
+  });
+  const effectiveScale = exportDims.scaleFactor;
   const dimensionMultiplier =
     typeof opts.dimensionMultiplier === 'number' &&
     Number.isFinite(opts.dimensionMultiplier) &&
@@ -437,20 +453,21 @@ async function renderCardWithRegions(
     opts.dimensionMultiplier <= 1
       ? opts.dimensionMultiplier
       : 1;
-  const dims = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
-  const width = dims.width;
-  const height = dims.height;
+  const width = exportDims.baseWidth;
+  const height = exportDims.baseHeight;
   const isWide = width > height * 1.15;
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(320, Math.round(width * scale * dimensionMultiplier));
-  canvas.height = Math.max(320, Math.round(height * scale * dimensionMultiplier));
+  canvas.width = Math.max(320, Math.round(width * effectiveScale * dimensionMultiplier));
+  canvas.height = Math.max(320, Math.round(height * effectiveScale * dimensionMultiplier));
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not initialize 2D canvas context');
   }
-  ctx.scale(scale * dimensionMultiplier, scale * dimensionMultiplier);
+  ctx.scale(effectiveScale * dimensionMultiplier, effectiveScale * dimensionMultiplier);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const layout = resolveCardLayout(card.layout);
   const glowFactor = layout.backdropStrength / 50;
@@ -1000,31 +1017,39 @@ async function renderCardWithRegions(
 
   let qrRegion: ExportLinkRegion | undefined;
   if (opts.includeQr) {
-    const absoluteQrUrl = resolveAbsoluteActionUrl(
-      opts.qrUrl || modeMeta.ctaUrl,
-      '/studio'
-    );
+    const absoluteQrUrl = resolveCardQrUrl(opts.qrUrl);
+    if (!absoluteQrUrl) {
+      throw new Error('Save this card first so the QR code links directly to this card.');
+    }
     const qrPalette = deriveScanSafeQrPalette(accentColor, '#FFFFFF');
+    const qrCodeSize = Math.max(
+      116,
+      Math.round(Math.min(width, height) * 0.135)
+    );
+    const qrRenderSize = Math.min(
+      1024,
+      Math.max(512, Math.round(qrCodeSize * effectiveScale * dimensionMultiplier))
+    );
     const qrDataUrl = await generateBrandedQrDataUrl(absoluteQrUrl, {
-      size: 320,
+      size: qrRenderSize,
       fgColor: qrPalette.fgColor,
       fgColorEnd: qrPalette.eyeColor,
       eyeColor: qrPalette.eyeColor,
       bgColor: '#FFFFFF',
-      quietZoneModules: 2,
+      quietZoneModules: 4,
+      cornerRadius: 0,
       logoVariant: 'fan',
     });
     const qrImg = await loadImageForCanvas(qrDataUrl);
     if (qrImg) {
-      const boxPad = 8;
-      const qrCodeSize = Math.round(Math.min(width, height) * 0.115);
+      const boxPad = 10;
       const labelH = 18;
       const boxW = qrCodeSize + boxPad * 2;
       const boxH = qrCodeSize + boxPad * 2 + labelH;
       const boxX = width - outerPad - boxW;
       const boxY = dividerY - boxH - 14;
       ctx.save();
-      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(18, 18, 21, 0.9)';
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(18, 18, 21, 0.92)';
       ctx.strokeStyle = isLight ? 'rgba(24, 22, 19, 0.18)' : 'rgba(255, 255, 255, 0.22)';
       ctx.lineWidth = 1.5;
       roundRectPath(ctx, boxX, boxY, boxW, boxH, 12);
@@ -1034,6 +1059,8 @@ async function renderCardWithRegions(
       ctx.fillStyle = '#FFFFFF';
       roundRectPath(ctx, boxX + boxPad, boxY + boxPad, qrCodeSize, qrCodeSize, 6);
       ctx.fill();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(qrImg, boxX + boxPad, boxY + boxPad, qrCodeSize, qrCodeSize);
 
       ctx.font = `600 11px "JetBrains Mono", monospace`;
@@ -1267,14 +1294,19 @@ export async function renderCardPngForUpload(
   return lastDataUrl;
 }
 
-function buildDownloadFilename(card: CardState, ext: string): string {
+function buildDownloadFilename(
+  card: CardState,
+  ext: string,
+  resolutionPreset?: CardExportResolutionPreset
+): string {
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
   const slug = rawQuote
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 32);
-  return `logtocard-${slug || 'card'}.${ext}`;
+  const suffix = resolutionPreset === '4k' ? '-4k-hd' : '';
+  return `logtocard-${slug || 'card'}${suffix}.${ext}`;
 }
 
 function triggerFileDownload(href: string, filename: string): void {
@@ -1343,7 +1375,10 @@ export async function exportCardToPdf(
   const pdfBlob = doc.output('blob');
   const pdfObjectUrl = URL.createObjectURL(pdfBlob);
   try {
-    triggerFileDownload(pdfObjectUrl, buildDownloadFilename(card, 'pdf'));
+    triggerFileDownload(
+      pdfObjectUrl,
+      buildDownloadFilename(card, 'pdf', baseOptions.resolutionPreset)
+    );
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(pdfObjectUrl), 15000);
   }
@@ -1384,7 +1419,10 @@ export async function exportCardToSvg(
   const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
   const objectUrl = URL.createObjectURL(blob);
   try {
-    triggerFileDownload(objectUrl, buildDownloadFilename(card, 'svg'));
+    triggerFileDownload(
+      objectUrl,
+      buildDownloadFilename(card, 'svg', baseOptions.resolutionPreset)
+    );
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
@@ -1430,7 +1468,10 @@ export async function exportCardToImage(
   }
   const options: RenderCardOptions = { ...baseOptions, format };
   const dataUrl = await renderCardToDataUrl(card, options);
-  triggerFileDownload(dataUrl, buildDownloadFilename(card, format));
+  triggerFileDownload(
+    dataUrl,
+    buildDownloadFilename(card, format, baseOptions.resolutionPreset)
+  );
 }
 
 export async function exportCardToPng(

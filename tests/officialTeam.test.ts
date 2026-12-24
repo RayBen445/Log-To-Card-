@@ -499,7 +499,63 @@ test('creator team affiliation enforces membership/eligibility and updates dynam
     assert.equal(publicCreatorBefore.status, 200);
     assert.equal(publicCreatorBefore.data.creator.affiliation?.teamName, 'Log To Card');
 
-    // Removing the member dynamically clears their public affiliation
+    // Create a second Official team and invite staffcreator so they can affiliate with both
+    const changelogTeamRes = await client.request<{ team: { id: string; slug: string } }>(
+      'POST',
+      '/api/owner/teams/official',
+      {
+        token: owner.token,
+        body: { name: 'Log To Card Changelogs', officialFunction: 'changelogs' },
+      }
+    );
+    assert.equal(changelogTeamRes.status, 201);
+    const changelogTeamId = changelogTeamRes.data.team.id;
+
+    const inviteSecondRes = await client.request('POST', `/api/teams/${changelogTeamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'staffcreator', role: 'editor' },
+    });
+    assert.equal(inviteSecondRes.status, 200);
+
+    // Reject array containing an unverified team
+    const rejectMixed = await client.request<{ error: string }>('PATCH', '/api/account', {
+      token: member.token,
+      body: { affiliatedTeamIds: [officialTeamId, regularRes.data.team.id] },
+    });
+    assert.equal(rejectMixed.status, 403);
+
+    // Select both Official teams at once
+    const setMulti = await client.request<{
+      user: {
+        affiliatedTeamId: string | null;
+        affiliatedTeamIds: string[];
+        affiliation: { teamId: string; teamName: string } | null;
+        affiliations: Array<{ teamId: string; teamName: string; teamSlug: string }>;
+      };
+    }>('PATCH', '/api/account', {
+      token: member.token,
+      body: { affiliatedTeamIds: [officialTeamId, changelogTeamId, officialTeamId] },
+    });
+    assert.equal(setMulti.status, 200);
+    assert.deepEqual(setMulti.data.user.affiliatedTeamIds, [officialTeamId, changelogTeamId]);
+    assert.equal(setMulti.data.user.affiliatedTeamId, officialTeamId);
+    assert.equal(setMulti.data.user.affiliations.length, 2);
+
+    // Public creator profile exposes both affiliations in order
+    const publicCreatorMulti = await client.request<{
+      creator: {
+        affiliation?: { teamName: string } | null;
+        affiliations?: Array<{ teamId: string; teamName: string }>;
+      };
+    }>('GET', '/api/creators/staffcreator');
+    assert.equal(publicCreatorMulti.status, 200);
+    assert.equal(publicCreatorMulti.data.creator.affiliation?.teamName, 'Log To Card');
+    assert.deepEqual(
+      publicCreatorMulti.data.creator.affiliations?.map((a) => a.teamId),
+      [officialTeamId, changelogTeamId]
+    );
+
+    // Removing member from the first team keeps the second affiliation active
     const removeRes = await client.request(
       'DELETE',
       `/api/teams/${officialTeamId}/members/${member.user.id}`,
@@ -507,11 +563,33 @@ test('creator team affiliation enforces membership/eligibility and updates dynam
     );
     assert.equal(removeRes.status, 200);
 
+    const publicCreatorAfterFirst = await client.request<{
+      creator: {
+        affiliation?: { teamId: string; teamName: string } | null;
+        affiliations?: Array<{ teamId: string }>;
+      };
+    }>('GET', '/api/creators/staffcreator');
+    assert.equal(publicCreatorAfterFirst.status, 200);
+    assert.equal(publicCreatorAfterFirst.data.creator.affiliation?.teamId, changelogTeamId);
+    assert.deepEqual(
+      publicCreatorAfterFirst.data.creator.affiliations?.map((a) => a.teamId),
+      [changelogTeamId]
+    );
+
+    // Removing from the second team clears all affiliations
+    const removeSecondRes = await client.request(
+      'DELETE',
+      `/api/teams/${changelogTeamId}/members/${member.user.id}`,
+      { token: owner.token }
+    );
+    assert.equal(removeSecondRes.status, 200);
+
     const publicCreatorAfter = await client.request<{
-      creator: { affiliation?: { teamName: string } | null };
+      creator: { affiliation?: { teamName: string } | null; affiliations?: unknown[] };
     }>('GET', '/api/creators/staffcreator');
     assert.equal(publicCreatorAfter.status, 200);
     assert.equal(publicCreatorAfter.data.creator.affiliation, null);
+    assert.deepEqual(publicCreatorAfter.data.creator.affiliations, []);
   } finally {
     await cleanup();
   }

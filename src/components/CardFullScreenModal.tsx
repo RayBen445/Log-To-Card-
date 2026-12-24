@@ -32,7 +32,16 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [exportFormat, setExportFormat] = useState<CardExportFormat>('png');
+  const [export4k, setExport4k] = useState(false);
   const [includeQr, setIncludeQr] = useState(false);
+
+  const hasCardLink = Boolean(permalinkPath);
+
+  useEffect(() => {
+    if (!open || !hasCardLink) {
+      setIncludeQr(false);
+    }
+  }, [open, hasCardLink, permalinkPath]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,8 +80,9 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
           ownerBadge,
           customWatermark: card.customWatermark,
           scale: 2,
-          includeQr,
-          qrUrl: permalinkPath || card.modeMeta?.ctaUrl || '/studio',
+          resolutionPreset: export4k ? '4k' : 'standard',
+          includeQr: includeQr && hasCardLink,
+          qrUrl: hasCardLink ? permalinkPath : undefined,
           attributionUrl: attributionHref || permalinkPath || '/',
         },
         exportFormat
@@ -158,19 +168,35 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
                   </a>
                 ))}
 
+              {hasCardLink && (
+                <button
+                  type="button"
+                  aria-pressed={includeQr}
+                  onClick={() => setIncludeQr((prev) => !prev)}
+                  title="Stamp this card's QR code onto export"
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+                    includeQr
+                      ? 'border-white bg-white text-zinc-950'
+                      : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-800'
+                  }`}
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  QR
+                </button>
+              )}
+
               <button
                 type="button"
-                aria-pressed={includeQr}
-                onClick={() => setIncludeQr((prev) => !prev)}
-                title="Stamp QR code onto export"
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
-                  includeQr
+                aria-pressed={export4k}
+                onClick={() => setExport4k((prev) => !prev)}
+                title="Export in true 4K HD (3840px long edge)"
+                className={`inline-flex min-h-[34px] items-center rounded-lg border px-2.5 text-xs font-mono font-semibold cursor-pointer whitespace-nowrap ${
+                  export4k
                     ? 'border-white bg-white text-zinc-950'
                     : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-800'
                 }`}
               >
-                <QrCode className="h-3.5 w-3.5" />
-                QR
+                4K HD
               </button>
 
               <select
@@ -193,7 +219,11 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
-                {downloading ? 'Exporting…' : `Export ${exportFormat.toUpperCase()}`}
+                {downloading
+                  ? 'Exporting…'
+                  : export4k
+                    ? `Export 4K HD ${exportFormat.toUpperCase()}`
+                    : `Export ${exportFormat.toUpperCase()}`}
               </button>
 
               <button

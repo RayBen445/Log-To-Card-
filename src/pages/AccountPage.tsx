@@ -38,7 +38,11 @@ import {
   CardBadgePreference,
   TeamWorkspace,
 } from '../types/card';
-import { VerifiedBadge, type BadgeSealVariant } from '../components/VerifiedBadge';
+import {
+  VerifiedBadge,
+  officialSealVariant,
+  type BadgeSealVariant,
+} from '../components/VerifiedBadge';
 import {
   checkUsernameFormat,
   evaluatePasswordChecks,
@@ -78,6 +82,7 @@ interface AccountPageProps {
   isOfficialAccount?: boolean;
   preferredCardBadge?: CardBadgePreference | null;
   affiliatedTeamId?: string | null;
+  affiliatedTeamIds?: string[];
   providerLabel: string | null;
   plan: PlanTier;
   customWatermark: string;
@@ -104,6 +109,7 @@ interface AccountPageProps {
     featuredCardIds?: string[];
     preferredCardBadge?: CardBadgePreference | null;
     affiliatedTeamId?: string | null;
+    affiliatedTeamIds?: string[];
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -142,6 +148,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   isOfficialAccount = false,
   preferredCardBadge: initialPreferredCardBadge = null,
   affiliatedTeamId: initialAffiliatedTeamId = null,
+  affiliatedTeamIds: initialAffiliatedTeamIds,
   providerLabel,
   plan: initialPlan,
   customWatermark: initialWatermark,
@@ -184,7 +191,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [profileCards, setProfileCards] = useState(ownPublicCards);
   const [profileCardsError, setProfileCardsError] = useState<string | null>(null);
   const [sealChoice, setSealChoice] = useState<CardBadgePreference | null>(initialPreferredCardBadge);
-  const [affiliatedTeamId, setAffiliatedTeamId] = useState<string>(initialAffiliatedTeamId || '');
+  const [affiliatedTeamIds, setAffiliatedTeamIds] = useState<string[]>(() =>
+    Array.isArray(initialAffiliatedTeamIds)
+      ? initialAffiliatedTeamIds
+      : initialAffiliatedTeamId
+        ? [initialAffiliatedTeamId]
+        : []
+  );
   const [plan, setPlan] = useState<PlanTier>(initialPlan);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -223,7 +236,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     setFeaturedCardIds(initialFeaturedCardIds);
     setPlan(initialPlan);
     setSealChoice(initialPreferredCardBadge);
-    setAffiliatedTeamId(initialAffiliatedTeamId || '');
   }, [
     initialFullName,
     initialUsername,
@@ -232,7 +244,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     initialFeaturedCardIds,
     initialPlan,
     initialPreferredCardBadge,
-    initialAffiliatedTeamId,
   ]);
 
   const availableCardSeals: Array<{
@@ -288,6 +299,16 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   useEffect(() => {
     setCoverPhotoPosition(initialCoverPhotoPosition);
   }, [initialCoverPhotoPosition]);
+
+  useEffect(() => {
+    setAffiliatedTeamIds(
+      Array.isArray(initialAffiliatedTeamIds)
+        ? initialAffiliatedTeamIds
+        : initialAffiliatedTeamId
+          ? [initialAffiliatedTeamId]
+          : []
+    );
+  }, [initialAffiliatedTeamIds, initialAffiliatedTeamId]);
 
   useEffect(() => {
     if (!selectedTeamId && teams.length > 0) {
@@ -426,7 +447,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         socialLinks,
         featuredCardIds,
         preferredCardBadge: submittedCardSeal,
-        affiliatedTeamId: isServerUser ? affiliatedTeamId || null : undefined,
+        affiliatedTeamId: isServerUser ? affiliatedTeamIds[0] || null : undefined,
+        affiliatedTeamIds: isServerUser ? affiliatedTeamIds : undefined,
         plan,
         customWatermark: cleanedWatermark,
         brandKit: nextBrandKit,
@@ -1158,42 +1180,105 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 
             {isServerUser && (
               <div className="sm:col-span-2">
-                <label
-                  htmlFor="acct-affiliation"
-                  className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-                >
-                  Public Team Affiliation
-                </label>
-                {teams.some((t) => t.isPublic !== false && (Boolean(t.isOfficial) || Boolean(t.isVerified))) ? (
-                  <>
-                    <select
-                      id="acct-affiliation"
-                      value={affiliatedTeamId}
-                      onChange={(e) => setAffiliatedTeamId(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:focus:border-white"
-                    >
-                      <option value="">None (personal profile only)</option>
-                      {teams
-                        .filter(
-                          (t) =>
-                            t.isPublic !== false &&
-                            (Boolean(t.isOfficial) || Boolean(t.isVerified))
-                        )
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.isOfficial ? 'Official Team' : 'Verified Business Team'})
-                          </option>
-                        ))}
-                    </select>
-                    <p className="mt-1.5 text-[11px] text-zinc-500">
-                      Shown as an affiliation link on your public creator profile when you belong to a public Official or Verified Business team.
-                    </p>
-                  </>
-                ) : (
-                  <div className="rounded-lg border border-zinc-200 bg-zinc-100/80 px-3.5 py-2.5 text-xs text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]/60 dark:text-zinc-400">
-                    Join a public Official Team or Verified Business Team to display an affiliation badge on your profile.
-                  </div>
-                )}
+                {(() => {
+                  const eligibleTeams = teams.filter(
+                    (t) =>
+                      t.isPublic !== false &&
+                      (Boolean(t.isOfficial) || Boolean(t.isVerified))
+                  );
+                  const toggleAffiliation = (teamId: string) => {
+                    setAffiliatedTeamIds((prev) => {
+                      if (prev.includes(teamId)) {
+                        return prev.filter((id) => id !== teamId);
+                      }
+                      if (prev.length >= 10) return prev;
+                      return [...prev, teamId];
+                    });
+                  };
+                  return (
+                    <>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                          Public Team Affiliations
+                          {eligibleTeams.length > 0 && (
+                            <span className="ml-1.5 font-mono text-[11px] font-normal text-zinc-500 tabular-nums">
+                              ({affiliatedTeamIds.length} selected)
+                            </span>
+                          )}
+                        </span>
+                        {affiliatedTeamIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setAffiliatedTeamIds([])}
+                            className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+                          >
+                            Clear all
+                          </button>
+                        )}
+                      </div>
+                      {eligibleTeams.length > 0 ? (
+                        <>
+                          <div
+                            role="group"
+                            aria-label="Public Team Affiliations"
+                            className="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-50 dark:divide-[#27272A] dark:border-[#27272A] dark:bg-[#09090B]"
+                          >
+                            {eligibleTeams.map((t) => {
+                              const checked = affiliatedTeamIds.includes(t.id);
+                              const disabled = !checked && affiliatedTeamIds.length >= 10;
+                              return (
+                                <label
+                                  key={t.id}
+                                  className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors ${
+                                    disabled
+                                      ? 'cursor-not-allowed opacity-55'
+                                      : 'cursor-pointer hover:bg-zinc-100/80 dark:hover:bg-zinc-900/60'
+                                  }`}
+                                >
+                                  <span className="flex min-w-0 items-center gap-2.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={disabled}
+                                      onChange={() => toggleAffiliation(t.id)}
+                                      className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-zinc-950 dark:border-zinc-700 dark:accent-white"
+                                    />
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <span className="truncate font-medium text-zinc-950 dark:text-[#FAFAFA]">
+                                        {t.name}
+                                      </span>
+                                      <VerifiedBadge
+                                        variant={
+                                          t.isOfficial
+                                            ? officialSealVariant(t.officialBadge)
+                                            : 'business'
+                                        }
+                                        size={14}
+                                        interactive={false}
+                                      />
+                                    </span>
+                                  </span>
+                                  <span className="shrink-0 text-[11px] text-zinc-500">
+                                    {t.isOfficial ? 'Official Team' : 'Verified Business Team'}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <p className="mt-1.5 text-[11px] text-zinc-500">
+                            Select one or more public Official or Verified Business teams (up to 10)
+                            to display as affiliation links on your public creator profile.
+                          </p>
+                        </>
+                      ) : (
+                        <div className="rounded-lg border border-zinc-200 bg-zinc-100/80 px-3.5 py-2.5 text-xs text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]/60 dark:text-zinc-400">
+                          Join a public Official Team or Verified Business Team to display
+                          affiliation badges on your profile.
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
 

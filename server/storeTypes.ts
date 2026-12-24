@@ -66,8 +66,10 @@ export interface StoredUser {
   verifiedSinceLabel?: string;
   /** Which seal to show on public cards; 'none' hides the seal entirely. Unset = automatic. */
   preferredCardBadge?: 'official' | 'verified' | 'pro' | 'none';
-  /** ID of the eligible Official or Verified Business team shown as the user's public affiliation. */
+  /** ID of the primary eligible Official or Verified Business team shown as the user's public affiliation. */
   affiliatedTeamId?: string | null;
+  /** IDs of eligible Official or Verified Business teams shown as the user's public affiliations. */
+  affiliatedTeamIds?: string[];
   featuredCardIds?: string[];
   closeFriendRequestsEnabled?: boolean;
   closeFriendRemixThreshold?: number;

@@ -1384,6 +1384,7 @@ function MainApp() {
     featuredCardIds?: string[];
     preferredCardBadge?: CardBadgePreference | null;
     affiliatedTeamId?: string | null;
+    affiliatedTeamIds?: string[];
     plan: PlanTier;
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -1987,6 +1988,7 @@ function MainApp() {
               isOfficialAccount={serverUser?.username.toLowerCase() === 'logtocard'}
               preferredCardBadge={serverUser?.preferredCardBadge ?? null}
               affiliatedTeamId={serverUser?.affiliatedTeamId ?? null}
+              affiliatedTeamIds={serverUser?.affiliatedTeamIds}
               providerLabel={providerLabel}
               plan={activePlan}
               customWatermark={activeWatermark}

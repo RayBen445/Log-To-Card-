@@ -26,7 +26,8 @@ import {
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
-import { UserBadges, VerifiedBadge } from '../components/VerifiedBadge';
+import { UserBadges } from '../components/VerifiedBadge';
+import { AffiliationBadges } from '../components/AffiliationBadges';
 import { ReportModal } from '../components/ReportModal';
 import { ShareCreatorCardModal } from '../components/ShareCreatorCardModal';
 import { BrandMark } from '../components/BrandLogo';
@@ -626,6 +627,18 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                             verifiedSinceLabel={creator.verifiedSinceLabel}
                             size={21}
                           />
+                          <AffiliationBadges
+                            affiliations={
+                              creator.affiliations && creator.affiliations.length > 0
+                                ? creator.affiliations
+                                : creator.affiliation
+                                  ? [creator.affiliation]
+                                  : []
+                            }
+                            creatorName={creator.fullName || `@${creator.username}`}
+                            size={20}
+                            onOpenTeamProfile={onOpenTeamProfile}
+                          />
                           {creator.isVerified && creator.verifiedSinceLabel && (
                             <span className="font-sans text-[11px] font-semibold text-blue-300">
                               Verified · {creator.verifiedSinceLabel}
@@ -642,33 +655,6 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                       Joined {new Date(creator.joinedAt).toLocaleDateString()}
                     </span>
                   </div>
-                  {creator.affiliation && creator.username.toLowerCase() !== 'logtocard' && (
-                    <div className="pt-0.5">
-                      <a
-                        href={`/team/${encodeURIComponent(creator.affiliation.teamSlug)}`}
-                        onClick={(event) => {
-                          if (onOpenTeamProfile) {
-                            event.preventDefault();
-                            onOpenTeamProfile(creator.affiliation!.teamSlug);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/90 transition-colors hover:border-white/40 hover:bg-white/20"
-                      >
-                        <Users className="h-3 w-3 text-white/75" />
-                        <span>
-                          Affiliated with{' '}
-                          <span className="font-semibold text-white">
-                            {creator.affiliation.teamName}
-                          </span>
-                        </span>
-                        <VerifiedBadge
-                          variant={creator.affiliation.badgeVariant}
-                          size={14}
-                          interactive={false}
-                        />
-                      </a>
-                    </div>
-                  )}
                   {creator.bio && (
                     <p className="max-w-2xl text-sm leading-relaxed text-white/85">
                       {creator.bio}

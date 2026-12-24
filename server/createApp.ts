@@ -1471,16 +1471,31 @@ function userIsActiveAffiliateMember(user: StoredUser, team: StoredTeam): boolea
   return getTeamMemberRoleForUser(user, team) !== null;
 }
 
-function resolveUserAffiliation(
+const MAX_TEAM_AFFILIATIONS = 10;
+
+function getUserRawAffiliatedTeamIds(user?: StoredUser | null): string[] {
+  if (!user) return [];
+  if (Array.isArray(user.affiliatedTeamIds)) {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const id of user.affiliatedTeamIds) {
+      if (typeof id === 'string') {
+        const clean = id.trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+        }
+      }
+    }
+    return out;
+  }
+  return user.affiliatedTeamId ? [user.affiliatedTeamId] : [];
+}
+
+function buildResolvedAffiliation(
   store: StoreData,
-  user?: StoredUser | null,
-  now = Date.now()
-): ResolvedCreatorAffiliation | null {
-  if (!user || !user.affiliatedTeamId) return null;
-  const team = store.teams.find((t) => t.id === user.affiliatedTeamId);
-  if (!team) return null;
-  if (!isTeamEligibleForAffiliation(store, team, now)) return null;
-  if (!userIsActiveAffiliateMember(user, team)) return null;
+  team: StoredTeam
+): ResolvedCreatorAffiliation {
   const owner = store.users.find((u) => u.id === team.ownerId);
   const isOfficial = isOfficialTeamAccount(team, owner);
   const badgeVariant: ResolvedCreatorAffiliation['badgeVariant'] = isOfficial
@@ -1488,7 +1503,9 @@ function resolveUserAffiliation(
       ? 'officialSilver'
       : 'official'
     : 'business';
-  const officialFunction = isOfficial ? normalizeOfficialTeamFunction(team.officialFunction) : undefined;
+  const officialFunction = isOfficial
+    ? normalizeOfficialTeamFunction(team.officialFunction)
+    : undefined;
   return {
     teamId: team.id,
     teamName: team.name,
@@ -1497,6 +1514,36 @@ function resolveUserAffiliation(
     ...(officialFunction ? { officialFunction } : {}),
     ...(team.avatarUrl ? { avatarUrl: team.avatarUrl } : {}),
   };
+}
+
+function resolveUserAffiliations(
+  store: StoreData,
+  user?: StoredUser | null,
+  now = Date.now()
+): ResolvedCreatorAffiliation[] {
+  if (!user) return [];
+  const rawIds = getUserRawAffiliatedTeamIds(user);
+  if (rawIds.length === 0) return [];
+  const seen = new Set<string>();
+  const resolved: ResolvedCreatorAffiliation[] = [];
+  for (const teamId of rawIds) {
+    const team = store.teams.find((t) => t.id === teamId);
+    if (!team || seen.has(team.id)) continue;
+    if (!isTeamEligibleForAffiliation(store, team, now)) continue;
+    if (!userIsActiveAffiliateMember(user, team)) continue;
+    seen.add(team.id);
+    resolved.push(buildResolvedAffiliation(store, team));
+    if (resolved.length >= MAX_TEAM_AFFILIATIONS) break;
+  }
+  return resolved;
+}
+
+function resolveUserAffiliation(
+  store: StoreData,
+  user?: StoredUser | null,
+  now = Date.now()
+): ResolvedCreatorAffiliation | null {
+  return resolveUserAffiliations(store, user, now)[0] ?? null;
 }
 
 type CardBadgePreference = 'official' | 'verified' | 'pro' | 'none';
@@ -1616,8 +1663,14 @@ function toPublicUser(
   starterStorageLimit = STARTER_SAVED_CARD_LIMIT,
   globalProTrialExpiresAtMs?: number | null,
   businessStorageLimit = BUSINESS_SAVED_CARD_LIMIT,
-  affiliation?: ResolvedCreatorAffiliation | null
+  affiliation?: ResolvedCreatorAffiliation | ResolvedCreatorAffiliation[] | null
 ) {
+  const resolvedAffiliations = Array.isArray(affiliation)
+    ? affiliation
+    : affiliation
+      ? [affiliation]
+      : [];
+  const primaryAffiliation = resolvedAffiliations[0] ?? null;
   const now = Date.now();
   const plan = getEffectiveUserPlan(user, now, globalProTrialExpiresAtMs);
   const proTrialExpiresAtMs =
@@ -1644,8 +1697,10 @@ function toPublicUser(
     socialLinks: user.socialLinks || {},
     featuredCardIds: user.featuredCardIds || [],
     preferredCardBadge: user.preferredCardBadge ?? null,
-    affiliatedTeamId: affiliation ? affiliation.teamId : null,
-    affiliation: affiliation ?? null,
+    affiliatedTeamId: primaryAffiliation ? primaryAffiliation.teamId : null,
+    affiliatedTeamIds: resolvedAffiliations.map((a) => a.teamId),
+    affiliation: primaryAffiliation,
+    affiliations: resolvedAffiliations,
     provider: user.provider,
     hasPassword: Boolean(user.passwordHash),
     plan,
@@ -2774,7 +2829,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         starterStorageLimit: cfg.starterSavedCardLimit,
         globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
         businessStorageLimit: cfg.businessStorageLimit,
-        affiliation: resolveUserAffiliation(store, existing),
+        affiliation: resolveUserAffiliations(store, existing),
       };
     });
 
@@ -2994,7 +3049,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       let starterStorageLimit = currentConfig.starterSavedCardLimit;
       let globalProTrialExpiresAtMs = currentConfig.globalProTrialExpiresAtMs;
       let businessStorageLimit = currentConfig.businessStorageLimit;
-      let affiliation = resolveUserAffiliation(store, user);
+      let affiliation = resolveUserAffiliations(store, user);
       const needsGlobalTrialSync = Boolean(
         user.plan === 'starter' &&
           globalProTrialExpiresAtMs &&
@@ -3014,7 +3069,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             starterStorageLimit: lockedCfg.starterSavedCardLimit,
             globalProTrialExpiresAtMs: lockedCfg.globalProTrialExpiresAtMs,
             businessStorageLimit: lockedCfg.businessStorageLimit,
-            affiliation: resolveUserAffiliation(lockedStore, matched),
+            affiliation: resolveUserAffiliations(lockedStore, matched),
           };
         });
         if (synced.user) user = synced.user;
@@ -3134,7 +3189,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
-          affiliation: resolveUserAffiliation(store, newUser),
+          affiliation: resolveUserAffiliations(store, newUser),
         } as const;
       });
 
@@ -3180,7 +3235,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           cfg.starterSavedCardLimit,
           cfg.globalProTrialExpiresAtMs,
           cfg.businessStorageLimit,
-          resolveUserAffiliation(store, freshUser)
+          resolveUserAffiliations(store, freshUser)
         ),
       });
     }
@@ -3229,7 +3284,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
-          affiliation: resolveUserAffiliation(store, store.users[idx]),
+          affiliation: resolveUserAffiliations(store, store.users[idx]),
         } as const;
       });
       if ('error' in result) {
@@ -3434,11 +3489,58 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           } as const;
         }
         const featuredCardIds = uniqueFeaturedIds.filter((id) => publicCardIds.has(id));
-        let nextAffiliatedTeamId = current.affiliatedTeamId ?? null;
-        if (Object.hasOwn(body, 'affiliatedTeamId')) {
+        let nextAffiliatedTeamIds = getUserRawAffiliatedTeamIds(current);
+        const nowForAffiliation = Date.now();
+        if (Object.hasOwn(body, 'affiliatedTeamIds')) {
+          const rawList = body['affiliatedTeamIds'];
+          if (!Array.isArray(rawList)) {
+            return { errorStatus: 400, error: 'Invalid team affiliation selection.' } as const;
+          }
+          if (rawList.length > MAX_TEAM_AFFILIATIONS) {
+            return {
+              errorStatus: 400,
+              error: `You can display up to ${MAX_TEAM_AFFILIATIONS} team affiliations.`,
+            } as const;
+          }
+          const seenIds = new Set<string>();
+          const validatedIds: string[] = [];
+          for (const rawEntry of rawList) {
+            if (typeof rawEntry !== 'string' || !rawEntry.trim()) {
+              return { errorStatus: 400, error: 'Invalid team affiliation selection.' } as const;
+            }
+            const cleanTarget = rawEntry.trim();
+            const targetTeam = store.teams.find(
+              (t) => t.id === cleanTarget || getTeamSlugBase(t) === cleanTarget.toLowerCase()
+            );
+            if (!targetTeam) {
+              return {
+                errorStatus: 404,
+                error: 'One or more selected affiliation teams were not found.',
+              } as const;
+            }
+            if (!userIsActiveAffiliateMember(current, targetTeam)) {
+              return {
+                errorStatus: 403,
+                error: 'You must be a member of a team to showcase it as your affiliation.',
+              } as const;
+            }
+            if (!isTeamEligibleForAffiliation(store, targetTeam, nowForAffiliation)) {
+              return {
+                errorStatus: 400,
+                error:
+                  'Only public Official Teams and Verified Business Teams can be selected for affiliation.',
+              } as const;
+            }
+            if (!seenIds.has(targetTeam.id)) {
+              seenIds.add(targetTeam.id);
+              validatedIds.push(targetTeam.id);
+            }
+          }
+          nextAffiliatedTeamIds = validatedIds;
+        } else if (Object.hasOwn(body, 'affiliatedTeamId')) {
           const rawAffiliate = body['affiliatedTeamId'];
           if (rawAffiliate === null || rawAffiliate === '') {
-            nextAffiliatedTeamId = null;
+            nextAffiliatedTeamIds = [];
           } else if (typeof rawAffiliate === 'string') {
             const cleanTarget = rawAffiliate.trim();
             const targetTeam = store.teams.find(
@@ -3453,17 +3555,19 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
                 error: 'You must be a member of a team to showcase it as your affiliation.',
               } as const;
             }
-            if (!isTeamEligibleForAffiliation(store, targetTeam, Date.now())) {
+            if (!isTeamEligibleForAffiliation(store, targetTeam, nowForAffiliation)) {
               return {
                 errorStatus: 400,
-                error: 'Only public Official Teams and Verified Business Teams can be selected for affiliation.',
+                error:
+                  'Only public Official Teams and Verified Business Teams can be selected for affiliation.',
               } as const;
             }
-            nextAffiliatedTeamId = targetTeam.id;
+            nextAffiliatedTeamIds = [targetTeam.id];
           } else {
             return { errorStatus: 400, error: 'Invalid team affiliation selection.' } as const;
           }
         }
+        const nextAffiliatedTeamId = nextAffiliatedTeamIds[0] ?? null;
 
         const nextWatermark =
           typeof body['customWatermark'] === 'string'
@@ -3486,6 +3590,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           featuredCardIds,
           preferredCardBadge: nextPreferredCardBadge,
           affiliatedTeamId: nextAffiliatedTeamId,
+          affiliatedTeamIds: nextAffiliatedTeamIds,
           customWatermark: nextBrandKit.watermarkText || nextWatermark,
           brandKit: nextBrandKit,
         };
@@ -3500,7 +3605,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
-          affiliation: resolveUserAffiliation(store, store.users[idx]),
+          affiliation: resolveUserAffiliations(store, store.users[idx]),
         } as const;
       });
       if ('error' in result) {
@@ -3576,7 +3681,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           starterStorageLimit: cfg.starterSavedCardLimit,
           businessStorageLimit: cfg.businessStorageLimit,
           globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
-          affiliation: resolveUserAffiliation(store, store.users[idx]),
+          affiliation: resolveUserAffiliations(store, store.users[idx]),
         } as const;
       });
       if ('error' in result) {
@@ -4146,6 +4251,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
           ownerPreferredBadge: owner?.preferredCardBadge,
           ownerAffiliation: resolveUserAffiliation(store, owner, now),
+          ownerAffiliations: resolveUserAffiliations(store, owner, now),
         };
       });
 
@@ -4168,6 +4274,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
           ownerPreferredBadge: owner?.preferredCardBadge,
           ownerAffiliation: resolveUserAffiliation(store, owner, now),
+          ownerAffiliations: resolveUserAffiliations(store, owner, now),
         };
       });
 
@@ -4207,6 +4314,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
       ownerPreferredBadge: owner?.preferredCardBadge,
       ownerAffiliation: resolveUserAffiliation(store, owner),
+      ownerAffiliations: resolveUserAffiliations(store, owner),
       hasImageSnapshot: Boolean(card.imageKey),
       quote: card.quote,
       author: card.author,
@@ -4959,6 +5067,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             ownerIsOfficial: owner?.username === OFFICIAL_CHANGELOG_USERNAME,
             ownerPreferredBadge: owner?.preferredCardBadge,
             ownerAffiliation: resolveUserAffiliation(store, owner, now),
+            ownerAffiliations: resolveUserAffiliations(store, owner, now),
             quote: card.quote,
             author: card.author,
             theme: card.theme,
@@ -6980,6 +7089,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ownerIsOfficial: cardOwner?.username === OFFICIAL_CHANGELOG_USERNAME,
           ownerPreferredBadge: cardOwner?.preferredCardBadge,
           ownerAffiliation: resolveUserAffiliation(store, cardOwner, now),
+          ownerAffiliations: resolveUserAffiliations(store, cardOwner, now),
         };
       });
 
@@ -7376,6 +7486,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           closeFriendsCount: 0,
           closeFriends: [],
           affiliation: null,
+          affiliations: [],
           accountStatus: effectiveAccountStatus,
         },
         cards: [],
@@ -7387,7 +7498,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const globalTrialExpiry = normalizePlatformConfig(store.platformConfig).globalProTrialExpiresAtMs;
     const isCreatorPro = isPaidPlan(getEffectiveUserPlan(user, now, globalTrialExpiry));
     const isCreatorVerified = isVerifiedUserAccount(user);
-    const creatorAffiliation = resolveUserAffiliation(store, user, now);
+    const creatorAffiliations = resolveUserAffiliations(store, user, now);
+    const creatorAffiliation = creatorAffiliations[0] ?? null;
     const privateTeamIds = new Set(
       store.teams.filter((t) => t.isPublic === false).map((t) => t.id)
     );
@@ -7408,6 +7520,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerIsOfficial: user.username === OFFICIAL_CHANGELOG_USERNAME,
         ownerPreferredBadge: user.preferredCardBadge,
         ownerAffiliation: creatorAffiliation,
+        ownerAffiliations: creatorAffiliations,
       }));
 
     const publicScratchCards = (store.scratchCards || [])
@@ -7427,6 +7540,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownerIsOfficial: user.username === OFFICIAL_CHANGELOG_USERNAME,
         ownerPreferredBadge: user.preferredCardBadge,
         ownerAffiliation: creatorAffiliation,
+        ownerAffiliations: creatorAffiliations,
       }));
 
     const totalLikes = publicCards.reduce((acc, c) => acc + (c.likedBy?.length || 0), 0);
@@ -7445,6 +7559,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         verifiedAtMs: isCreatorVerified ? user.verifiedAtMs || user.createdAt : undefined,
         verifiedSinceLabel: isCreatorVerified ? user.verifiedSinceLabel || undefined : undefined,
         affiliation: creatorAffiliation,
+        affiliations: creatorAffiliations,
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         coverPhotoUrl: user.coverPhotoUrl || '',

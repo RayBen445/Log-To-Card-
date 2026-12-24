@@ -385,7 +385,7 @@ export async function generateBrandedQrDataUrl(
   const fgColor = options.fgColor ?? '#09090B';
   const fgColorEnd = options.fgColorEnd;
   const eyeColor = options.eyeColor ?? fgColor;
-  const quietZone = options.quietZoneModules ?? 2;
+  const quietZone = options.quietZoneModules ?? 4;
   const logoVariant: LogoVariant = options.logoVariant ?? 'fan';
   const showLogo = options.showLogo !== false;
   const cornerRadius = options.cornerRadius ?? Math.round(size * 0.06);
@@ -418,8 +418,8 @@ export async function generateBrandedQrDataUrl(
   }
 
   // Center logo exclusion box (keeps modules cleanly cleared around the emblem)
-  const logoPlateSize = showLogo ? Math.round(size * 0.21) : 0;
-  const logoPadModules = 0.55;
+  const logoPlateSize = showLogo ? Math.round(size * 0.18) : 0;
+  const logoPadModules = 0.5;
   const logoHalf = logoPlateSize / 2 + moduleSize * logoPadModules;
   const center = size / 2;
 

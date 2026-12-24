@@ -32,6 +32,7 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
   const [embedOpen, setEmbedOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<CardExportFormat>('png');
+  const [export4k, setExport4k] = useState(false);
   const [includeQr, setIncludeQr] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -60,6 +61,7 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
         {
           customWatermark: card.customWatermark,
           scale: 2,
+          resolutionPreset: export4k ? '4k' : 'standard',
           includeQr,
           qrUrl: `/c/${encodeURIComponent(card.id)}`,
           attributionUrl: card.ownerUsername
@@ -133,6 +135,19 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
               <QrCode className="size-3.5" />
               QR
             </button>
+            <button
+              type="button"
+              aria-pressed={export4k}
+              onClick={() => setExport4k((v) => !v)}
+              title="Export in true 4K HD (3840px long edge)"
+              className={`inline-flex min-h-9 items-center rounded-lg border px-2.5 text-xs font-mono font-semibold cursor-pointer whitespace-nowrap ${
+                export4k
+                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-zinc-950'
+                  : 'border-zinc-200 text-zinc-800 hover:bg-zinc-50 dark:border-[#27272A] dark:text-zinc-200 dark:hover:bg-[#09090B]'
+              }`}
+            >
+              4K HD
+            </button>
             <select
               aria-label="Download format"
               value={exportFormat}
@@ -152,7 +167,11 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer"
             >
               <Download className="size-3.5" />
-              {exporting ? 'Exporting…' : `Export ${exportFormat.toUpperCase()}`}
+              {exporting
+                ? 'Exporting…'
+                : export4k
+                  ? `Export 4K HD ${exportFormat.toUpperCase()}`
+                  : `Export ${exportFormat.toUpperCase()}`}
             </button>
           </div>
         </div>
