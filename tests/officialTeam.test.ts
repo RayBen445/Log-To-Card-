@@ -163,6 +163,16 @@ test('official team is derived from the primary owner account and locked down', 
     assert.equal(publicTeam.data.team.allowJoinRequests, false);
     assert.equal(publicTeam.data.team.ownerUsername, 'owneruser');
 
+    // Official identity points to the @logtocard account, never the team owner.
+    const identity = await client.request<{
+      account: { username: string } | null;
+      team: { name: string; slug: string } | null;
+    }>('GET', '/api/official-identity');
+    assert.equal(identity.status, 200);
+    assert.equal(identity.data.account?.username, 'logtocard');
+    assert.notEqual(identity.data.account?.username, 'owneruser');
+    assert.equal(identity.data.team?.slug, officialSlug);
+
     // Official team rejects join requests.
     const joinReq = await client.request<{ error: string }>(
       'POST',
@@ -220,6 +230,44 @@ test('official team is derived from the primary owner account and locked down', 
     }>('GET', '/api/owner/teams', { token: owner.token });
     assert.equal(adminTeams.status, 200);
     assert.equal(adminTeams.data.teams.find((t) => t.id === officialTeamId)?.isOfficial, true);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('official identity prefers the @logtocard account and the Log To Card team over other official teams', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'heritageowner',
+      fullName: 'Heritage Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+
+    const kontyraRes = await client.request<{ team: { id: string; slug: string; isOfficial: boolean } }>(
+      'POST',
+      '/api/teams',
+      { token: owner.token, body: { name: 'Kontyra Official' } }
+    );
+    assert.equal(kontyraRes.status, 201);
+    assert.equal(kontyraRes.data.team.isOfficial, true);
+
+    const logToCardRes = await client.request<{ team: { id: string; slug: string; isOfficial: boolean } }>(
+      'POST',
+      '/api/teams',
+      { token: owner.token, body: { name: 'Log To Card' } }
+    );
+    assert.equal(logToCardRes.status, 201);
+    assert.equal(logToCardRes.data.team.isOfficial, true);
+
+    const identity = await client.request<{
+      account: { username: string } | null;
+      team: { name: string; slug: string } | null;
+    }>('GET', '/api/official-identity');
+    assert.equal(identity.status, 200);
+    assert.equal(identity.data.account?.username, 'logtocard');
+    assert.equal(identity.data.team?.slug, 'log-to-card');
+    assert.equal(identity.data.team?.name, 'Log To Card');
   } finally {
     await cleanup();
   }

@@ -1347,7 +1347,8 @@ function isTeamVerifiedAccount(
 }
 
 function isAutoOfficialTeam(team: StoredTeam, owner?: StoredUser | null): boolean {
-  return Boolean(owner && team.ownerId === owner.id && isPrimaryOwnerUser(owner));
+  if (!owner || team.ownerId !== owner.id) return false;
+  return isPrimaryOwnerUser(owner) || owner.id === OFFICIAL_CHANGELOG_USER_ID;
 }
 
 function isOfficialTeamAccount(team: StoredTeam, owner?: StoredUser | null): boolean {
@@ -6612,18 +6613,47 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   });
 
   app.get('/api/official-identity', async (_req: Request, res: Response) => {
-    const store = await readStoreAsync();
+    let store = await readStoreAsync();
+    const hasOfficialAccount = store.users.some(
+      (u) =>
+        u.id === OFFICIAL_CHANGELOG_USER_ID ||
+        u.username.toLowerCase() === OFFICIAL_CHANGELOG_USERNAME
+    );
+    if (!hasOfficialAccount && syncChangelogCardsIntoStore(store)) {
+      store = await withStoreLock((locked) => {
+        syncChangelogCardsIntoStore(locked);
+        return locked;
+      });
+    }
+
+    // The official account is always the @logtocard system account, never the
+    // personal account that happens to own an official team.
+    const officialAccount =
+      store.users.find((u) => u.id === OFFICIAL_CHANGELOG_USER_ID) ||
+      store.users.find((u) => u.username.toLowerCase() === OFFICIAL_CHANGELOG_USERNAME) ||
+      null;
     const findOwner = (team: StoredTeam) => store.users.find((u) => u.id === team.ownerId);
+    const isOfficial = (team: StoredTeam) => isOfficialTeamAccount(team, findOwner(team));
+    const isLogToCardTeam = (team: StoredTeam) => {
+      const slug = getTeamSlugBase(team);
+      return (
+        slug === 'logtocard' ||
+        slug.startsWith('logtocard-') ||
+        slug === 'log-to-card' ||
+        slug.startsWith('log-to-card-')
+      );
+    };
     const officialTeam =
+      store.teams.find(
+        (team) => isOfficial(team) && team.ownerId === OFFICIAL_CHANGELOG_USER_ID
+      ) ||
+      store.teams.find((team) => isOfficial(team) && isLogToCardTeam(team)) ||
       store.teams.find((team) => isAutoOfficialTeam(team, findOwner(team))) ||
-      store.teams.find((team) => isOfficialTeamAccount(team, findOwner(team)));
-    const owner = officialTeam ? findOwner(officialTeam) : undefined;
-    const account =
-      owner || store.users.find((u) => u.id === OFFICIAL_CHANGELOG_USER_ID) || null;
+      store.teams.find(isOfficial);
 
     res.json({
-      account: account
-        ? { username: account.username, fullName: account.fullName || '' }
+      account: officialAccount
+        ? { username: officialAccount.username, fullName: officialAccount.fullName || '' }
         : null,
       team:
         officialTeam && officialTeam.isPublic !== false

@@ -916,20 +916,20 @@ export const DocsPage: React.FC<DocsPageProps> = ({
               <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-xs space-y-1.5 dark:border-[#27272A] dark:bg-[#09090B]">
                 <div><span className="text-zinc-500">Company:</span> <span className="font-medium text-zinc-900 dark:text-zinc-100">Kontyra · Developed by Kontyra Teams</span></div>
                 <div>
-                  <span className="text-zinc-500">Official Studio Account:</span>{' '}
+                  <span className="text-zinc-500">Official Account:</span>{' '}
                   <a
-                    href="/@professor"
+                    href="/@logtocard"
                     onClick={(e) => {
                       if (onOpenCreatorProfile) {
                         e.preventDefault();
-                        onOpenCreatorProfile('professor');
+                        onOpenCreatorProfile('logtocard');
                       }
                     }}
                     className="font-mono font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-600 dark:text-zinc-100 dark:hover:text-zinc-300"
                   >
-                    @professor
+                    @logtocard
                   </a>{' '}
-                  <span className="text-zinc-500">(Kontyra Official)</span>
+                  <span className="text-zinc-500">(LogToCard Official)</span>
                 </div>
                 <div>
                   <span className="text-zinc-500">Founder Account:</span>{' '}
