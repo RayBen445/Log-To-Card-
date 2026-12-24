@@ -239,6 +239,8 @@ export interface StoredTeam {
   verifiedAtMs?: number;
   verifiedByUserId?: string;
   verifiedSinceLabel?: string;
+  /** Present when the platform owner granted the Official team status; holds the chosen seal color. */
+  officialBadge?: 'gold' | 'silver';
   ownerId: string;
   members: StoredTeamMember[];
   brandKit: StoredBrandKit;

@@ -48,6 +48,7 @@ import {
   CardImageLayer,
   CardFontId,
   CardMode,
+  CardOwnerBadge,
   CardPaddingScale,
   CardPatternOverlay,
   CardState,
@@ -87,6 +88,7 @@ interface HeroPlaygroundProps {
   onChange: (next: Partial<CardState>) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   userLabel: string | null;
+  ownerBadge?: CardOwnerBadge;
   plan: PlanTier;
   customWatermark?: string;
   brandKit?: BrandKitConfig;
@@ -123,6 +125,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   onChange,
   inputRef,
   userLabel,
+  ownerBadge,
   plan,
   customWatermark,
   brandKit,
@@ -273,12 +276,13 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       const targetLinkPath = editingCardId
         ? `/c/${encodeURIComponent(editingCardId)}`
         : card.modeMeta?.ctaUrl?.trim() || '/studio';
-      await exportCardToImage(card, {
-        customWatermark: activeWatermarkText || undefined,
-        brandName: activeBrandName || undefined,
-        brandAccentColor: activeBrandAccent,
-        brandLogoUrl: activeBrandLogo,
-        scale: isPro ? exportScale : 1,
+    await exportCardToImage(card, {
+      customWatermark: activeWatermarkText || undefined,
+      brandName: activeBrandName || undefined,
+      brandAccentColor: activeBrandAccent,
+      brandLogoUrl: activeBrandLogo,
+      ownerBadge,
+      scale: isPro ? exportScale : 1,
         quality: exportQuality,
         includeQr: includeQrStamp,
         qrUrl: targetLinkPath,
@@ -303,12 +307,13 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       const targetLinkPath = editingCardId
         ? `/c/${encodeURIComponent(editingCardId)}`
         : card.modeMeta?.ctaUrl?.trim() || '/studio';
-      await copyCardImageToClipboard(card, {
-        customWatermark: activeWatermarkText || undefined,
-        brandName: activeBrandName || undefined,
-        brandAccentColor: activeBrandAccent,
-        brandLogoUrl: activeBrandLogo,
-        scale: isPro ? exportScale : 1,
+    await copyCardImageToClipboard(card, {
+      customWatermark: activeWatermarkText || undefined,
+      brandName: activeBrandName || undefined,
+      brandAccentColor: activeBrandAccent,
+      brandLogoUrl: activeBrandLogo,
+      ownerBadge,
+      scale: isPro ? exportScale : 1,
         includeQr: includeQrStamp,
         qrUrl: targetLinkPath,
       });
@@ -1106,6 +1111,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     brandName={activeBrandName || undefined}
                     brandAccentColor={activeBrandAccent}
                     brandLogoUrl={activeBrandLogo}
+                    ownerBadge={ownerBadge}
                   />
                 </div>
               </div>
@@ -1457,15 +1463,15 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     htmlFor="card-author-input"
                     className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
-                    Author or handle
+                    Author name (no @ needed)
                   </label>
                   <input
                     id="card-author-input"
                     type="text"
                     maxLength={48}
                     value={card.author}
-                    onChange={(e) => onChange({ author: e.target.value })}
-                    placeholder={userLabel || '@username'}
+                    onChange={(e) => onChange({ author: e.target.value.replace(/@/g, '') })}
+                    placeholder={(userLabel || '').replace(/^@+/, '') || 'Your name'}
                     className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
                   />
                 </div>

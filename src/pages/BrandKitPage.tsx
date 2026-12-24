@@ -11,6 +11,7 @@ import {
   CardFontId,
   CardThemeId,
   DEFAULT_BRAND_KIT,
+  stripAttributionAt,
 } from '../types/card';
 
 interface BrandKitPageProps {
@@ -76,7 +77,7 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
     setSaving(true);
     setSaved(false);
     setError(null);
-    const watermark = (brandKit.watermarkText || customWatermark).trim();
+    const watermark = stripAttributionAt(brandKit.watermarkText || customWatermark);
     try {
       await onSave({
         customWatermark: watermark,
@@ -187,15 +188,19 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                   maxLength={48}
                   value={brandKit.watermarkText || customWatermark}
                   onChange={(event) => {
-                    setCustomWatermark(event.target.value);
+                    const next = event.target.value.replace(/@/g, '');
+                    setCustomWatermark(next);
                     setBrandKit((current) => ({
                       ...current,
-                      watermarkText: event.target.value,
+                      watermarkText: next,
                     }));
                   }}
                   placeholder="notes.yourdomain.com"
                   className="w-full min-h-11 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
                 />
+                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
+                  Write your handle or domain without the @ — cards show it as a plain name next to your seal.
+                </p>
               </div>
               <div>
                 <div className="mb-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
@@ -359,7 +364,7 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
               brandLogoUrl={plan === 'pro' || plan === 'business' ? brandKit.logoUrl : undefined}
               card={{
                 quote: 'Ship weekly updates with unmistakable visual clarity.',
-                author: userLabel || '@username',
+                author: stripAttributionAt(userLabel || '') || 'username',
                 theme: brandKit.defaultTheme,
                 font: brandKit.defaultFont,
                 aspectRatio: '1:1',

@@ -1,18 +1,30 @@
 import React from 'react';
+import useSWR from 'swr';
 import { DocPageId } from '../types/routes';
+import { apiGetOfficialIdentity } from '../services/cardRepository';
 import { BrandLogo } from './BrandLogo';
+import { VerifiedBadge, officialSealVariant } from './VerifiedBadge';
 
 interface FooterProps {
   onOpenDoc: (page: DocPageId) => void;
   onOpenScratch?: () => void;
   onOpenCreatorProfile?: (username: string) => void;
+  onOpenTeamProfile?: (teamSlug: string) => void;
 }
+
+const FALLBACK_OFFICIAL_ACCOUNT = 'professor';
 
 export const Footer: React.FC<FooterProps> = ({
   onOpenDoc,
   onOpenScratch,
   onOpenCreatorProfile,
+  onOpenTeamProfile,
 }) => {
+  const { data: officialIdentity } = useSWR('official-identity', apiGetOfficialIdentity);
+  const officialAccountUsername =
+    officialIdentity?.account?.username || FALLBACK_OFFICIAL_ACCOUNT;
+  const officialTeam = officialIdentity?.team || null;
+
   return (
     <footer className="border-t border-zinc-200/80 bg-white dark:border-[#27272A] dark:bg-[#09090B] py-10 sm:py-14 lg:py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -170,18 +182,50 @@ export const Footer: React.FC<FooterProps> = ({
               </li>
               <li>
                 <a
-                  href="/@professor"
+                  href={`/@${officialAccountUsername}`}
                   onClick={(e) => {
                     if (onOpenCreatorProfile) {
                       e.preventDefault();
-                      onOpenCreatorProfile('professor');
+                      onOpenCreatorProfile(officialAccountUsername);
                     }
                   }}
-                  className="inline-block py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                  className="inline-flex items-center gap-1.5 py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
                 >
-                  Official · <span className="font-mono">@professor</span>
+                  <span aria-hidden="true" className="inline-flex">
+                    <VerifiedBadge variant="official" size={14} interactive={false} />
+                  </span>
+                  <span>
+                    Official Account ·{' '}
+                    <span className="font-mono">@{officialAccountUsername}</span>
+                  </span>
                 </a>
               </li>
+              {officialTeam && (
+                <li>
+                  <a
+                    href={`/team/${encodeURIComponent(officialTeam.slug)}`}
+                    onClick={(e) => {
+                      if (onOpenTeamProfile) {
+                        e.preventDefault();
+                        onOpenTeamProfile(officialTeam.slug);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 py-0.5 transition-colors hover:text-zinc-950 dark:hover:text-white"
+                  >
+                    <span aria-hidden="true" className="inline-flex">
+                      <VerifiedBadge
+                        variant={officialSealVariant(officialTeam.badge)}
+                        size={14}
+                        interactive={false}
+                      />
+                    </span>
+                    <span>
+                      Official Team ·{' '}
+                      <span className="font-mono">{officialTeam.name}</span>
+                    </span>
+                  </a>
+                </li>
+              )}
               <li>
                 <a
                   href="/@rayben"

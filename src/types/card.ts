@@ -613,6 +613,19 @@ export interface CardThemeConfig {
   isLight: boolean;
 }
 
+export interface CardOwnerBadge {
+  username?: string;
+  isVerified?: boolean;
+  isPro?: boolean;
+  isOfficial?: boolean;
+  officialBadge?: 'gold' | 'silver';
+}
+
+/** Creator credit renders as a plain name, so drop any @ users type in attribution fields. */
+export function stripAttributionAt(value: string): string {
+  return value.replace(/@/g, '').replace(/[ \t]{2,}/g, ' ').trim();
+}
+
 export interface CardState {
   quote: string;
   author: string;
@@ -626,6 +639,12 @@ export interface CardState {
   imageMedia?: CardMediaConfig;
   showWatermark: boolean;
   customWatermark?: string;
+  /** Owner seal metadata supplied for rendered cards; never part of saved card content. */
+  ownerUsername?: string;
+  ownerIsVerified?: boolean;
+  ownerIsPro?: boolean;
+  ownerIsOfficial?: boolean;
+  ownerOfficialBadge?: 'gold' | 'silver';
   textLayers?: CardTextLayer[];
   shapes?: CardShapeElement[];
   visibility?: CardVisibility;
@@ -753,6 +772,8 @@ export interface TeamWorkspace {
   showMembersPublicly?: boolean;
   allowJoinRequests?: boolean;
   pendingJoinRequestsCount?: number;
+  isOfficial?: boolean;
+  officialBadge?: 'gold' | 'silver';
   isVerified?: boolean;
   verifiedAtMs?: number;
   verifiedSinceLabel?: string;
