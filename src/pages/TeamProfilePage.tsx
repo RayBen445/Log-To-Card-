@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
-import { UserBadges, VerifiedBadge } from '../components/VerifiedBadge';
+import { UserBadges, VerifiedBadge, officialSealVariant } from '../components/VerifiedBadge';
 import {
   apiGetPublicTeam,
   apiGetPublicTeamJoinStatus,
@@ -82,7 +82,7 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
   }, [slug]);
 
   useEffect(() => {
-    if (!isSignedIn || !serverToken || !data) {
+    if (!isSignedIn || !serverToken || !data || data.team.isOfficial) {
       setJoinStatus(null);
       return;
     }
@@ -173,6 +173,9 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
   }
 
   const { team, members, cards } = data;
+  const isOfficial = Boolean(team.isOfficial);
+  const officialBadgeVariant = officialSealVariant(team.officialBadge);
+  const officialTextClass = team.officialBadge === 'silver' ? 'text-slate-200' : 'text-amber-200';
   const coverObjectPosition =
     team.coverPhotoPosition === 'top'
       ? 'object-top'
@@ -194,9 +197,11 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
     Icon: React.ComponentType<{ className?: string }>;
   }>;
 
-  const canSendRequest = joinStatus
-    ? !joinStatus.isMember && joinStatus.requestStatus !== 'pending' && joinStatus.allowJoinRequests
-    : team.allowJoinRequests;
+  const canSendRequest = team.isOfficial
+    ? false
+    : joinStatus
+      ? !joinStatus.isMember && joinStatus.requestStatus !== 'pending' && joinStatus.allowJoinRequests
+      : team.allowJoinRequests;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 space-y-6">
@@ -237,7 +242,13 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
             className={`absolute inset-0 h-full w-full object-cover opacity-50 ${coverObjectPosition}`}
           />
         ) : (
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(100,116,139,0.42),transparent_55%)]" />
+          <div
+            className={`absolute inset-0 ${
+              team.isOfficial
+                ? 'bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.4),transparent_55%)]'
+                : 'bg-[radial-gradient(circle_at_top_right,rgba(100,116,139,0.42),transparent_55%)]'
+            }`}
+          />
         )}
         <div
           className="absolute inset-0 opacity-20"
@@ -256,21 +267,30 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
             <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.14em] text-slate-300">
               <Building2 className="h-3.5 w-3.5 text-slate-400" />
-              <span>Team Workspace</span>
+              <span>{isOfficial ? 'Official Team' : 'Team Workspace'}</span>
               <span className="text-white/30">·</span>
-              <span className="inline-flex items-center gap-1 text-emerald-300">
+              <span className="inline-flex items-center gap-1 text-zinc-200">
                 <Globe className="h-3 w-3" />
                 Public Team
               </span>
             </div>
-            {team.ownerUsername && (
-              <button
-                type="button"
-                onClick={() => onOpenCreatorProfile(team.ownerUsername)}
-                className="text-[11px] text-white/70 hover:text-white hover:underline cursor-pointer"
+            {isOfficial ? (
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${officialTextClass}`}
               >
-                Led by <span className="font-mono text-white">@{team.ownerUsername}</span>
-              </button>
+                <VerifiedBadge variant={officialBadgeVariant} size={14} interactive={false} />
+                Official LogToCard Team
+              </span>
+            ) : (
+              team.ownerUsername && (
+                <button
+                  type="button"
+                  onClick={() => onOpenCreatorProfile(team.ownerUsername)}
+                  className="text-[11px] text-white/70 hover:text-white hover:underline cursor-pointer"
+                >
+                  Led by <span className="font-mono text-white">@{team.ownerUsername}</span>
+                </button>
+              )
             )}
           </div>
 
@@ -291,18 +311,32 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
               <div className="min-w-0 space-y-2">
                 <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
                   <span>{team.name}</span>
-                  {team.isVerified && (
-                    <VerifiedBadge
-                      variant="business"
-                      size={24}
-                      verifiedAtMs={team.verifiedAtMs}
-                      sinceLabel={team.verifiedSinceLabel}
-                    />
+                  {team.isOfficial ? (
+                    <VerifiedBadge variant={officialBadgeVariant} size={24} title="Official Team" />
+                  ) : (
+                    team.isVerified && (
+                      <VerifiedBadge
+                        variant="business"
+                        size={24}
+                        verifiedAtMs={team.verifiedAtMs}
+                        sinceLabel={team.verifiedSinceLabel}
+                      />
+                    )
                   )}
                 </h1>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/75">
                   <span className="font-mono font-medium text-white">/team/{team.slug}</span>
-                  {team.isVerified && (
+                  {team.isOfficial && (
+                    <>
+                      <span aria-hidden="true" className="text-white/40">
+                        ·
+                      </span>
+                      <span className={`font-sans text-[11px] font-semibold ${officialTextClass}`}>
+                        Official LogToCard Team
+                      </span>
+                    </>
+                  )}
+                  {team.isVerified && !team.isOfficial && (
                     <>
                       <span aria-hidden="true" className="text-white/40">
                         ·
@@ -369,10 +403,12 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                   Request to Join
                 </button>
               ) : (
-                <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/15 bg-black/25 px-4 text-xs font-medium text-white/55">
-                  <Lock className="h-3.5 w-3.5" />
-                  Join requests closed
-                </span>
+                !team.isOfficial && (
+                  <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-white/15 bg-black/25 px-4 text-xs font-medium text-white/55">
+                    <Lock className="h-3.5 w-3.5" />
+                    Join requests closed
+                  </span>
+                )
               )}
             </div>
           </div>

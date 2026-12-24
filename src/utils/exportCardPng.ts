@@ -6,6 +6,7 @@ import {
   CARD_THEMES,
   CardFontId,
   CardLayoutConfig,
+  CardOwnerBadge,
   CardTextRangeStylePatch,
   CardState,
   CardShapeElement,
@@ -14,7 +15,13 @@ import {
   getCardTextRuns,
   resolveCardLayout,
   sanitizeSafeCardHref,
+  stripAttributionAt,
 } from '../types/card';
+import {
+  badgeSealFill,
+  officialSealVariant,
+  type BadgeSealVariant,
+} from '../components/VerifiedBadge';
 import { registerAllStoredCustomFonts } from './customFonts';
 
 function getCanvasFontFamily(font: CardFontId, customFontFamily?: string): string {
@@ -283,6 +290,7 @@ export interface RenderCardOptions {
   brandName?: string;
   brandAccentColor?: string;
   brandLogoUrl?: string;
+  ownerBadge?: CardOwnerBadge;
   scale?: 1 | 2 | 3 | 4;
   dimensionMultiplier?: number;
   format?: 'png' | 'jpg' | 'webp';
@@ -938,20 +946,44 @@ async function renderCardWithRegions(
   const footerTextY = height - outerPad - 18;
   const footerAuthor =
     mode === 'greeting' && modeMeta.sender?.trim()
-      ? `From ${modeMeta.sender.trim()}`
-      : card.author.trim();
+      ? `From ${stripAttributionAt(modeMeta.sender)}`
+      : stripAttributionAt(card.author);
+  const ownerBadgeInfo: CardOwnerBadge = {
+    username: opts.ownerBadge?.username ?? card.ownerUsername,
+    isVerified: opts.ownerBadge?.isVerified ?? card.ownerIsVerified,
+    isPro: opts.ownerBadge?.isPro ?? card.ownerIsPro,
+    isOfficial: opts.ownerBadge?.isOfficial ?? card.ownerIsOfficial,
+    officialBadge: opts.ownerBadge?.officialBadge ?? card.ownerOfficialBadge,
+  };
+  const ownerIsOfficial =
+    Boolean(ownerBadgeInfo.isOfficial) ||
+    (ownerBadgeInfo.username || '').trim().toLowerCase() === 'logtocard';
+  const footerSealVariant: BadgeSealVariant | null = ownerIsOfficial
+    ? officialSealVariant(ownerBadgeInfo.officialBadge)
+    : ownerBadgeInfo.isVerified
+      ? 'verified'
+      : ownerBadgeInfo.isPro
+        ? 'pro'
+        : null;
 
   if (footerAuthor) {
     ctx.font = `500 26px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = primaryText;
     ctx.fillText(footerAuthor, outerPad, footerTextY);
+    if (footerSealVariant) {
+      const sealSize = 26;
+      const sealX = outerPad + ctx.measureText(footerAuthor).width + 10;
+      drawSealMark(ctx, sealX, footerTextY - 23, sealSize, badgeSealFill(footerSealVariant));
+    }
   } else {
     ctx.font = `500 24px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = secondaryText;
     ctx.fillText('Captured note', outerPad, footerTextY);
   }
 
-  const permanentAttribution = card.customWatermark || 'LogToCard · Kontyra';
+  const permanentAttribution =
+    stripAttributionAt(opts.customWatermark || card.customWatermark || '') ||
+    'LogToCard · Kontyra';
   ctx.font = `500 21px "JetBrains Mono", monospace`;
   ctx.fillStyle = isLight ? 'rgba(24, 22, 19, 0.58)' : 'rgba(255, 255, 255, 0.58)';
   const wmWidth = ctx.measureText(permanentAttribution).width;
@@ -1168,6 +1200,32 @@ async function renderCardWithRegions(
   };
 }
 
+function drawSealMark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  fill: string
+): void {
+  const radius = size / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x + radius, y + radius, radius, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = Math.max(1.5, size * 0.1);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.27, y + size * 0.52);
+  ctx.lineTo(x + size * 0.44, y + size * 0.68);
+  ctx.lineTo(x + size * 0.74, y + size * 0.33);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export async function renderCardToDataUrl(
   card: CardState,
   customWatermarkOrOptions?: string | RenderCardOptions
@@ -1246,7 +1304,7 @@ export async function exportCardToPdf(
   doc.setProperties({
     title: card.quote.trim().slice(0, 120) || 'LogToCard Card',
     subject: 'Clickable Editorial Card · LogToCard by Kontyra',
-    author: card.author.trim() || 'Kontyra Teams',
+    author: stripAttributionAt(card.author) || 'Kontyra Teams',
     creator: 'LogToCard · Kontyra',
   });
   doc.addImage(
@@ -1276,7 +1334,13 @@ export async function exportCardToPdf(
     doc.link(q.x, q.y, q.w, q.h, { url: q.url });
   }
 
-  doc.save(buildDownloadFilename(card, 'pdf'));
+  const pdfBlob = doc.output('blob');
+  const pdfObjectUrl = URL.createObjectURL(pdfBlob);
+  try {
+    triggerFileDownload(pdfObjectUrl, buildDownloadFilename(card, 'pdf'));
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(pdfObjectUrl), 15000);
+  }
 }
 
 export async function exportCardToSvg(

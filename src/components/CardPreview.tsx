@@ -3,14 +3,17 @@ import { motion } from 'motion/react';
 import {
   CARD_FONTS,
   CARD_THEMES,
+  CardOwnerBadge,
   CardState,
   getCardPixelDimensions,
   getCardTextRuns,
   resolveCardLayout,
   sanitizeSafeCardHref,
+  stripAttributionAt,
 } from '../types/card';
 import { CardShapeView } from './CardShapeView';
 import { MOTION_BASE, MOTION_EASE } from './MotionPrimitives';
+import { VerifiedBadge, officialSealVariant, type BadgeSealVariant } from './VerifiedBadge';
 
 interface CardPreviewProps {
   card: CardState;
@@ -19,6 +22,7 @@ interface CardPreviewProps {
   brandName?: string;
   brandAccentColor?: string;
   brandLogoUrl?: string;
+  ownerBadge?: CardOwnerBadge;
   interactiveLinks?: boolean;
   ctaHref?: string;
   attributionHref?: string;
@@ -58,6 +62,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   brandName,
   brandAccentColor,
   brandLogoUrl,
+  ownerBadge,
   interactiveLinks = false,
   ctaHref,
   attributionHref,
@@ -112,7 +117,19 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
     theme.collection === 'festive' ||
     theme.collection === 'premium';
   const isBoldMono = card.theme === 'bold-monochrome';
-  const customBrandLabel = customWatermark?.trim() || brandName?.trim() || '';
+  const customBrandLabel =
+    stripAttributionAt(customWatermark || '') || stripAttributionAt(brandName || '');
+  const ownerUsername = (ownerBadge?.username ?? card.ownerUsername ?? '').trim();
+  const ownerIsOfficial =
+    Boolean(ownerBadge?.isOfficial ?? card.ownerIsOfficial) ||
+    ownerUsername.toLowerCase() === 'logtocard';
+  const ownerSealVariant: BadgeSealVariant | null = ownerIsOfficial
+    ? officialSealVariant(ownerBadge?.officialBadge ?? card.ownerOfficialBadge)
+    : (ownerBadge?.isVerified ?? card.ownerIsVerified)
+      ? 'verified'
+      : (ownerBadge?.isPro ?? card.ownerIsPro)
+        ? 'pro'
+        : null;
   const activeLogoUrl = card.imageMedia?.logoImageUrl || brandLogoUrl || '';
   const bgImageUrl = card.imageMedia?.backgroundImageUrl || '';
   const overlayOpacity =
@@ -197,8 +214,10 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
 
   const footerPrimaryText =
     mode === 'greeting' && modeMeta.sender?.trim()
-      ? `From ${modeMeta.sender.trim()}`
-      : card.author.trim() || 'Captured note';
+      ? `From ${stripAttributionAt(modeMeta.sender)}`
+      : stripAttributionAt(card.author) || 'Captured note';
+  const footerAttributionLabel =
+    stripAttributionAt(card.customWatermark || '') || 'LogToCard · Kontyra';
 
   const maxCardWidthClass = isWide
     ? 'max-w-[580px]'
@@ -499,19 +518,25 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                   href="/changelog"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
-                  className={`relative z-10 pointer-events-auto text-xs sm:text-sm font-medium truncate min-w-0 underline-offset-4 hover:underline cursor-pointer ${theme.quoteTextClass}`}
+                  className={`relative z-10 pointer-events-auto inline-flex min-w-0 items-center gap-1.5 text-xs sm:text-sm font-medium underline-offset-4 hover:underline cursor-pointer ${theme.quoteTextClass}`}
                 >
-                  {footerPrimaryText}
+                  <span className="truncate">{footerPrimaryText}</span>
+                  {ownerSealVariant && (
+                    <VerifiedBadge variant={ownerSealVariant} size={14} interactive={false} />
+                  )}
                 </a>
               ) : (
                 <span
-                  className={`text-xs sm:text-sm font-medium truncate min-w-0 ${
+                  className={`inline-flex min-w-0 items-center gap-1.5 text-xs sm:text-sm font-medium ${
                     card.author.trim() || (mode === 'greeting' && modeMeta.sender?.trim())
                       ? theme.quoteTextClass
                       : theme.metaTextClass
                   }`}
                 >
-                  {footerPrimaryText}
+                  <span className="truncate">{footerPrimaryText}</span>
+                  {ownerSealVariant && (
+                    <VerifiedBadge variant={ownerSealVariant} size={14} interactive={false} />
+                  )}
                 </span>
               )}
               {interactiveLinks ? (
@@ -523,7 +548,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                     isLight ? 'text-zinc-900/65 hover:text-zinc-950' : 'text-white/60 hover:text-white'
                   }`}
                 >
-                  {card.customWatermark || 'LogToCard · Kontyra'}
+                  {footerAttributionLabel}
                 </a>
               ) : (
                 <span
@@ -531,7 +556,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                     isLight ? 'text-zinc-900/60' : 'text-white/55'
                   }`}
                 >
-                  {card.customWatermark || 'LogToCard · Kontyra'}
+                  {footerAttributionLabel}
                 </span>
               )}
             </motion.div>

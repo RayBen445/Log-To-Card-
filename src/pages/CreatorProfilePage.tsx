@@ -161,8 +161,8 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   useEffect(() => {
     let active = true;
     setCloseFriendStatus(null);
-    if (!isSignedIn || !serverToken) return;
-    void apiGetCloseFriendStatus(serverToken, username)
+  if (!isSignedIn || !serverToken || username.toLowerCase() === 'logtocard') return;
+  void apiGetCloseFriendStatus(serverToken, username)
       .then((status) => {
         if (active) setCloseFriendStatus(status);
       })
@@ -308,6 +308,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
   }
 
   const { creator, cards, scratchCards = [] } = profile;
+  const isOfficialAccount = creator.username.toLowerCase() === 'logtocard';
   if (creator.accountStatus === 'suspended' || creator.accountStatus === 'banned') {
     return (
       <section className="mx-auto w-full max-w-2xl px-4 py-12">
@@ -655,9 +656,10 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               </div>
             </div>
 
-            {(!isOwnProfile ||
-              (isSignedIn && serverToken && closeFriendStatus?.canRecommend) ||
-              Boolean(closeFriendMessage)) && (
+            {!isOfficialAccount &&
+              (!isOwnProfile ||
+                (isSignedIn && serverToken && closeFriendStatus?.canRecommend) ||
+                Boolean(closeFriendMessage)) && (
               <div className="flex flex-wrap items-center gap-2.5 border-t border-white/15 pt-4">
                 {isOwnProfile ? null : isSignedIn && serverToken && closeFriendStatus ? (
                   closeFriendStatus.isCloseFriend ? (
@@ -706,7 +708,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                   </button>
                 )}
 
-                {!isOwnProfile && (
+                {!isOwnProfile && !isOfficialAccount && (
                   <button
                     type="button"
                     onClick={() =>
@@ -796,19 +798,25 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
         </div>
 
         {/* Full-width metrics strip below the cover hero */}
-        <div className="grid grid-cols-3 gap-x-4 gap-y-4 border-t border-zinc-200/80 bg-zinc-50/70 px-5 py-4 sm:grid-cols-6 sm:px-8 dark:border-white/10 dark:bg-[#0E0E11]">
+        <div
+          className={`grid grid-cols-3 gap-x-4 gap-y-4 border-t border-zinc-200/80 bg-zinc-50/70 px-5 py-4 sm:px-8 dark:border-white/10 dark:bg-[#0E0E11] ${
+            isOfficialAccount ? 'sm:grid-cols-5' : 'sm:grid-cols-6'
+          }`}
+        >
           <div>
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Public Cards</div>
             <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
               {creator.publicCount}
             </div>
           </div>
-          <div>
-            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Close Friends</div>
-            <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
-              {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
+          {!isOfficialAccount && (
+            <div>
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Close Friends</div>
+              <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
+                {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
+              </div>
             </div>
-          </div>
+          )}
           <div>
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Likes</div>
             <div className="mt-0.5 text-lg font-bold tabular-nums text-zinc-950 dark:text-white">
@@ -875,22 +883,24 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               {scratchCards.length}
             </span>
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'friends'}
-            onClick={() => setActiveTab('friends')}
-            className={`relative inline-flex min-h-11 items-center gap-1.5 px-3.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 -mb-px ${
-              activeTab === 'friends'
-                ? 'border-zinc-950 text-zinc-950 dark:border-white dark:text-white'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
-            }`}
-          >
-            Close Friends
-            <span className="font-mono text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
-              {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
-            </span>
-          </button>
+          {!isOfficialAccount && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'friends'}
+              onClick={() => setActiveTab('friends')}
+              className={`relative inline-flex min-h-11 items-center gap-1.5 px-3.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 -mb-px ${
+                activeTab === 'friends'
+                  ? 'border-zinc-950 text-zinc-950 dark:border-white dark:text-white'
+                  : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+              }`}
+            >
+              Close Friends
+              <span className="font-mono text-xs tabular-nums text-zinc-400 dark:text-zinc-500">
+                {creator.closeFriendsCount ?? creator.closeFriends?.length ?? 0}
+              </span>
+            </button>
+          )}
         </div>
 
         {activeTab === 'cards' && cards.length > 0 && (
@@ -1073,7 +1083,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
       )}
 
       {/* Close Friends Tab */}
-      {activeTab === 'friends' && (
+      {activeTab === 'friends' && !isOfficialAccount && (
         <div className="mt-6 rounded-2xl border liquid-glass p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">

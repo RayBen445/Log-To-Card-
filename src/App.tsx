@@ -103,12 +103,14 @@ import {
   BrandKitConfig,
   CARD_THEMES,
   CardMode,
+  CardOwnerBadge,
   CardState,
   CardThemeId,
   CardVisibility,
   DEFAULT_BRAND_KIT,
   FolderRecord,
   resolveCardLayout,
+  stripAttributionAt,
   TeamMemberRole,
   TeamWorkspace,
 } from './types/card';
@@ -718,12 +720,26 @@ function MainApp() {
   }, [serverUser?.basePlan, serverUser?.proTrialExpiresAtMs]);
 
   const defaultAuthorHandle = serverUser?.username
-    ? `@${serverUser.username}`
+    ? serverUser.username
     : fbUser?.email
-      ? `@${fbUser.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')}`
+      ? fbUser.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
       : fbUser?.displayName
-        ? `@${fbUser.displayName.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`
+        ? fbUser.displayName.toLowerCase().replace(/[^a-z0-9_]/g, '_')
         : '';
+
+  const studioOwnerBadge: CardOwnerBadge | undefined = serverUser
+    ? {
+        username: serverUser.username,
+        isVerified: Boolean(serverUser.isVerified),
+        isPro: activePlan === 'pro' || activePlan === 'business',
+        isOfficial: serverUser.username.toLowerCase() === 'logtocard',
+      }
+    : fbUser && defaultAuthorHandle
+      ? {
+          username: defaultAuthorHandle,
+          isPro: activePlan === 'pro' || activePlan === 'business',
+        }
+      : undefined;
 
   useEffect(() => {
     if (!defaultAuthorHandle) return;
@@ -731,6 +747,10 @@ function MainApp() {
       const current = prev.author.trim();
       if (!current || current === '@alexrivera') {
         return { ...prev, author: defaultAuthorHandle };
+      }
+      const withoutAt = stripAttributionAt(current);
+      if (withoutAt !== current) {
+        return { ...prev, author: withoutAt };
       }
       return prev;
     });
@@ -806,9 +826,9 @@ function MainApp() {
       setCard((prev) => ({
         ...prev,
         quote: clippedQuote || prev.quote,
-        author: clip.author
-          ? clip.author.slice(0, 48)
-          : defaultAuthorHandle || prev.author,
+  author: clip.author
+    ? stripAttributionAt(clip.author).slice(0, 48)
+    : defaultAuthorHandle || prev.author,
         theme: safeTheme || prev.theme,
         mode: safeMode || (clip.badge || clip.cta ? 'announcement' : prev.mode),
         modeMeta:
@@ -906,8 +926,8 @@ function MainApp() {
   const handleEditCardInStudio = (item: SavedCardRecord) => {
     setEditingCardId(item.id);
     setCard({
-      quote: item.quote,
-      author: item.author,
+  quote: item.quote,
+  author: stripAttributionAt(item.author),
       theme: item.theme,
       font: item.font,
       customFontFamily: item.customFontFamily,
@@ -930,8 +950,8 @@ function MainApp() {
   const handleRemixCard = (source: ServerCard) => {
     setEditingCardId(null);
     setCard({
-      quote: source.quote,
-      author: defaultAuthorHandle || source.author,
+  quote: source.quote,
+  author: defaultAuthorHandle || stripAttributionAt(source.author),
       theme: source.theme,
       font: source.font,
       customFontFamily: source.customFontFamily,
@@ -1103,10 +1123,11 @@ function MainApp() {
 
     let uploadedMedia: { imageKey: string; imageUrl: string } | undefined;
     try {
-      const pngBase64 = await renderCardPngForUpload(cardToSave, {
-        customWatermark: isPaidPlan
-          ? activeBrandKit.watermarkText || activeWatermark
-          : undefined,
+  const pngBase64 = await renderCardPngForUpload(cardToSave, {
+    ownerBadge: studioOwnerBadge,
+    customWatermark: isPaidPlan
+      ? activeBrandKit.watermarkText || activeWatermark
+      : undefined,
         brandName: isPaidPlan ? activeBrandKit.brandName : undefined,
         brandAccentColor: isPaidPlan ? activeBrandKit.accentColor : undefined,
         brandLogoUrl: isPaidPlan ? activeBrandKit.logoUrl : undefined,
@@ -1172,10 +1193,11 @@ function MainApp() {
     const mediaToken = await getMediaToken();
     if (!mediaToken) return;
 
-    const pngBase64 = await renderCardToDataUrl(item, {
-      customWatermark: isPaidPlan
-        ? activeBrandKit.watermarkText || activeWatermark
-        : undefined,
+  const pngBase64 = await renderCardToDataUrl(item, {
+    ownerBadge: studioOwnerBadge,
+    customWatermark: isPaidPlan
+      ? activeBrandKit.watermarkText || activeWatermark
+      : undefined,
       brandName: isPaidPlan ? activeBrandKit.brandName : undefined,
       brandAccentColor: isPaidPlan ? activeBrandKit.accentColor : undefined,
       brandLogoUrl: isPaidPlan ? activeBrandKit.logoUrl : undefined,
@@ -1345,7 +1367,7 @@ function MainApp() {
       const prevHandle = `@${serverUser.username}`;
       const updated = await apiUpdateAccount(serverToken, patch);
       setServerUser(updated);
-      const nextHandle = `@${updated.username}`;
+      const nextHandle = updated.username;
       if (prevHandle !== nextHandle) {
         setCard((prev) =>
           !prev.author.trim() || prev.author.trim() === prevHandle
@@ -1607,9 +1629,10 @@ function MainApp() {
                 accessReady={accessReady}
                 card={card}
                 onChange={handleCardChange}
-                inputRef={quoteInputRef}
-                userLabel={userLabel}
-                plan={activePlan}
+  inputRef={quoteInputRef}
+  userLabel={userLabel}
+  ownerBadge={studioOwnerBadge}
+  plan={activePlan}
                 customWatermark={isPaidPlan ? activeWatermark : undefined}
                 brandKit={activeBrandKit}
                 serverToken={serverToken}
@@ -1994,6 +2017,7 @@ function MainApp() {
           }
           onOpenScratch={() => navigate('scratch')}
           onOpenCreatorProfile={(username) => navigate('profile', { username })}
+          onOpenTeamProfile={(teamSlug) => navigate('team-profile', { teamSlug })}
         />
         <AnimatePresence>
           {showFeedbackNudge && (

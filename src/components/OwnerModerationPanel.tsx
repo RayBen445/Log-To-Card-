@@ -37,7 +37,7 @@ import {
   apiOwnerUpdateReportStatus,
   SafetyReportRecord,
 } from '../services/cardRepository';
-import { UserBadges, VerifiedBadge } from './VerifiedBadge';
+import { UserBadges, VerifiedBadge, officialSealVariant } from './VerifiedBadge';
 
 interface OwnerModerationPanelProps {
   getToken: () => Promise<string | null>;
@@ -59,6 +59,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [teams, setTeams] = useState<AdminManagedTeam[]>([]);
   const [userLabelDrafts, setUserLabelDrafts] = useState<Record<string, string>>({});
   const [teamLabelDrafts, setTeamLabelDrafts] = useState<Record<string, string>>({});
+  const [teamOfficialDrafts, setTeamOfficialDrafts] = useState<Record<string, 'gold' | 'silver'>>({});
   const [threshold, setThreshold] = useState(15);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -427,6 +428,34 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update verification badge.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSetTeamOfficial = async (
+    team: AdminManagedTeam,
+    nextOfficial: boolean,
+    badge?: 'gold' | 'silver'
+  ) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`team-official:${team.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerSetTeamVerification(token, team.id, {
+        isOfficial: nextOfficial,
+        ...(nextOfficial && badge ? { officialBadge: badge } : {}),
+      });
+      setNotice(
+        nextOfficial
+          ? `"${team.name}" is now an Official Team with the ${res.team.officialBadge} seal.`
+          : `Removed official status from "${team.name}".`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update team official status.');
     } finally {
       setBusyKey(null);
     }
@@ -1397,10 +1426,13 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
         <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] sm:p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Team Verification (Business Plan Required)
+              Team Badges &amp; Official Teams
             </h3>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Verified Business Teams display the slate scalloped tick and optional custom label (like 330BC).
+              Verified Business Teams display the silver scalloped tick and an optional custom label
+              (like 330BC). The team owned by the primary platform owner account is always an Official
+              Team, and you can mark any other team official too, choosing a gold or silver official
+              seal.
             </p>
           </div>
           {teams.length === 0 ? (
@@ -1411,7 +1443,13 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
             <div className="space-y-3">
               {teams.map((team) => {
                 const isBusiness = team.ownerPlan === 'business';
-                const busy = busyKey === `team-verify:${team.id}`;
+                const busy =
+                  busyKey === `team-verify:${team.id}` || busyKey === `team-official:${team.id}`;
+                const badgeDraft = teamOfficialDrafts[team.id] ?? team.officialBadge ?? 'gold';
+                const officialToneClass =
+                  team.officialBadge === 'silver'
+                    ? 'border-slate-400/50 bg-slate-500/10 text-slate-700 dark:text-slate-200'
+                    : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300';
                 return (
                   <div
                     key={team.id}
@@ -1422,12 +1460,20 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                         <span className="text-sm font-semibold text-zinc-950 dark:text-white">
                           {team.name}
                         </span>
-                        {team.isVerified && (
+                        {team.isOfficial ? (
                           <VerifiedBadge
-                            variant="business"
+                            variant={officialSealVariant(team.officialBadge)}
                             size={18}
-                            sinceLabel={team.verifiedSinceLabel}
+                            title="Official Team"
                           />
+                        ) : (
+                          team.isVerified && (
+                            <VerifiedBadge
+                              variant="business"
+                              size={18}
+                              sinceLabel={team.verifiedSinceLabel}
+                            />
+                          )
                         )}
                         <span className="font-mono text-xs text-zinc-500">/team/{team.slug}</span>
                         <span
@@ -1448,63 +1494,149 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isBusiness ? (
-                        <>
-                          <input
-                            type="text"
-                            maxLength={24}
-                            value={teamLabelDrafts[team.id] ?? team.verifiedSinceLabel ?? ''}
-                            onChange={(e) =>
-                              setTeamLabelDrafts((prev) => ({ ...prev, [team.id]: e.target.value }))
-                            }
-                            placeholder="e.g. 330BC"
-                            aria-label={`Verified date label for team ${team.name}`}
-                            className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
-                          />
-                          {team.isVerified && (
+                    <div className="flex flex-col items-stretch gap-2 sm:items-end">
+                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                        {team.isOfficial ? (
+                          <>
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${officialToneClass}`}
+                            >
+                              <VerifiedBadge
+                                variant={officialSealVariant(team.officialBadge)}
+                                size={14}
+                                interactive={false}
+                              />
+                              Official team
+                              {team.isAutoOfficial ? ' · primary owner' : ''}
+                            </span>
+                            <div
+                              role="group"
+                              aria-label={`Official seal color for ${team.name}`}
+                              className="inline-flex overflow-hidden rounded-lg border border-zinc-300 dark:border-[#3F3F46]"
+                            >
+                              {(['gold', 'silver'] as const).map((tone) => (
+                                <button
+                                  key={tone}
+                                  type="button"
+                                  disabled={busy}
+                                  aria-pressed={team.officialBadge === tone}
+                                  onClick={() => void handleSetTeamOfficial(team, true, tone)}
+                                  className={`inline-flex min-h-8 items-center px-2.5 text-[11px] font-semibold capitalize transition-colors cursor-pointer disabled:opacity-50 ${
+                                    team.officialBadge === tone
+                                      ? tone === 'gold'
+                                        ? 'bg-amber-500/25 text-amber-900 dark:text-amber-200'
+                                        : 'bg-slate-500/25 text-slate-800 dark:text-slate-100'
+                                      : 'bg-white text-zinc-600 hover:bg-zinc-50 dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-[#18181B]'
+                                  }`}
+                                >
+                                  {tone}
+                                </button>
+                              ))}
+                            </div>
+                            {!team.isAutoOfficial && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleSetTeamOfficial(team, false)}
+                                className="inline-flex min-h-8 items-center rounded-lg border border-zinc-300 bg-white px-2.5 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                              >
+                                Remove official
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <label className="sr-only" htmlFor={`official-seal-${team.id}`}>
+                              Official seal color for {team.name}
+                            </label>
+                            <select
+                              id={`official-seal-${team.id}`}
+                              value={badgeDraft}
+                              disabled={busy}
+                              onChange={(e) =>
+                                setTeamOfficialDrafts((prev) => ({
+                                  ...prev,
+                                  [team.id]: e.target.value === 'silver' ? 'silver' : 'gold',
+                                }))
+                              }
+                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                            >
+                              <option value="gold">Gold seal</option>
+                              <option value="silver">Silver seal</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleSetTeamOfficial(team, true, badgeDraft)}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300 cursor-pointer disabled:opacity-50"
+                            >
+                              <Shield className="h-3.5 w-3.5" />
+                              Make Official
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                        {isBusiness ? (
+                          <>
+                            <input
+                              type="text"
+                              maxLength={24}
+                              value={teamLabelDrafts[team.id] ?? team.verifiedSinceLabel ?? ''}
+                              onChange={(e) =>
+                                setTeamLabelDrafts((prev) => ({
+                                  ...prev,
+                                  [team.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="e.g. 330BC"
+                              aria-label={`Verified date label for team ${team.name}`}
+                              className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                            />
+                            {team.isVerified && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleSetTeamVerification(
+                                    team.id,
+                                    true,
+                                    team.name,
+                                    teamLabelDrafts[team.id] ?? ''
+                                  )
+                                }
+                                className="inline-flex min-h-8 items-center rounded-lg border border-slate-500/30 bg-slate-500/10 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                              >
+                                Save
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() =>
                                 void handleSetTeamVerification(
                                   team.id,
-                                  true,
+                                  !team.isVerified,
                                   team.name,
-                                  teamLabelDrafts[team.id] ?? ''
+                                  !team.isVerified ? teamLabelDrafts[team.id] ?? '' : undefined
                                 )
                               }
-                              className="inline-flex min-h-8 items-center rounded-lg border border-slate-500/30 bg-slate-500/10 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                              className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                                team.isVerified
+                                  ? 'border-slate-500/40 bg-slate-600/15 text-slate-800 dark:text-slate-200'
+                                  : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200'
+                              }`}
                             >
-                              Save
+                              <UserCheck className="h-3.5 w-3.5" />
+                              {team.isVerified ? 'Unverify' : 'Verify Business Team'}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void handleSetTeamVerification(
-                                team.id,
-                                !team.isVerified,
-                                team.name,
-                                !team.isVerified ? teamLabelDrafts[team.id] ?? '' : undefined
-                              )
-                            }
-                            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                              team.isVerified
-                                ? 'border-slate-500/40 bg-slate-600/15 text-slate-800 dark:text-slate-200'
-                                : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200'
-                            }`}
-                          >
-                            <UserCheck className="h-3.5 w-3.5" />
-                            {team.isVerified ? 'Unverify' : 'Verify Team'}
-                          </button>
-                        </>
-                      ) : (
-                        <span className="text-[11px] font-medium text-zinc-500">
-                          Business plan required
-                        </span>
-                      )}
+                          </>
+                        ) : (
+                          <span className="text-[11px] font-medium text-zinc-500">
+                            Business plan required for the silver business tick
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

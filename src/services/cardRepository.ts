@@ -35,6 +35,7 @@ import {
   normalizeCardTextLayers,
   normalizeCardShapes,
   resolveCardLayout,
+  stripAttributionAt,
   TeamJoinRequest,
   TeamMemberRole,
   TeamWorkspace,
@@ -351,7 +352,7 @@ function sanitizeCardState(card: CardState): CardState {
   const aspectRatio = validRatios.includes(card.aspectRatio) ? card.aspectRatio : '1:1';
   return {
     quote: trimmedQuote || 'Running a milestone beats jogging a few steps',
-    author: card.author.trim().slice(0, 48),
+    author: stripAttributionAt(card.author).slice(0, 48),
     theme: validThemes.includes(card.theme) ? card.theme : 'midnight-dark',
     font: validFonts.includes(card.font) ? card.font : 'sans',
     customFontFamily:
@@ -456,7 +457,7 @@ export async function updateWorkspacePreferences(
       payload.plan = patch.plan;
     }
     if (typeof patch.customWatermark === 'string') {
-      payload.customWatermark = patch.customWatermark.trim().slice(0, 48);
+      payload.customWatermark = stripAttributionAt(patch.customWatermark).slice(0, 48);
     }
     await updateDoc(doc(db, 'users', uid), payload);
   } catch (error) {
@@ -1359,6 +1360,8 @@ export interface PublicTeamProfileData {
     coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     isVerified: boolean;
+    isOfficial?: boolean;
+    officialBadge?: 'gold' | 'silver';
     verifiedAtMs?: number;
     verifiedSinceLabel?: string;
     ownerPlan: WorkspacePlanTier;
@@ -1386,6 +1389,16 @@ export interface PublicTeamProfileData {
 export async function apiGetPublicTeam(slug: string): Promise<PublicTeamProfileData> {
   const res = await fetch(`/api/public-teams/${encodeURIComponent(slug)}`);
   return parseApiResponse<PublicTeamProfileData>(res);
+}
+
+export interface OfficialIdentityData {
+  account: { username: string; fullName: string } | null;
+  team: { name: string; slug: string; badge: 'gold' | 'silver' } | null;
+}
+
+export async function apiGetOfficialIdentity(): Promise<OfficialIdentityData> {
+  const res = await fetch('/api/official-identity');
+  return parseApiResponse<OfficialIdentityData>(res);
 }
 
 export interface PublicTeamJoinStatus {
@@ -1464,6 +1477,9 @@ export interface AdminManagedTeam {
   cardCount: number;
   publicCardCount: number;
   isPublic: boolean;
+  isOfficial?: boolean;
+  officialBadge?: 'gold' | 'silver';
+  isAutoOfficial?: boolean;
   isVerified: boolean;
   rawIsVerified: boolean;
   verifiedSinceLabel?: string;
@@ -1775,13 +1791,21 @@ export async function apiOwnerGetTeams(token: string): Promise<AdminManagedTeam[
 export async function apiOwnerSetTeamVerification(
   token: string,
   teamId: string,
-  payload: { isVerified?: boolean; verifiedSinceLabel?: string }
+  payload: {
+    isVerified?: boolean;
+    verifiedSinceLabel?: string;
+    isOfficial?: boolean;
+    officialBadge?: 'gold' | 'silver';
+  }
 ): Promise<{
   team: {
     id: string;
     name: string;
     slug: string;
     ownerPlan: WorkspacePlanTier;
+    isOfficial: boolean;
+    officialBadge: 'gold' | 'silver';
+    isAutoOfficial?: boolean;
     isVerified: boolean;
     verifiedSinceLabel?: string;
   };

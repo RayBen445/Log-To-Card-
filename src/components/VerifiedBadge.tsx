@@ -1,8 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, X } from 'lucide-react';
 
-export type BadgeSealVariant = 'verified' | 'official' | 'pro' | 'business';
+export type BadgeSealVariant =
+  | 'verified'
+  | 'official'
+  | 'officialSilver'
+  | 'pro'
+  | 'business';
+
+export type OfficialSealTone = 'gold' | 'silver';
+
+export function officialSealVariant(tone?: OfficialSealTone | null): BadgeSealVariant {
+  return tone === 'silver' ? 'officialSilver' : 'official';
+}
+
+export function badgeSealFill(variant: BadgeSealVariant): string {
+  const meta = BADGE_STYLES[variant];
+  return meta.gradient ? meta.gradient[0] : meta.fill;
+}
 
 interface VerifiedBadgeProps {
   size?: number;
@@ -16,10 +32,14 @@ interface VerifiedBadgeProps {
 const SEAL_PATH =
   'M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z';
 
+const OFFICIAL_DESCRIPTION =
+  'This is an official LogToCard account or team, verified and operated by Kontyra.';
+
 const BADGE_STYLES: Record<
   BadgeSealVariant,
   {
     fill: string;
+    gradient?: [string, string];
     stroke: string;
     label: string;
     description: string;
@@ -35,12 +55,20 @@ const BADGE_STYLES: Record<
     accentClass: 'text-blue-600 dark:text-blue-400',
   },
   official: {
-    fill: '#059669',
+    fill: '#D4AF37',
+    gradient: ['#F7DE8B', '#C79A23'],
+    stroke: '#2A1F05',
+    label: 'Official Account',
+    description: OFFICIAL_DESCRIPTION,
+    accentClass: 'text-amber-600 dark:text-amber-400',
+  },
+  officialSilver: {
+    fill: '#64748B',
+    gradient: ['#CBD5E1', '#64748B'],
     stroke: '#FFFFFF',
-    label: 'Official Verified',
-    description:
-      'This is the official LogToCard platform account operated by Kontyra for releases and updates.',
-    accentClass: 'text-emerald-600 dark:text-emerald-400',
+    label: 'Official Account',
+    description: OFFICIAL_DESCRIPTION,
+    accentClass: 'text-slate-600 dark:text-slate-300',
   },
   business: {
     fill: '#64748B',
@@ -82,8 +110,18 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
   interactive = true,
 }) => {
   const [open, setOpen] = useState(false);
+  const gradientId = useId();
   const meta = BADGE_STYLES[variant];
   const baseLabel = title || meta.label;
+  const renderGradient = (id: string) =>
+    meta.gradient ? (
+      <defs>
+        <linearGradient id={id} x1="6" y1="3" x2="18" y2="21" gradientUnits="userSpaceOnUse">
+          <stop stopColor={meta.gradient[0]} />
+          <stop offset="1" stopColor={meta.gradient[1]} />
+        </linearGradient>
+      </defs>
+    ) : null;
   const cleanSince = sinceLabel?.trim() || '';
   const dateDisplay =
     cleanSince || (variant !== 'pro' ? formatBadgeDate(verifiedAtMs) : null);
@@ -109,7 +147,11 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
       className="inline-block shrink-0 align-middle select-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)]"
     >
       <title>{ariaLabel}</title>
-      <path d={SEAL_PATH} fill={meta.fill} />
+      {renderGradient(`${gradientId}-seal`)}
+      <path
+        d={SEAL_PATH}
+        fill={meta.gradient ? `url(#${gradientId}-seal)` : meta.fill}
+      />
       <path
         d="m9 12 2 2 4-4"
         stroke={meta.stroke}
@@ -174,7 +216,8 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
                     aria-hidden="true"
                     className="drop-shadow-sm"
                   >
-                    <path d={SEAL_PATH} fill={meta.fill} />
+                    <path d={SEAL_PATH} fill={meta.gradient ? `url(#${gradientId}-dialog)` : meta.fill} />
+                    {renderGradient(`${gradientId}-dialog`)}
                     <path
                       d="m9 12 2 2 4-4"
                       stroke={meta.stroke}

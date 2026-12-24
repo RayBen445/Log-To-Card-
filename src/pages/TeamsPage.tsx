@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FolderOpen,
   Globe,
+  Image as ImageIcon,
   Link2,
   Loader2,
   Lock,
@@ -19,7 +20,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { VerifiedBadge } from '../components/VerifiedBadge';
+import { VerifiedBadge, officialSealVariant } from '../components/VerifiedBadge';
 import {
   apiCheckTeamAvailability,
   apiCreateTeam,
@@ -30,7 +31,9 @@ import {
   apiReviewTeamJoinRequest,
   apiUpdateTeam,
   apiUpdateTeamMemberRole,
+  apiUploadCardAsset,
 } from '../services/cardRepository';
+import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import { TeamJoinRequest, TeamWorkspace } from '../types/card';
 import { WorkspacePlanTier } from '../types/credits';
 
@@ -106,6 +109,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   const [showMembersPublicly, setShowMembersPublicly] = useState(true);
   const [allowJoinRequests, setAllowJoinRequests] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [teamMediaBusy, setTeamMediaBusy] = useState<'cover' | 'logo' | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Member invite & join requests state
   const [inviteIdentifier, setInviteIdentifier] = useState('');
@@ -270,6 +276,42 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
       showError(err, 'Could not save team profile.');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleTeamMediaUpload = async (kind: 'logo' | 'cover', file: File | undefined) => {
+    if (!file || !selectedTeam || !isOwner) return;
+    setTeamMediaBusy(kind);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const dataUrl = await readImageAsResizedDataUrl(
+        file,
+        kind === 'logo' ? 512 : 1600,
+        kind === 'logo' ? 'png' : 'auto'
+      );
+      const uploaded = await apiUploadCardAsset(token, dataUrl);
+      if (kind === 'logo') setAvatarUrl(uploaded.assetUrl);
+      else setCoverPhotoUrl(uploaded.assetUrl);
+      await apiUpdateTeam(
+        token,
+        selectedTeam.id,
+        kind === 'logo'
+          ? { avatarUrl: uploaded.assetUrl }
+          : { coverPhotoUrl: uploaded.assetUrl }
+      );
+      await onRefreshTeams();
+      showToast(
+        kind === 'logo'
+          ? 'Team logo uploaded and saved.'
+          : 'Team cover banner uploaded and saved.'
+      );
+    } catch (err) {
+      showError(err, kind === 'logo' ? 'Logo upload failed.' : 'Cover upload failed.');
+    } finally {
+      setTeamMediaBusy(null);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      if (coverInputRef.current) coverInputRef.current.value = '';
     }
   };
 
@@ -601,7 +643,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
           </h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
             Create a team workspace to collaborate on cards, share a Brand Kit, and publish a
-            Team Profile page. Business-plan teams can earn the slate verified tick.
+            Team Profile page. Business-plan teams can earn the silver verified tick.
           </p>
           <button
             type="button"
@@ -649,13 +691,21 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-semibold">{team.name}</span>
-                      {team.isVerified && (
+                      {team.isOfficial ? (
                         <VerifiedBadge
-                          variant="business"
+                          variant={officialSealVariant(team.officialBadge)}
                           size={16}
-                          verifiedAtMs={team.verifiedAtMs}
-                          sinceLabel={team.verifiedSinceLabel}
+                          title="Official Team"
                         />
+                      ) : (
+                        team.isVerified && (
+                          <VerifiedBadge
+                            variant="business"
+                            size={16}
+                            verifiedAtMs={team.verifiedAtMs}
+                            sinceLabel={team.verifiedSinceLabel}
+                          />
+                        )
                       )}
                     </div>
                     <div
@@ -705,19 +755,36 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         <h2 className="truncate font-display text-xl font-bold text-zinc-950 dark:text-white">
                           {selectedTeam.name}
                         </h2>
-                        {selectedTeam.isVerified && (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        {selectedTeam.isOfficial ? (
+                          <span
+                            className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                              selectedTeam.officialBadge === 'silver'
+                                ? 'text-slate-600 dark:text-slate-300'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
                             <VerifiedBadge
-                              variant="business"
+                              variant={officialSealVariant(selectedTeam.officialBadge)}
                               size={19}
-                              verifiedAtMs={selectedTeam.verifiedAtMs}
-                              sinceLabel={selectedTeam.verifiedSinceLabel}
+                              title="Official Team"
                             />
-                            Verified Team
-                            {selectedTeam.verifiedSinceLabel
-                              ? ` · ${selectedTeam.verifiedSinceLabel}`
-                              : ''}
+                            Official Team
                           </span>
+                        ) : (
+                          selectedTeam.isVerified && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                              <VerifiedBadge
+                                variant="business"
+                                size={19}
+                                verifiedAtMs={selectedTeam.verifiedAtMs}
+                                sinceLabel={selectedTeam.verifiedSinceLabel}
+                              />
+                              Verified Team
+                              {selectedTeam.verifiedSinceLabel
+                                ? ` · ${selectedTeam.verifiedSinceLabel}`
+                                : ''}
+                            </span>
+                          )
                         )}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-zinc-500">
@@ -741,7 +808,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         <span>·</span>
                         <span>{selectedTeam.folderCount ?? 0} folders</span>
                         <span>·</span>
-                        <span className="uppercase">{selectedTeam.ownerPlan || 'free'}</span>
+                        <span className="uppercase">
+                          {selectedTeam.isOfficial ? 'Official account' : selectedTeam.ownerPlan || 'free'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -791,13 +860,13 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                 </div>
 
                 {/* Business verification callout when not yet verified */}
-                {!selectedTeam.isVerified && isOwner && (
+                {!selectedTeam.isVerified && !selectedTeam.isOfficial && isOwner && (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300/80 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 dark:border-slate-700/70 dark:bg-slate-900/50 dark:text-slate-300">
                     <span className="inline-flex items-center gap-2">
                       <VerifiedBadge variant="business" size={18} />
                       {selectedTeam.ownerPlan === 'business'
-                        ? 'Your team is eligible for the slate Verified Business Team tick — contact an admin to enable it.'
-                        : 'Upgrade to the Business plan to unlock the slate Verified Business Team tick and multi-member invitations.'}
+                        ? 'Your team is eligible for the silver Verified Business Team tick — contact an admin to enable it.'
+                        : 'Upgrade to the Business plan to unlock the silver Verified Business Team tick and multi-member invitations.'}
                     </span>
                     {selectedTeam.ownerPlan !== 'business' && userPlan !== 'business' && (
                       <button
@@ -910,31 +979,96 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Logo URL (HTTPS)
-                      </label>
-                      <input
-                        type="url"
-                        disabled={!isOwner}
-                        value={avatarUrl}
-                        onChange={(e) => setAvatarUrl(e.target.value)}
-                        placeholder="https://…"
-                        className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
-                      />
+                      <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Team Logo
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 text-base font-bold text-zinc-700 dark:border-[#3F3F46] dark:bg-[#18181B] dark:text-zinc-200">
+                          {avatarUrl ? (
+                            <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            (selectedTeam?.name || 'T').charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <input
+                          ref={logoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="sr-only"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          disabled={!isOwner || teamMediaBusy !== null}
+                          onChange={(e) => void handleTeamMediaUpload('logo', e.target.files?.[0])}
+                        />
+                        <button
+                          type="button"
+                          disabled={!isOwner || teamMediaBusy !== null}
+                          onClick={() => logoInputRef.current?.click()}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer"
+                        >
+                          {teamMediaBusy === 'logo' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Uploading…
+                            </>
+                          ) : (
+                            <>{avatarUrl ? 'Replace Logo' : 'Upload Logo'}</>
+                          )}
+                        </button>
+                      </div>
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        PNG, JPG, WebP or SVG · square works best
+                      </p>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                        Cover Banner URL (HTTPS)
-                      </label>
-                      <div className="flex gap-2">
+                      <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Cover Banner
+                      </span>
+                      <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-[#3F3F46]">
+                        <div className="flex h-24 items-center justify-center bg-zinc-100 dark:bg-[#18181B]">
+                          {coverPhotoUrl ? (
+                            <img
+                              src={coverPhotoUrl}
+                              alt=""
+                              className={`h-full w-full object-cover ${
+                                coverPhotoPosition === 'top'
+                                  ? 'object-top'
+                                  : coverPhotoPosition === 'bottom'
+                                    ? 'object-bottom'
+                                    : 'object-center'
+                              }`}
+                            />
+                          ) : (
+                            <span className="text-[11px] text-zinc-500">No cover uploaded yet</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
                         <input
-                          type="url"
-                          disabled={!isOwner}
-                          value={coverPhotoUrl}
-                          onChange={(e) => setCoverPhotoUrl(e.target.value)}
-                          placeholder="https://…"
-                          className="min-h-10 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-950 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          ref={coverInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="sr-only"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          disabled={!isOwner || teamMediaBusy !== null}
+                          onChange={(e) => void handleTeamMediaUpload('cover', e.target.files?.[0])}
                         />
+                        <button
+                          type="button"
+                          disabled={!isOwner || teamMediaBusy !== null}
+                          onClick={() => coverInputRef.current?.click()}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer"
+                        >
+                          {teamMediaBusy === 'cover' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Uploading…
+                            </>
+                          ) : (
+                            <>{coverPhotoUrl ? 'Replace Cover' : 'Upload Cover'}</>
+                          )}
+                        </button>
                         <select
                           disabled={!isOwner}
                           value={coverPhotoPosition}
@@ -942,11 +1076,11 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                             setCoverPhotoPosition(e.target.value as 'top' | 'center' | 'bottom')
                           }
                           aria-label="Cover image focus position"
-                          className="min-h-10 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                         >
-                          <option value="top">Top</option>
-                          <option value="center">Center</option>
-                          <option value="bottom">Bottom</option>
+                          <option value="top">Top focus</option>
+                          <option value="center">Center focus</option>
+                          <option value="bottom">Bottom focus</option>
                         </select>
                       </div>
                     </div>
@@ -1016,11 +1150,13 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                     <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
                       <input
                         type="checkbox"
-                        disabled={!isOwner || !isPublic}
-                        checked={allowJoinRequests}
+                        disabled={!isOwner || !isPublic || selectedTeam.isOfficial}
+                        checked={selectedTeam.isOfficial ? false : allowJoinRequests}
                         onChange={(e) => setAllowJoinRequests(e.target.checked)}
                       />
-                      Allow join requests on public profile
+                      {selectedTeam.isOfficial
+                        ? 'Join requests are off for the official team'
+                        : 'Allow join requests on public profile'}
                     </label>
                   </div>
 
@@ -1252,7 +1388,18 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                     </button>
                   </div>
 
-                  {isOwner ? (
+                  {isOwner && selectedTeam.isOfficial ? (
+                    <div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215]">
+                      <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                        Official Team Workspace
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                        {selectedTeam.name} is the official LogToCard team managed under the platform
+                        owner account. It cannot be deleted; you can still edit its profile, members,
+                        and Brand Kit from the tabs above.
+                      </p>
+                    </div>
+                  ) : isOwner ? (
                     <div className="rounded-2xl border border-red-500/30 bg-red-500/5 p-5 space-y-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>

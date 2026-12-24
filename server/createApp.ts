@@ -398,6 +398,14 @@ function normalizeLegacyMediaUrl(rawUrl: string, fallbackKey = ''): string {
   return url;
 }
 
+function stripAttributionAt(value: unknown, max = 48): string {
+  return String(value || '')
+    .replace(/@/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
 function normalizeBrandKit(raw: unknown, fallbackWatermark = ''): StoredBrandKit {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const accentRaw = typeof src['accentColor'] === 'string' ? src['accentColor'].trim() : '';
@@ -412,8 +420,8 @@ function normalizeBrandKit(raw: unknown, fallbackWatermark = ''): StoredBrandKit
       : 'sans';
   const watermarkText =
     typeof src['watermarkText'] === 'string'
-      ? src['watermarkText'].trim().slice(0, 48)
-      : fallbackWatermark.trim().slice(0, 48);
+      ? stripAttributionAt(src['watermarkText'])
+      : stripAttributionAt(fallbackWatermark);
   const logoRaw =
     typeof src['logoUrl'] === 'string'
       ? normalizeLegacyMediaUrl(src['logoUrl']).slice(0, 512)
@@ -605,7 +613,7 @@ function normalizeCard(raw: Partial<StoredCard>): StoredCard {
     folderId:
       typeof raw.folderId === 'string' && raw.folderId ? raw.folderId.slice(0, 64) : undefined,
     quote: String(raw.quote || ''),
-    author: String(raw.author || ''),
+    author: stripAttributionAt(raw.author),
     theme,
     font,
     customFontFamily:
@@ -1144,7 +1152,7 @@ function hydrateUserFromToken(payload: TokenPayload): StoredUser {
         : payload.pl === 'pro'
           ? 'pro'
           : 'starter',
-    customWatermark: payload.cw || '',
+    customWatermark: stripAttributionAt(payload.cw || ''),
     salt: '',
     passwordHash: '',
     createdAt: Date.now(),
@@ -1338,12 +1346,25 @@ function isTeamVerifiedAccount(
   return getEffectiveUserPlan(owner, now, globalTrialExpiry) === 'business';
 }
 
+function isAutoOfficialTeam(team: StoredTeam, owner?: StoredUser | null): boolean {
+  return Boolean(owner && team.ownerId === owner.id && isPrimaryOwnerUser(owner));
+}
+
+function isOfficialTeamAccount(team: StoredTeam, owner?: StoredUser | null): boolean {
+  return Boolean(team.officialBadge) || isAutoOfficialTeam(team, owner);
+}
+
+function getTeamOfficialBadge(team: StoredTeam): 'gold' | 'silver' {
+  return team.officialBadge === 'silver' ? 'silver' : 'gold';
+}
+
 function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Date.now()) {
   const cfg = normalizePlatformConfig(store.platformConfig);
   const owner = store.users.find((u) => u.id === team.ownerId);
   const ownerPlan = owner
     ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
     : 'free';
+  const isOfficial = isOfficialTeamAccount(team, owner);
   const teamCards = store.cards.filter((c) => c.teamId === team.id);
   const folderCount = store.folders.filter((f) => f.teamId === team.id).length;
   const publicCardCount = teamCards.filter((c) => c.visibility === 'public' && !c.archived).length;
@@ -1363,9 +1384,11 @@ function serializeTeamForWorkspace(store: StoreData, team: StoredTeam, now = Dat
     socialLinks: team.socialLinks || {},
     isPublic: team.isPublic !== false,
     showMembersPublicly: team.showMembersPublicly !== false,
-    allowJoinRequests: team.allowJoinRequests !== false,
+    allowJoinRequests: !isOfficial && team.allowJoinRequests !== false,
     pendingJoinRequestsCount,
     ownerPlan,
+    isOfficial,
+    officialBadge: getTeamOfficialBadge(team),
     isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
     verifiedAtMs: team.verifiedAtMs,
     verifiedSinceLabel: team.verifiedSinceLabel || undefined,
@@ -2979,7 +3002,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             : 'starter';
       const customWatermark =
         typeof body['customWatermark'] === 'string'
-          ? body['customWatermark'].trim().slice(0, 48)
+          ? stripAttributionAt(body['customWatermark'])
           : req.authUser.customWatermark;
       const brandKit = normalizeBrandKit(body['brandKit'] || req.authUser.brandKit, customWatermark);
 
@@ -3194,7 +3217,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const featuredCardIds = uniqueFeaturedIds.filter((id) => publicCardIds.has(id));
         const nextWatermark =
           typeof body['customWatermark'] === 'string'
-            ? body['customWatermark'].trim().slice(0, 48)
+            ? stripAttributionAt(body['customWatermark'])
             : current.customWatermark;
         const nextBrandKit = body['brandKit']
           ? normalizeBrandKit(body['brandKit'], nextWatermark)
@@ -5930,6 +5953,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           : name;
       const bio =
         typeof body['bio'] === 'string' ? body['bio'].trim().slice(0, 280) : '';
+      const isOfficialOwner = isPrimaryOwnerUser(req.authUser);
 
       const result = await withStoreLock((store) => {
         const availability = checkTeamAvailability(store, name, requestedSlug);
@@ -5946,7 +5970,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           bio,
           isPublic: body['isPublic'] !== false,
           showMembersPublicly: body['showMembersPublicly'] !== false,
-          allowJoinRequests: body['isPublic'] !== false && body['allowJoinRequests'] !== false,
+          allowJoinRequests:
+            !isOfficialOwner &&
+            body['isPublic'] !== false &&
+            body['allowJoinRequests'] !== false,
           joinRequests: [],
           ownerId: userId,
           members: [
@@ -6106,6 +6133,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (typeof body['showMembersPublicly'] === 'boolean') {
           team.showMembersPublicly = body['showMembersPublicly'];
         }
+        if (isOfficialTeamAccount(team, store.users.find((u) => u.id === team.ownerId))) {
+          team.allowJoinRequests = false;
+        }
 
         return { team: serializeTeamForWorkspace(store, team) } as const;
       });
@@ -6148,6 +6178,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const team = store.teams[idx];
         if (team.ownerId !== userId) {
           return { errorStatus: 403, error: 'Only the team owner can delete this team.' } as const;
+        }
+        if (isOfficialTeamAccount(team, store.users.find((u) => u.id === team.ownerId))) {
+          return {
+            errorStatus: 403,
+            error: 'The official LogToCard team is managed by the platform owner and cannot be deleted.',
+          } as const;
         }
 
         const teamCards = store.cards.filter((c) => c.teamId === team.id);
@@ -6255,7 +6291,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const teamOwner = store.users.find((u) => u.id === team.ownerId);
         const cfg = normalizePlatformConfig(store.platformConfig);
         const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
-        if (teamOwner?.plan !== 'business') {
+        if (!isOfficialTeamAccount(team, teamOwner) && teamOwner?.plan !== 'business') {
           return {
             errorStatus: 403,
             error: `Shared teams of up to ${memberCap} members require a Business plan.`,
@@ -6471,6 +6507,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
       : 'free';
     const isTeamVerified = isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs);
+    const isTeamOfficial = isOfficialTeamAccount(team, owner);
     const publicCards = store.cards
       .filter((c) => c.teamId === team.id && c.visibility === 'public' && !c.archived)
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
@@ -6520,13 +6557,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             : 'center',
         socialLinks: team.socialLinks || {},
         isVerified: isTeamVerified,
+        isOfficial: isTeamOfficial,
+        officialBadge: getTeamOfficialBadge(team),
         verifiedAtMs: isTeamVerified ? team.verifiedAtMs : undefined,
         verifiedSinceLabel: isTeamVerified ? team.verifiedSinceLabel || undefined : undefined,
         ownerPlan,
         ownerUsername: owner?.username || '',
         memberCount: team.members.length,
         showMembersPublicly: team.showMembersPublicly !== false,
-        allowJoinRequests: team.allowJoinRequests !== false,
+        allowJoinRequests: !isTeamOfficial && team.allowJoinRequests !== false,
         publicCount: publicCards.length,
         totalLikes,
         totalViews,
@@ -6535,6 +6574,31 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       },
       members,
       cards: publicCards,
+    });
+  });
+
+  app.get('/api/official-identity', async (_req: Request, res: Response) => {
+    const store = await readStoreAsync();
+    const findOwner = (team: StoredTeam) => store.users.find((u) => u.id === team.ownerId);
+    const officialTeam =
+      store.teams.find((team) => isAutoOfficialTeam(team, findOwner(team))) ||
+      store.teams.find((team) => isOfficialTeamAccount(team, findOwner(team)));
+    const owner = officialTeam ? findOwner(officialTeam) : undefined;
+    const account =
+      owner || store.users.find((u) => u.id === OFFICIAL_CHANGELOG_USER_ID) || null;
+
+    res.json({
+      account: account
+        ? { username: account.username, fullName: account.fullName || '' }
+        : null,
+      team:
+        officialTeam && officialTeam.isPublic !== false
+          ? {
+              name: officialTeam.name,
+              slug: getTeamSlugBase(officialTeam),
+              badge: getTeamOfficialBadge(officialTeam),
+            }
+          : null,
     });
   });
 
@@ -6559,11 +6623,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const pending = (team.joinRequests || []).find(
         (r) => r.userId === req.authUser?.id && r.status === 'pending'
       );
+      const teamOwner = store.users.find((u) => u.id === team.ownerId);
       res.json({
         isMember: Boolean(member),
         role: member?.role || null,
         requestStatus: member ? 'approved' : pending ? 'pending' : null,
-        allowJoinRequests: team.allowJoinRequests !== false,
+        allowJoinRequests: !isOfficialTeamAccount(team, teamOwner) && team.allowJoinRequests !== false,
       });
     }
   );
@@ -6588,6 +6653,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         );
         if (!team || team.isPublic === false) {
           return { errorStatus: 404, error: 'Team profile not found.' } as const;
+        }
+        if (isOfficialTeamAccount(team, store.users.find((u) => u.id === team.ownerId))) {
+          return {
+            errorStatus: 403,
+            error: 'The official LogToCard team is managed by its owners and does not accept join requests.',
+          } as const;
         }
         if (team.allowJoinRequests === false) {
           return { errorStatus: 403, error: 'This team is not accepting join requests.' } as const;
@@ -6686,7 +6757,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           const teamOwner = store.users.find((u) => u.id === team.ownerId);
           const cfg = normalizePlatformConfig(store.platformConfig);
           const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
-          if (teamOwner?.plan !== 'business') {
+          if (!isOfficialTeamAccount(team, teamOwner) && teamOwner?.plan !== 'business') {
             return {
               errorStatus: 403,
               error: `Shared teams of up to ${memberCap} members require a Business plan.`,
@@ -8501,6 +8572,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             cardCount: serialized.cardCount,
             publicCardCount: serialized.publicCardCount,
             isPublic: serialized.isPublic,
+            isOfficial: serialized.isOfficial,
+            officialBadge: serialized.officialBadge,
+            isAutoOfficial: isAutoOfficialTeam(team, owner),
             isVerified: serialized.isVerified,
             rawIsVerified: Boolean(team.isVerified),
             verifiedSinceLabel: team.verifiedSinceLabel || '',
@@ -8525,8 +8599,22 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const body = (req.body || {}) as Record<string, unknown>;
       const hasIsVerified = typeof body['isVerified'] === 'boolean';
       const hasLabel = Object.hasOwn(body, 'verifiedSinceLabel');
-      if (!hasIsVerified && !hasLabel) {
-        res.status(400).json({ error: 'Provide isVerified or verifiedSinceLabel.' });
+      const hasIsOfficial = typeof body['isOfficial'] === 'boolean';
+      const hasOfficialBadgeField = Object.hasOwn(body, 'officialBadge');
+      const rawOfficialBadge = body['officialBadge'];
+      if (
+        hasOfficialBadgeField &&
+        rawOfficialBadge !== 'gold' &&
+        rawOfficialBadge !== 'silver'
+      ) {
+        res.status(400).json({ error: 'Official seal color must be gold or silver.' });
+        return;
+      }
+      const hasOfficialBadge = rawOfficialBadge === 'gold' || rawOfficialBadge === 'silver';
+      if (!hasIsVerified && !hasLabel && !hasIsOfficial && !hasOfficialBadge) {
+        res
+          .status(400)
+          .json({ error: 'Provide isVerified, verifiedSinceLabel, isOfficial, or officialBadge.' });
         return;
       }
 
@@ -8553,6 +8641,51 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             errorStatus: 400,
             error: 'Team verification requires the team owner to be on the Business plan.',
           } as const;
+        }
+
+        const autoOfficial = isAutoOfficialTeam(team, owner);
+        const wasOfficial = isOfficialTeamAccount(team, owner);
+        const previousBadgeColor = getTeamOfficialBadge(team);
+        if (hasIsOfficial) {
+          if (body['isOfficial'] === true) {
+            team.officialBadge = (hasOfficialBadge ? rawOfficialBadge : previousBadgeColor) as
+              | 'gold'
+              | 'silver';
+          } else if (autoOfficial) {
+            return {
+              errorStatus: 400,
+              error:
+                'The team owned by the primary platform owner account is always the Official Team.',
+            } as const;
+          } else {
+            team.officialBadge = undefined;
+          }
+        } else if (hasOfficialBadge) {
+          team.officialBadge = rawOfficialBadge as 'gold' | 'silver';
+        }
+        const nextOfficial = isOfficialTeamAccount(team, owner);
+        const nextBadgeColor = getTeamOfficialBadge(team);
+
+        if (nextOfficial !== wasOfficial) {
+          createNotification(store, {
+            userId: team.ownerId,
+            type: 'team_updated',
+            title: nextOfficial
+              ? `${team.name} is now an Official Team`
+              : `${team.name} official status removed`,
+            message: nextOfficial
+              ? `${team.name} now displays the ${nextBadgeColor} official seal on its profile.`
+              : `The official seal was removed from ${team.name}.`,
+            referenceId: team.id,
+          });
+        } else if (nextOfficial && nextBadgeColor !== previousBadgeColor) {
+          createNotification(store, {
+            userId: team.ownerId,
+            type: 'team_updated',
+            title: `${team.name} official seal updated`,
+            message: `${team.name} now displays the ${nextBadgeColor} official seal.`,
+            referenceId: team.id,
+          });
         }
 
         const wasVerified = Boolean(team.isVerified);
@@ -8593,6 +8726,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             name: team.name,
             slug: getTeamSlugBase(team),
             ownerPlan,
+            isOfficial: isOfficialTeamAccount(team, owner),
+            officialBadge: getTeamOfficialBadge(team),
+            isAutoOfficial: isAutoOfficialTeam(team, owner),
             isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
             verifiedSinceLabel: team.verifiedSinceLabel || '',
           },
