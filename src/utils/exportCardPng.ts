@@ -18,10 +18,16 @@ import {
   stripAttributionAt,
 } from '../types/card';
 import {
+  BADGE_SEAL_PATH,
+  BADGE_SEAL_VIEWBOX,
+  BADGE_TICK_PATH,
+  BADGE_TICK_STROKE_WIDTH,
   badgeSealFill,
-  officialSealVariant,
+  badgeSealGradient,
+  badgeSealStroke,
   type BadgeSealVariant,
 } from '../components/VerifiedBadge';
+import { resolveCardOwnerSeal } from './cardOwnerSeal';
 import { registerAllStoredCustomFonts } from './customFonts';
 
 function getCanvasFontFamily(font: CardFontId, customFontFamily?: string): string {
@@ -954,17 +960,9 @@ async function renderCardWithRegions(
     isPro: opts.ownerBadge?.isPro ?? card.ownerIsPro,
     isOfficial: opts.ownerBadge?.isOfficial ?? card.ownerIsOfficial,
     officialBadge: opts.ownerBadge?.officialBadge ?? card.ownerOfficialBadge,
+    preferredBadge: opts.ownerBadge?.preferredBadge ?? card.ownerPreferredBadge,
   };
-  const ownerIsOfficial =
-    Boolean(ownerBadgeInfo.isOfficial) ||
-    (ownerBadgeInfo.username || '').trim().toLowerCase() === 'logtocard';
-  const footerSealVariant: BadgeSealVariant | null = ownerIsOfficial
-    ? officialSealVariant(ownerBadgeInfo.officialBadge)
-    : ownerBadgeInfo.isVerified
-      ? 'verified'
-      : ownerBadgeInfo.isPro
-        ? 'pro'
-        : null;
+  const footerSealVariant = resolveCardOwnerSeal(ownerBadgeInfo);
 
   if (footerAuthor) {
     ctx.font = `500 26px "Plus Jakarta Sans", system-ui, sans-serif`;
@@ -973,7 +971,7 @@ async function renderCardWithRegions(
     if (footerSealVariant) {
       const sealSize = 26;
       const sealX = outerPad + ctx.measureText(footerAuthor).width + 10;
-      drawSealMark(ctx, sealX, footerTextY - 23, sealSize, badgeSealFill(footerSealVariant));
+      drawSealMark(ctx, sealX, footerTextY - 23, sealSize, footerSealVariant);
     }
   } else {
     ctx.font = `500 24px "Plus Jakarta Sans", system-ui, sans-serif`;
@@ -1205,24 +1203,32 @@ function drawSealMark(
   x: number,
   y: number,
   size: number,
-  fill: string
+  variant: BadgeSealVariant
 ): void {
-  const radius = size / 2;
+  const [viewX, viewY, viewSize] = BADGE_SEAL_VIEWBOX.split(' ').map(Number);
+  const scale = size / viewSize;
+
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(x + radius, y + radius, radius, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = Math.max(1.5, size * 0.1);
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.translate(-viewX, -viewY);
+
+  const gradient = badgeSealGradient(variant);
+  if (gradient) {
+    const fill = ctx.createLinearGradient(6, 3, 18, 21);
+    fill.addColorStop(0, gradient[0]);
+    fill.addColorStop(1, gradient[1]);
+    ctx.fillStyle = fill;
+  } else {
+    ctx.fillStyle = badgeSealFill(variant);
+  }
+  ctx.fill(new Path2D(BADGE_SEAL_PATH));
+
+  ctx.strokeStyle = badgeSealStroke(variant);
+  ctx.lineWidth = BADGE_TICK_STROKE_WIDTH;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x + size * 0.27, y + size * 0.52);
-  ctx.lineTo(x + size * 0.44, y + size * 0.68);
-  ctx.lineTo(x + size * 0.74, y + size * 0.33);
-  ctx.stroke();
+  ctx.stroke(new Path2D(BADGE_TICK_PATH));
   ctx.restore();
 }
 

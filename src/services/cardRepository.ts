@@ -36,6 +36,7 @@ import {
   normalizeCardShapes,
   resolveCardLayout,
   stripAttributionAt,
+  CardBadgePreference,
   TeamJoinRequest,
   TeamMemberRole,
   TeamWorkspace,
@@ -216,6 +217,7 @@ export interface ServerUser {
   coverPhotoPosition?: 'top' | 'center' | 'bottom';
   socialLinks?: CreatorSocialLinks;
   featuredCardIds?: string[];
+  preferredCardBadge?: CardBadgePreference | null;
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   themePreference?: 'light' | 'dark';
@@ -845,6 +847,7 @@ export async function apiUpdateAccount(
     coverPhotoPosition?: 'top' | 'center' | 'bottom';
     socialLinks?: CreatorSocialLinks;
     featuredCardIds?: string[];
+    preferredCardBadge?: CardBadgePreference | null;
     plan?: WorkspacePlanTier;
     themePreference?: 'light' | 'dark';
     customWatermark?: string;

@@ -20,6 +20,14 @@ export function badgeSealFill(variant: BadgeSealVariant): string {
   return meta.gradient ? meta.gradient[0] : meta.fill;
 }
 
+export function badgeSealGradient(variant: BadgeSealVariant): [string, string] | undefined {
+  return BADGE_STYLES[variant].gradient;
+}
+
+export function badgeSealStroke(variant: BadgeSealVariant): string {
+  return BADGE_STYLES[variant].stroke;
+}
+
 interface VerifiedBadgeProps {
   size?: number;
   variant?: BadgeSealVariant;
@@ -29,8 +37,12 @@ interface VerifiedBadgeProps {
   interactive?: boolean;
 }
 
-const SEAL_PATH =
+// Shared with the canvas exporters so downloaded cards match the live badge.
+export const BADGE_SEAL_VIEWBOX = '1.75 1.75 20.5 20.5';
+export const BADGE_SEAL_PATH =
   'M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z';
+export const BADGE_TICK_PATH = 'm9 12 2 2 4-4';
+export const BADGE_TICK_STROKE_WIDTH = 2.4;
 
 const OFFICIAL_DESCRIPTION =
   'This is an official LogToCard account or team, verified and operated by Kontyra.';
@@ -140,7 +152,7 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
     <svg
       width={size}
       height={size}
-      viewBox="1.75 1.75 20.5 20.5"
+                    viewBox={BADGE_SEAL_VIEWBOX}
       fill="none"
       role="img"
       aria-label={ariaLabel}
@@ -149,13 +161,13 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
       <title>{ariaLabel}</title>
       {renderGradient(`${gradientId}-seal`)}
       <path
-        d={SEAL_PATH}
+        d={BADGE_SEAL_PATH}
         fill={meta.gradient ? `url(#${gradientId}-seal)` : meta.fill}
       />
       <path
-        d="m9 12 2 2 4-4"
+        d={BADGE_TICK_PATH}
         stroke={meta.stroke}
-        strokeWidth="2.4"
+        strokeWidth={BADGE_TICK_STROKE_WIDTH}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -211,17 +223,17 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
                   <svg
                     width={52}
                     height={52}
-                    viewBox="1.75 1.75 20.5 20.5"
+      viewBox={BADGE_SEAL_VIEWBOX}
                     fill="none"
                     aria-hidden="true"
                     className="drop-shadow-sm"
                   >
-                    <path d={SEAL_PATH} fill={meta.gradient ? `url(#${gradientId}-dialog)` : meta.fill} />
+                    <path d={BADGE_SEAL_PATH} fill={meta.gradient ? `url(#${gradientId}-dialog)` : meta.fill} />
                     {renderGradient(`${gradientId}-dialog`)}
                     <path
-                      d="m9 12 2 2 4-4"
+                      d={BADGE_TICK_PATH}
                       stroke={meta.stroke}
-                      strokeWidth="2.4"
+                      strokeWidth={BADGE_TICK_STROKE_WIDTH}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
