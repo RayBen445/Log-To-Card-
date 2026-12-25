@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check } from 'lucide-react';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
@@ -39,7 +40,7 @@ const PRO_FEATURES = [
 const BUSINESS_FEATURES = [
   'Everything in Pro + 0-credit standard saves & renewals across your team',
   `Up to ${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · Retained while subscribed`,
-  `Up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members with shared folders & roles`,
+  `Starts with ${BUSINESS_TEAM_MEMBER_LIMIT} team seats (add extra seats anytime for ₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/seat)`,
   'Shared team Brand Kit & protected team cards',
   'Full commercial Scratch Card workflows & campaign controls',
 ];
@@ -162,7 +163,9 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
                 <h3 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                   Business
                 </h3>
-                <span className="text-xs text-zinc-500">Teams up to {BUSINESS_TEAM_MEMBER_LIMIT}</span>
+                <span className="text-xs text-zinc-500">
+                  {BUSINESS_TEAM_MEMBER_LIMIT}+ expandable seats
+                </span>
               </div>
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">

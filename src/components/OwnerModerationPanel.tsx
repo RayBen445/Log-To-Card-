@@ -37,6 +37,7 @@ import {
   apiOwnerSetUserRole,
   apiOwnerSetUserVerification,
   apiOwnerUpdateReportStatus,
+  apiOwnerUpdateTeamSeats,
   SafetyReportRecord,
 } from '../services/cardRepository';
 import { OfficialTeamFunction } from '../types/card';
@@ -75,6 +76,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [userLabelDrafts, setUserLabelDrafts] = useState<Record<string, string>>({});
   const [teamLabelDrafts, setTeamLabelDrafts] = useState<Record<string, string>>({});
   const [teamOfficialDrafts, setTeamOfficialDrafts] = useState<Record<string, 'gold' | 'silver'>>({});
+  const [teamSeatDrafts, setTeamSeatDrafts] = useState<Record<string, string>>({});
   const [newOfficialName, setNewOfficialName] = useState('');
   const [newOfficialFunction, setNewOfficialFunction] = useState<OfficialTeamFunction>('platform');
   const [newOfficialBadge, setNewOfficialBadge] = useState<'gold' | 'silver'>('gold');
@@ -525,6 +527,37 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update official team settings.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUpdateTeamSeats = async (
+    team: AdminManagedTeam,
+    payload: { officialSeatLimit?: number | null; extraSeats?: number }
+  ) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`team-seats:${team.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerUpdateTeamSeats(token, team.id, payload);
+      setTeamSeatDrafts((prev) => {
+        const next = { ...prev };
+        delete next[team.id];
+        return next;
+      });
+      setNotice(
+        payload.officialSeatLimit === null
+          ? `Reset "${team.name}" to the default official seat cap (${res.team.memberLimit} seats).`
+          : payload.officialSeatLimit !== undefined
+            ? `Updated "${team.name}" seat capacity to ${res.team.memberLimit} seats.`
+            : `Updated "${team.name}" extra seats to +${res.team.extraSeats} (${res.team.memberLimit} total seats).`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update team seat allocation.');
     } finally {
       setBusyKey(null);
     }
@@ -1734,8 +1767,15 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               {teams.map((team) => {
                 const isBusiness = team.ownerPlan === 'business';
                 const busy =
-                  busyKey === `team-verify:${team.id}` || busyKey === `team-official:${team.id}`;
+                  busyKey === `team-verify:${team.id}` ||
+                  busyKey === `team-official:${team.id}` ||
+                  busyKey === `team-seats:${team.id}`;
                 const badgeDraft = teamOfficialDrafts[team.id] ?? team.officialBadge ?? 'gold';
+                const seatDraft =
+                  teamSeatDrafts[team.id] ??
+                  (team.isOfficial
+                    ? String(team.officialSeatLimit ?? team.memberLimit)
+                    : String(team.extraSeats ?? 0));
                 const officialToneClass =
                   team.officialBadge === 'silver'
                     ? 'border-slate-400/50 bg-slate-500/10 text-slate-700 dark:text-slate-200'
@@ -1796,15 +1836,108 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           {team.ownerPlan}
                         </span>
                       </div>
-                      <div className="mt-1 text-xs text-zinc-500">
-                        Owner: @{team.ownerUsername || 'unknown'} · {team.memberCount} member
-                        {team.memberCount === 1 ? '' : 's'} · {team.cardCount} card
-                        {team.cardCount === 1 ? '' : 's'}
+                      <div className="mt-1 text-xs text-zinc-500 tabular-nums">
+                        Owner: @{team.ownerUsername || 'unknown'} · {team.memberCount} /{' '}
+                        {team.memberLimit} seat{team.memberLimit === 1 ? '' : 's'} (
+                        {team.isOfficial
+                          ? team.officialSeatLimit !== null && team.officialSeatLimit !== undefined
+                            ? 'custom official cap'
+                            : 'official default'
+                          : (team.extraSeats ?? 0) > 0
+                            ? `${team.baseMemberLimit ?? 5} base + ${team.extraSeats ?? 0} extra`
+                            : `${team.ownerPlan} plan`}
+                        ) · {team.cardCount} card{team.cardCount === 1 ? '' : 's'}
                         {team.verifiedSinceLabel ? ` · Label: ${team.verifiedSinceLabel}` : ''}
                       </div>
                     </div>
 
                     <div className="flex flex-col items-stretch gap-2 sm:items-end">
+                      {team.isOfficial && isAdminOrOwner && (
+                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                          <label
+                            htmlFor={`official-seats-${team.id}`}
+                            className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                          >
+                            Official seats:
+                          </label>
+                          <input
+                            id={`official-seats-${team.id}`}
+                            type="number"
+                            min={Math.max(1, team.memberCount)}
+                            max={500}
+                            disabled={busy}
+                            value={seatDraft}
+                            onChange={(e) =>
+                              setTeamSeatDrafts((prev) => ({
+                                ...prev,
+                                [team.id]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-20 rounded-lg border border-zinc-300 bg-white px-2 font-mono text-xs tabular-nums text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleUpdateTeamSeats(team, {
+                                officialSeatLimit: Number(seatDraft),
+                              })
+                            }
+                            className="inline-flex min-h-8 items-center rounded-lg border border-zinc-300 bg-white px-2.5 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                          >
+                            Save Seats
+                          </button>
+                          {team.officialSeatLimit !== null && team.officialSeatLimit !== undefined && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleUpdateTeamSeats(team, { officialSeatLimit: null })
+                              }
+                              className="inline-flex min-h-8 items-center rounded-lg border border-zinc-200 px-2 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-white cursor-pointer disabled:opacity-50"
+                            >
+                              Reset default
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {!team.isOfficial && isPrimaryOwner && isBusiness && (
+                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                          <label
+                            htmlFor={`extra-seats-${team.id}`}
+                            className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                          >
+                            Extra seats (+base {team.baseMemberLimit}):
+                          </label>
+                          <input
+                            id={`extra-seats-${team.id}`}
+                            type="number"
+                            min={0}
+                            max={500}
+                            disabled={busy}
+                            value={seatDraft}
+                            onChange={(e) =>
+                              setTeamSeatDrafts((prev) => ({
+                                ...prev,
+                                [team.id]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-20 rounded-lg border border-zinc-300 bg-white px-2 font-mono text-xs tabular-nums text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleUpdateTeamSeats(team, {
+                                extraSeats: Number(seatDraft),
+                              })
+                            }
+                            className="inline-flex min-h-8 items-center rounded-lg border border-zinc-300 bg-white px-2.5 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                          >
+                            Update Seats
+                          </button>
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                         {team.isOfficial ? (
                           <>

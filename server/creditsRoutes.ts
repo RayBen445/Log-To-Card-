@@ -1002,6 +1002,51 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         res.status(400).json({ error: 'New card credit cost must be a whole number between 0 and 100000.' });
         return;
       }
+      if (
+        body['businessTeamMemberLimit'] !== undefined &&
+        (!Number.isInteger(Number(body['businessTeamMemberLimit'])) ||
+          Number(body['businessTeamMemberLimit']) < 2 ||
+          Number(body['businessTeamMemberLimit']) > 100)
+      ) {
+        res.status(400).json({ error: 'Business base seat limit must be a whole number between 2 and 100.' });
+        return;
+      }
+      if (
+        body['proTeamMemberLimit'] !== undefined &&
+        (!Number.isInteger(Number(body['proTeamMemberLimit'])) ||
+          Number(body['proTeamMemberLimit']) < 1 ||
+          Number(body['proTeamMemberLimit']) > 25)
+      ) {
+        res.status(400).json({ error: 'Pro seat limit must be a whole number between 1 and 25.' });
+        return;
+      }
+      if (
+        body['officialTeamMemberLimit'] !== undefined &&
+        (!Number.isInteger(Number(body['officialTeamMemberLimit'])) ||
+          Number(body['officialTeamMemberLimit']) < 1 ||
+          Number(body['officialTeamMemberLimit']) > 500)
+      ) {
+        res.status(400).json({ error: 'Official team seat limit must be a whole number between 1 and 500.' });
+        return;
+      }
+      if (
+        body['businessExtraSeatPriceNgn'] !== undefined &&
+        (!Number.isFinite(Number(body['businessExtraSeatPriceNgn'])) ||
+          Number(body['businessExtraSeatPriceNgn']) < 100 ||
+          Number(body['businessExtraSeatPriceNgn']) > 1_000_000)
+      ) {
+        res.status(400).json({ error: 'Extra seat NGN price must be between 100 and 1,000,000.' });
+        return;
+      }
+      if (
+        body['businessExtraSeatPriceUsd'] !== undefined &&
+        (!Number.isFinite(Number(body['businessExtraSeatPriceUsd'])) ||
+          Number(body['businessExtraSeatPriceUsd']) < 0.5 ||
+          Number(body['businessExtraSeatPriceUsd']) > 1000)
+      ) {
+        res.status(400).json({ error: 'Extra seat USD price must be between 0.50 and 1000.' });
+        return;
+      }
       const updated = await deps.withStoreLock((store) => {
         const current = normalizePlatformConfig(store.platformConfig);
         const nextConfig = normalizePlatformConfig({
@@ -1031,6 +1076,22 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             body['businessTeamMemberLimit'] !== undefined
               ? Number(body['businessTeamMemberLimit'])
               : current.businessTeamMemberLimit,
+          proTeamMemberLimit:
+            body['proTeamMemberLimit'] !== undefined
+              ? Number(body['proTeamMemberLimit'])
+              : current.proTeamMemberLimit,
+          officialTeamMemberLimit:
+            body['officialTeamMemberLimit'] !== undefined
+              ? Number(body['officialTeamMemberLimit'])
+              : current.officialTeamMemberLimit,
+          businessExtraSeatPriceNgn:
+            body['businessExtraSeatPriceNgn'] !== undefined
+              ? Number(body['businessExtraSeatPriceNgn'])
+              : current.businessExtraSeatPriceNgn,
+          businessExtraSeatPriceUsd:
+            body['businessExtraSeatPriceUsd'] !== undefined
+              ? Number(body['businessExtraSeatPriceUsd'])
+              : current.businessExtraSeatPriceUsd,
           fairUseHourlyLimit:
             body['fairUseHourlyLimit'] !== undefined
               ? Number(body['fairUseHourlyLimit'])

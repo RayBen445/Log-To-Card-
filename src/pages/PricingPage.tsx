@@ -2,6 +2,7 @@ import React from 'react';
 import { PricingSection, PlanTier } from '../components/PricingSection';
 import { Check, Sparkles, Shield, ArrowLeft } from 'lucide-react';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
@@ -108,7 +109,9 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                   <td className="p-4 sm:p-5 font-medium text-zinc-950 dark:text-white">Team Members</td>
                   <td className="p-4 sm:p-5 text-center">1 (Personal)</td>
                   <td className="p-4 sm:p-5 text-center">1 (Solo)</td>
-                  <td className="p-4 sm:p-5 text-center font-semibold text-indigo-600 dark:text-indigo-400">Up to {BUSINESS_TEAM_MEMBER_LIMIT} seats</td>
+                  <td className="p-4 sm:p-5 text-center font-semibold text-indigo-600 dark:text-indigo-400">
+                    {BUSINESS_TEAM_MEMBER_LIMIT} base seats + ₦{BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/extra seat
+                  </td>
                 </tr>
                 <tr>
                   <td className="p-4 sm:p-5 font-medium text-zinc-950 dark:text-white">Scratch Card Campaigns</td>

@@ -380,6 +380,10 @@ export async function apiOwnerUpdatePlatformConfig(
       | 'proStorageLimit'
       | 'businessStorageLimit'
       | 'businessTeamMemberLimit'
+      | 'proTeamMemberLimit'
+      | 'officialTeamMemberLimit'
+      | 'businessExtraSeatPriceNgn'
+      | 'businessExtraSeatPriceUsd'
       | 'fairUseHourlyLimit'
       | 'fairUseDailyLimit'
       | 'starterSavedCardLimit'
@@ -430,6 +434,10 @@ export interface BillingStatusResponse {
   proPlanConfigured: boolean;
   businessPlanConfigured: boolean;
   publicKey?: string;
+  seatAddon?: {
+    priceNgn: number;
+    priceUsd: number;
+  };
   plans: {
     free: { priceUsd: number; storageLimit: number };
     pro: { priceUsd: number; storageLimit: number };
@@ -462,6 +470,29 @@ export async function apiInitializePaystackCheckout(
   return parseCreditResponse(res);
 }
 
+export async function apiInitializePaystackSeatCheckout(
+  token: string,
+  teamId: string,
+  seatCount: number
+): Promise<{
+  authorizationUrl: string;
+  accessCode?: string;
+  reference: string;
+  callbackUrl?: string;
+  totalNgn?: number;
+  seatCount?: number;
+}> {
+  const res = await fetch('/api/billing/paystack/initialize', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ purchaseType: 'team_seats', teamId, seatCount }),
+  });
+  return parseCreditResponse(res);
+}
+
 export async function apiVerifyPaystackTransaction(
   token: string,
   reference: string
@@ -469,6 +500,10 @@ export async function apiVerifyPaystackTransaction(
   verified: boolean;
   reference: string;
   alreadyProcessed: boolean;
+  purchaseType?: 'plan' | 'team_seats';
+  teamId?: string;
+  addedSeats?: number;
+  newSeatLimit?: number;
   plan: WorkspacePlanTier;
   summary: CreditSummary;
 }> {

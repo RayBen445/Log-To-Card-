@@ -594,3 +594,174 @@ test('creator team affiliation enforces membership/eligibility and updates dynam
     await cleanup();
   }
 });
+
+test('Kontyra official team updates without reserved-slug rejection while outsiders cannot register Kontyra', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'kontyraowner',
+      fullName: 'Kontyra Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const outsider = await signupUser(client, {
+      username: 'kontyraoutsider',
+      fullName: 'Outsider',
+      email: 'outsider2@example.com',
+    });
+
+    // Outsider cannot claim reserved name "Kontyra"
+    const outsiderAvail = await client.request<{ available: boolean; error?: string }>(
+      'GET',
+      '/api/teams/check-availability?name=Kontyra'
+    );
+    assert.equal(outsiderAvail.status, 200);
+    assert.equal(outsiderAvail.data.available, false);
+
+    const outsiderCreate = await client.request<{ error?: string }>('POST', '/api/teams', {
+      token: outsider.token,
+      body: { name: 'Kontyra' },
+    });
+    assert.ok(outsiderCreate.status === 400 || outsiderCreate.status === 409);
+
+    // Primary owner creates Official "Kontyra" team
+    const kontyraCreate = await client.request<{
+      team: { id: string; name: string; slug: string; isOfficial: boolean };
+      error?: string;
+    }>('POST', '/api/owner/teams/official', {
+      token: owner.token,
+      body: {
+        name: 'Kontyra',
+        slug: 'kontyra',
+        officialFunction: 'brand',
+        officialBadge: 'gold',
+        assignToLogtocard: true,
+      },
+    });
+    assert.equal(kontyraCreate.status, 201, kontyraCreate.data.error);
+    assert.equal(kontyraCreate.data.team.slug, 'kontyra');
+
+    // Editing the existing Kontyra team (keeping name/slug "Kontyra" / "kontyra") succeeds
+    const updateKontyra = await client.request<{
+      team: { id: string; name: string; slug: string; bio: string };
+      error?: string;
+    }>('PATCH', `/api/teams/${kontyraCreate.data.team.id}`, {
+      token: owner.token,
+      body: {
+        name: 'Kontyra',
+        slug: 'kontyra',
+        bio: 'Updated official Kontyra studio profile.',
+      },
+    });
+    assert.equal(updateKontyra.status, 200, updateKontyra.data.error);
+    assert.equal(updateKontyra.data.team.slug, 'kontyra');
+    assert.equal(updateKontyra.data.team.bio, 'Updated official Kontyra studio profile.');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('admins can manage official team seat limits while regular users are denied', async () => {
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'seatowner',
+      fullName: 'Seat Owner',
+      email: 'oladoyeheritage445@gmail.com',
+    });
+    const admin = await signupUser(client, {
+      username: 'seatadmin',
+      fullName: 'Seat Admin',
+      email: 'seatadmin@example.com',
+    });
+    const m1 = await signupUser(client, {
+      username: 'off_m1',
+      fullName: 'Official M1',
+      email: 'off_m1@example.com',
+    });
+    const m2 = await signupUser(client, {
+      username: 'off_m2',
+      fullName: 'Official M2',
+      email: 'off_m2@example.com',
+    });
+    assert.ok(m1.user.id && m2.user.id);
+
+    await client.request('PATCH', `/api/owner/users/${admin.user.id}/role`, {
+      token: owner.token,
+      body: { role: 'admin' },
+    });
+
+    const teamRes = await client.request<{
+      team: { id: string; memberLimit: number };
+    }>('POST', '/api/owner/teams/official', {
+      token: owner.token,
+      body: {
+        name: 'Kontyra Editorial',
+        slug: 'kontyra-editorial',
+        officialFunction: 'brand',
+        officialSeatLimit: 2,
+        assignToLogtocard: false,
+      },
+    });
+    assert.equal(teamRes.status, 201);
+    assert.equal(teamRes.data.team.memberLimit, 2);
+    const teamId = teamRes.data.team.id;
+
+    // Regular member cannot adjust official team seats
+    const denied = await client.request('PATCH', `/api/owner/teams/${teamId}/seats`, {
+      token: m1.token,
+      body: { officialSeatLimit: 10 },
+    });
+    assert.equal(denied.status, 403);
+
+    // 2nd seat (1 owner + 1 invite) succeeds, 3rd blocked at cap=2
+    const invite1 = await client.request('POST', `/api/teams/${teamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'off_m1', role: 'editor' },
+    });
+    assert.equal(invite1.status, 200);
+
+    const invite2Blocked = await client.request<{ error: string }>(
+      'POST',
+      `/api/teams/${teamId}/members`,
+      { token: owner.token, body: { identifier: 'off_m2', role: 'editor' } }
+    );
+    assert.equal(invite2Blocked.status, 403);
+    assert.match(invite2Blocked.data.error, /seat limit/i);
+
+    // Admin cannot lower cap below active members (2)
+    const lowerTooSmall = await client.request('PATCH', `/api/owner/teams/${teamId}/seats`, {
+      token: admin.token,
+      body: { officialSeatLimit: 1 },
+    });
+    assert.equal(lowerTooSmall.status, 400);
+
+    // Admin expands official team to 3 seats -> 3rd member invite succeeds
+    const raiseCap = await client.request<{
+      team: { memberLimit: number; officialSeatLimit: number | null };
+    }>('PATCH', `/api/owner/teams/${teamId}/seats`, {
+      token: admin.token,
+      body: { officialSeatLimit: 3 },
+    });
+    assert.equal(raiseCap.status, 200);
+    assert.equal(raiseCap.data.team.memberLimit, 3);
+
+    const invite2Ok = await client.request('POST', `/api/teams/${teamId}/members`, {
+      token: owner.token,
+      body: { identifier: 'off_m2', role: 'editor' },
+    });
+    assert.equal(invite2Ok.status, 200);
+
+    // Resetting to default null restores platform default (25)
+    const resetCap = await client.request<{
+      team: { memberLimit: number; officialSeatLimit: number | null };
+    }>('PATCH', `/api/owner/teams/${teamId}/seats`, {
+      token: admin.token,
+      body: { officialSeatLimit: null },
+    });
+    assert.equal(resetCap.status, 200);
+    assert.equal(resetCap.data.team.officialSeatLimit ?? null, null);
+    assert.equal(resetCap.data.team.memberLimit, 25);
+  } finally {
+    await cleanup();
+  }
+});

@@ -228,7 +228,7 @@ test('Owner can manage @logtocard branding, links, and affiliations while non-ow
     assert.equal(updated.data.account.affiliations.length, 1);
     assert.equal(updated.data.account.affiliations[0].teamName, 'Kontyra HQ');
 
-    // Public profile reflects the updates live
+    // Public profile reflects the updates live, including watermark fallback on @logtocard cards
     const publicProfile = await client.request<{
       creator: {
         username: string;
@@ -238,12 +238,14 @@ test('Owner can manage @logtocard branding, links, and affiliations while non-ow
         coverPhotoUrl: string;
         coverPhotoPosition: string;
         verifiedSinceLabel?: string;
+        customWatermark?: string;
         socialLinks: { website?: string; x?: string; linkedin?: string };
         affiliations: Array<{ teamId: string; teamName: string }>;
       };
     }>('GET', '/api/creators/logtocard');
     assert.equal(publicProfile.status, 200);
     assert.equal(publicProfile.data.creator.fullName, 'LogToCard Official');
+    assert.equal(publicProfile.data.creator.customWatermark, 'LogToCard Official');
     assert.equal(
       publicProfile.data.creator.profilePhotoUrl,
       'https://cdn.example.com/logtocard-logo.png'

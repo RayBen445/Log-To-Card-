@@ -253,6 +253,8 @@ export interface StoredTeam {
   officialFunction?: 'platform' | 'changelogs' | 'background_designer' | 'brand';
   ownerId: string;
   members: StoredTeamMember[];
+  extraSeats?: number;
+  officialSeatLimit?: number;
   brandKit: StoredBrandKit;
   createdAtMs: number;
 }
@@ -483,6 +485,10 @@ export interface StoredPlatformConfig {
   proStorageLimit: number;
   businessStorageLimit: number;
   businessTeamMemberLimit: number;
+  proTeamMemberLimit?: number;
+  officialTeamMemberLimit?: number;
+  businessExtraSeatPriceNgn?: number;
+  businessExtraSeatPriceUsd?: number;
   fairUseHourlyLimit: number;
   fairUseDailyLimit: number;
   proCreditAllocation: number | null;

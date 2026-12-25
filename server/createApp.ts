@@ -38,6 +38,8 @@ import { CHANGELOG_RELEASES } from '../src/data/changelogs.ts';
 import type { ChangelogRelease } from '../src/data/changelogs.ts';
 import { LEGAL_DOCUMENT_VERSION } from '../src/data/legalVersions.ts';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
+  BUSINESS_EXTRA_SEAT_PRICE_USD,
   BUSINESS_SAVED_CARD_LIMIT,
   PRO_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
@@ -1302,7 +1304,8 @@ function checkTeamAvailability(
   store: StoreData,
   rawName: string,
   rawSlug: string,
-  excludeTeamId?: string
+  excludeTeamId?: string,
+  options?: { allowReserved?: boolean; skipSlugReservedCheck?: boolean }
 ): {
   nameValid: boolean;
   nameAvailable: boolean;
@@ -1318,6 +1321,20 @@ function checkTeamAvailability(
     : name
       ? slugifyTeamName(name)
       : '';
+
+  const excludedTeam = excludeTeamId
+    ? store.teams.find((t) => t.id === excludeTeamId)
+    : undefined;
+  const isKeepingSameSlug = Boolean(
+    excludedTeam && normalizedSlug && getTeamSlugBase(excludedTeam) === normalizedSlug
+  );
+  const reservedBlocked = Boolean(
+    normalizedSlug &&
+      !options?.skipSlugReservedCheck &&
+      RESERVED_TEAM_SLUGS.has(normalizedSlug) &&
+      !options?.allowReserved &&
+      !isKeepingSameSlug
+  );
 
   if (name && name.length < 2) {
     return {
@@ -1352,7 +1369,7 @@ function checkTeamAvailability(
       error: 'Team handle must be at least 2 characters.',
     };
   }
-  if (normalizedSlug && RESERVED_TEAM_SLUGS.has(normalizedSlug)) {
+  if (reservedBlocked) {
     return {
       nameValid: true,
       nameAvailable: true,
@@ -1372,6 +1389,7 @@ function checkTeamAvailability(
   );
   const slugTaken = Boolean(
     normalizedSlug &&
+      !options?.skipSlugReservedCheck &&
       store.teams.some(
         (t) => t.id !== excludeTeamId && getTeamSlugBase(t) === normalizedSlug
       )
@@ -1384,10 +1402,14 @@ function checkTeamAvailability(
   return {
     nameValid: !name || name.length >= 2,
     nameAvailable: !nameTaken,
-    slugValid: !normalizedSlug || (normalizedSlug.length >= 2 && !RESERVED_TEAM_SLUGS.has(normalizedSlug)),
+    slugValid: !normalizedSlug || (normalizedSlug.length >= 2 && !reservedBlocked),
     slugAvailable: !slugTaken,
     normalizedSlug,
-    available: !nameTaken && !slugTaken && (!name || name.length >= 2) && (!normalizedSlug || !RESERVED_TEAM_SLUGS.has(normalizedSlug)),
+    available:
+      !nameTaken &&
+      !slugTaken &&
+      (!name || name.length >= 2) &&
+      (!normalizedSlug || !reservedBlocked),
     error,
   };
 }
@@ -1579,6 +1601,73 @@ function normalizeCardBadgePreference(value: unknown): CardBadgePreference | und
     : undefined;
 }
 
+function resolveTeamSeatPolicy(
+  store: StoreData,
+  team: StoredTeam,
+  now = Date.now()
+): {
+  ownerPlan: WorkspacePlanTier;
+  isOfficial: boolean;
+  baseMemberLimit: number;
+  extraSeats: number;
+  officialSeatLimit?: number;
+  memberLimit: number;
+  canExpandSeats: boolean;
+  extraSeatPriceNgn: number;
+  extraSeatPriceUsd: number;
+} {
+  const cfg = normalizePlatformConfig(store.platformConfig);
+  const owner = store.users.find((u) => u.id === team.ownerId);
+  const ownerPlan = owner
+    ? getEffectiveUserPlan(
+        owner,
+        now,
+        cfg.globalProTrialExpiresAtMs,
+        cfg.globalBusinessTrialExpiresAtMs
+      )
+    : 'starter';
+  const isOfficial = isOfficialTeamAccount(team, owner);
+  const defaultOfficialLimit = Math.max(1, cfg.officialTeamMemberLimit ?? 25);
+  const officialSeatLimit =
+    isOfficial &&
+    typeof team.officialSeatLimit === 'number' &&
+    Number.isInteger(team.officialSeatLimit) &&
+    team.officialSeatLimit >= 1
+      ? Math.min(500, team.officialSeatLimit)
+      : undefined;
+  const extraSeats =
+    !isOfficial &&
+    typeof team.extraSeats === 'number' &&
+    Number.isInteger(team.extraSeats) &&
+    team.extraSeats > 0
+      ? team.extraSeats
+      : 0;
+  const baseMemberLimit = isOfficial
+    ? defaultOfficialLimit
+    : ownerPlan === 'business'
+      ? Math.max(2, cfg.businessTeamMemberLimit || 5)
+      : ownerPlan === 'pro'
+        ? Math.max(1, cfg.proTeamMemberLimit ?? 1)
+        : 1;
+  const memberLimit = isOfficial
+    ? officialSeatLimit ?? defaultOfficialLimit
+    : ownerPlan === 'business'
+      ? baseMemberLimit + extraSeats
+      : baseMemberLimit;
+
+  return {
+    ownerPlan,
+    isOfficial,
+    baseMemberLimit,
+    extraSeats,
+    officialSeatLimit,
+    memberLimit,
+    canExpandSeats: !isOfficial && ownerPlan === 'business',
+    extraSeatPriceNgn: cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN,
+    extraSeatPriceUsd: cfg.businessExtraSeatPriceUsd ?? BUSINESS_EXTRA_SEAT_PRICE_USD,
+  };
+}
+
 function serializeTeamForWorkspace(
   store: StoreData,
   team: StoredTeam,
@@ -1587,10 +1676,13 @@ function serializeTeamForWorkspace(
 ) {
   const cfg = normalizePlatformConfig(store.platformConfig);
   const owner = store.users.find((u) => u.id === team.ownerId);
-  const ownerPlan = owner
-    ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
+  const seatPolicy = resolveTeamSeatPolicy(store, team, now);
+  const ownerPlan: 'free' | 'pro' | 'business' = owner
+    ? seatPolicy.ownerPlan === 'starter'
+      ? 'free'
+      : seatPolicy.ownerPlan
     : 'free';
-  const isOfficial = isOfficialTeamAccount(team, owner);
+  const isOfficial = seatPolicy.isOfficial;
   const officialFunction = isOfficial ? normalizeOfficialTeamFunction(team.officialFunction) : undefined;
   const teamCards = store.cards.filter((c) => c.teamId === team.id);
   const folderCount = store.folders.filter((f) => f.teamId === team.id).length;
@@ -1614,6 +1706,13 @@ function serializeTeamForWorkspace(
     allowJoinRequests: !isOfficial && team.allowJoinRequests !== false,
     pendingJoinRequestsCount,
     ownerPlan,
+    baseMemberLimit: seatPolicy.baseMemberLimit,
+    extraSeats: seatPolicy.extraSeats,
+    officialSeatLimit: seatPolicy.officialSeatLimit,
+    memberLimit: seatPolicy.memberLimit,
+    canExpandSeats: seatPolicy.canExpandSeats,
+    extraSeatPriceNgn: seatPolicy.extraSeatPriceNgn,
+    extraSeatPriceUsd: seatPolicy.extraSeatPriceUsd,
     ownerUsername: owner?.username || '',
     ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
     canManage: viewerUser ? canActAsTeamOwner(viewerUser, team) : undefined,
@@ -6372,7 +6471,21 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     const excludeTeamId =
       typeof req.query['excludeTeamId'] === 'string' ? req.query['excludeTeamId'] : undefined;
     const store = await readStoreAsync();
-    const result = checkTeamAvailability(store, rawName, rawSlug, excludeTeamId);
+    const authHeader = req.headers.authorization;
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const payload = bearer ? verifyToken(bearer) : null;
+    const tokenUser = payload ? store.users.find((u) => u.id === payload.uid) : null;
+    const excludedTeam = excludeTeamId ? store.teams.find((t) => t.id === excludeTeamId) : undefined;
+    const excludedOwner = excludedTeam
+      ? store.users.find((u) => u.id === excludedTeam.ownerId)
+      : undefined;
+    const allowReserved = Boolean(
+      (tokenUser && isPrimaryOwnerUser(tokenUser)) ||
+        (excludedTeam && isOfficialTeamAccount(excludedTeam, excludedOwner))
+    );
+    const result = checkTeamAvailability(store, rawName, rawSlug, excludeTeamId, {
+      allowReserved,
+    });
     res.json(result);
   });
 
@@ -6406,7 +6519,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const cfg = normalizePlatformConfig(store.platformConfig);
         const actor = store.users.find((u) => u.id === userId) || req.authUser;
         const actorPlan = actor
-          ? getEffectiveUserPlan(actor, now, cfg.globalProTrialExpiresAtMs)
+          ? getEffectiveUserPlan(actor, now, cfg.globalProTrialExpiresAtMs, cfg.globalBusinessTrialExpiresAtMs)
           : 'free';
         const requestedPublic = body['isPublic'] !== false;
         if (!requestedPublic && !isPaidPlan(actorPlan) && !isOwnerAccount(actor)) {
@@ -6415,7 +6528,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             error: 'Private teams require a Pro or Business plan. Free accounts can only create public teams.',
           } as const;
         }
-        const availability = checkTeamAvailability(store, name, requestedSlug);
+        const availability = checkTeamAvailability(store, name, requestedSlug, undefined, {
+          allowReserved: isPrimaryOwnerUser(actor),
+        });
         if (!availability.available) {
           return {
             errorStatus: availability.nameAvailable && availability.slugAvailable ? 400 : 409,
@@ -6478,11 +6593,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!canActAsTeamOwner(actorUser, team)) {
           return { errorStatus: 403, error: 'Only team owners can update team profile settings.' } as const;
         }
+        const teamOwner = store.users.find((u) => u.id === team.ownerId);
+        const allowReserved =
+          isPrimaryOwnerUser(actorUser) || isOfficialTeamAccount(team, teamOwner);
 
         if (Object.hasOwn(body, 'name')) {
           const nextName =
             typeof body['name'] === 'string' ? body['name'].trim().replace(/\s+/g, ' ').slice(0, 60) : '';
-          const check = checkTeamAvailability(store, nextName, '', team.id);
+          const check = checkTeamAvailability(store, nextName, '', team.id, {
+            allowReserved,
+            skipSlugReservedCheck: true,
+          });
           if (!check.nameValid || !check.nameAvailable) {
             return {
               errorStatus: check.nameAvailable ? 400 : 409,
@@ -6498,7 +6619,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           if (rawSlug.length < 2) {
             return { errorStatus: 400, error: 'Team handle must be at least 2 characters.' } as const;
           }
-          const check = checkTeamAvailability(store, '', rawSlug, team.id);
+          const check = checkTeamAvailability(store, '', rawSlug, team.id, {
+            allowReserved,
+          });
           if (!check.slugValid || !check.slugAvailable) {
             return {
               errorStatus: check.slugAvailable ? 400 : 409,
@@ -6768,20 +6891,24 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           return { errorStatus: 403, error: 'Only team owners can invite members.' } as const;
         }
 
-        const teamOwner = store.users.find((u) => u.id === team.ownerId);
-        const isOfficial = isOfficialTeamAccount(team, teamOwner);
-        const cfg = normalizePlatformConfig(store.platformConfig);
-        const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
-        if (!isOfficial && teamOwner?.plan !== 'business') {
+        const now = Date.now();
+        const seatPolicy = resolveTeamSeatPolicy(store, team, now);
+        if (team.members.length >= seatPolicy.memberLimit) {
+          if (seatPolicy.isOfficial) {
+            return {
+              errorStatus: 403,
+              error: `This official team has reached its admin seat limit (${seatPolicy.memberLimit} seats). Increase its seat limit in Admin Console.`,
+            } as const;
+          }
+          if (seatPolicy.ownerPlan === 'business') {
+            return {
+              errorStatus: 403,
+              error: `Team seat limit reached (${seatPolicy.memberLimit} seats: ${seatPolicy.baseMemberLimit} included + ${seatPolicy.extraSeats} extra). Purchase additional seats to expand your team.`,
+            } as const;
+          }
           return {
             errorStatus: 403,
-            error: `Shared teams of up to ${memberCap} members require a Business plan.`,
-          } as const;
-        }
-        if (!isOfficial && team.members.length >= memberCap) {
-          return {
-            errorStatus: 403,
-            error: `Business team workspaces include up to ${memberCap} members. Remove a member before inviting another.`,
+            error: `Your current plan supports up to ${seatPolicy.memberLimit} team seat${seatPolicy.memberLimit === 1 ? '' : 's'}. Upgrade to Business (5 base seats + paid seat expansion) to invite more members.`,
           } as const;
         }
 
@@ -7441,20 +7568,24 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
         const now = Date.now();
         if (action === 'approve') {
-          const teamOwner = store.users.find((u) => u.id === team.ownerId);
-          const cfg = normalizePlatformConfig(store.platformConfig);
-          const memberCap = Math.max(1, cfg.businessTeamMemberLimit || 5);
-          if (!isOfficialTeamAccount(team, teamOwner) && teamOwner?.plan !== 'business') {
-            return {
-              errorStatus: 403,
-              error: `Shared teams of up to ${memberCap} members require a Business plan.`,
-            } as const;
-          }
+          const seatPolicy = resolveTeamSeatPolicy(store, team, now);
           if (!team.members.some((m) => m.userId === reqItem.userId)) {
-            if (team.members.length >= memberCap) {
+            if (team.members.length >= seatPolicy.memberLimit) {
+              if (seatPolicy.isOfficial) {
+                return {
+                  errorStatus: 403,
+                  error: `This official team has reached its admin seat limit (${seatPolicy.memberLimit} seats).`,
+                } as const;
+              }
+              if (seatPolicy.ownerPlan === 'business') {
+                return {
+                  errorStatus: 403,
+                  error: `Team seat limit reached (${seatPolicy.memberLimit} seats). Purchase additional seats to expand your Business team.`,
+                } as const;
+              }
               return {
                 errorStatus: 403,
-                error: `Business team workspaces include up to ${memberCap} members.`,
+                error: `Your current plan supports up to ${seatPolicy.memberLimit} team seat${seatPolicy.memberLimit === 1 ? '' : 's'}. Upgrade to Business to approve additional members.`,
               } as const;
             }
             const invited = store.users.find((u) => u.id === reqItem.userId);
@@ -7577,6 +7708,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
       .map((c) => ({
         ...c,
+        customWatermark: user.customWatermark || user.brandKit?.watermarkText || undefined,
         ownerUsername: user.username,
         ownerIsPro: isCreatorPro,
         ownerIsVerified: isCreatorVerified,
@@ -7623,6 +7755,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         verifiedSinceLabel: isCreatorVerified ? user.verifiedSinceLabel || undefined : undefined,
         affiliation: creatorAffiliation,
         affiliations: creatorAffiliations,
+        customWatermark: user.customWatermark || undefined,
         bio: user.bio || '',
         profilePhotoUrl: user.profilePhotoUrl || '',
         coverPhotoUrl: user.coverPhotoUrl || '',
@@ -9700,13 +9833,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     async (_req: AuthedRequest, res: Response) => {
       const store = await readStoreAsync();
       const now = Date.now();
-      const cfg = normalizePlatformConfig(store.platformConfig);
       const teams = store.teams
         .map((team) => {
           const owner = store.users.find((u) => u.id === team.ownerId);
-          const ownerPlan = owner
-            ? getEffectiveUserPlan(owner, now, cfg.globalProTrialExpiresAtMs)
-            : 'free';
+          const seatPolicy = resolveTeamSeatPolicy(store, team, now);
           const serialized = serializeTeamForWorkspace(store, team, now);
           return {
             id: serialized.id,
@@ -9715,8 +9845,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             ownerId: serialized.ownerId,
             ownerUsername: owner?.username || '',
             ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
-            ownerPlan,
+            ownerPlan: seatPolicy.ownerPlan,
             memberCount: serialized.members.length,
+            memberLimit: seatPolicy.memberLimit,
+            baseMemberLimit: seatPolicy.baseMemberLimit,
+            extraSeats: seatPolicy.extraSeats,
+            officialSeatLimit: seatPolicy.officialSeatLimit,
             cardCount: serialized.cardCount,
             publicCardCount: serialized.publicCardCount,
             isPublic: serialized.isPublic,
@@ -9775,9 +9909,26 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       const assignToLogtocard = body['assignToLogtocard'] !== false;
+      const hasCustomSeatLimit =
+        Object.hasOwn(body, 'officialSeatLimit') &&
+        body['officialSeatLimit'] !== undefined &&
+        body['officialSeatLimit'] !== null &&
+        body['officialSeatLimit'] !== '';
+      const parsedSeatLimit = hasCustomSeatLimit ? Number(body['officialSeatLimit']) : undefined;
+      if (
+        hasCustomSeatLimit &&
+        (!Number.isInteger(parsedSeatLimit) ||
+          (parsedSeatLimit as number) < 1 ||
+          (parsedSeatLimit as number) > 500)
+      ) {
+        res.status(400).json({ error: 'Official team seat limit must be a whole number between 1 and 500.' });
+        return;
+      }
 
       const result = await withStoreLock((store) => {
-        const availability = checkTeamAvailability(store, name, requestedSlug);
+        const availability = checkTeamAvailability(store, name, requestedSlug, undefined, {
+          allowReserved: true,
+        });
         if (!availability.available) {
           return {
             errorStatus: availability.nameAvailable && availability.slugAvailable ? 400 : 409,
@@ -9785,7 +9936,6 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           } as const;
         }
         const now = Date.now();
-        const cfg = normalizePlatformConfig(store.platformConfig);
         const ownerUser = assignToLogtocard
           ? ensureOfficialLogtocardAccount(store).user
           : store.users.find((u) => u.id === actor.id) || actor;
@@ -9818,6 +9968,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           joinRequests: [],
           ownerId: ownerUser.id,
           members,
+          ...(parsedSeatLimit ? { officialSeatLimit: parsedSeatLimit } : {}),
           brandKit: normalizeBrandKit({ brandName: name }, ''),
           officialBadge,
           officialFunction,
@@ -9827,11 +9978,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (officialFunction === 'changelogs' || officialFunction === 'platform') {
           syncChangelogCardsIntoStore(store);
         }
-        const ownerPlan = getEffectiveUserPlan(
-          ownerUser,
-          now,
-          cfg.globalProTrialExpiresAtMs
-        );
+        const seatPolicy = resolveTeamSeatPolicy(store, created, now);
         const serialized = serializeTeamForWorkspace(store, created, now, actor);
         return {
           team: {
@@ -9841,8 +9988,12 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             ownerId: serialized.ownerId,
             ownerUsername: ownerUser.username,
             ownedByLogtocard: ownerUser.id === OFFICIAL_CHANGELOG_USER_ID,
-            ownerPlan,
+            ownerPlan: seatPolicy.ownerPlan,
             memberCount: serialized.members.length,
+            memberLimit: seatPolicy.memberLimit,
+            baseMemberLimit: seatPolicy.baseMemberLimit,
+            extraSeats: seatPolicy.extraSeats,
+            officialSeatLimit: seatPolicy.officialSeatLimit,
             cardCount: serialized.cardCount,
             publicCardCount: serialized.publicCardCount,
             isPublic: serialized.isPublic,
@@ -9863,6 +10014,136 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
       res.status(201).json(result);
+    }
+  );
+
+  app.patch(
+    '/api/owner/teams/:teamId/seats',
+    (req, res, next) => void requireOwnerAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const teamId = String(req.params['teamId'] || '').trim();
+      const body = (req.body || {}) as Record<string, unknown>;
+      const hasOfficialLimit = Object.hasOwn(body, 'officialSeatLimit');
+      const hasExtraSeats = Object.hasOwn(body, 'extraSeats');
+
+      if (!hasOfficialLimit && !hasExtraSeats) {
+        res.status(400).json({ error: 'Provide officialSeatLimit or extraSeats to update team seats.' });
+        return;
+      }
+
+      if (hasOfficialLimit && body['officialSeatLimit'] !== null) {
+        const val = Number(body['officialSeatLimit']);
+        if (!Number.isInteger(val) || val < 1 || val > 500) {
+          res.status(400).json({ error: 'Official team seat limit must be a whole number between 1 and 500.' });
+          return;
+        }
+      }
+
+      if (hasExtraSeats) {
+        if (resolveUserRole(actor) !== 'owner') {
+          res.status(403).json({ error: 'Only the primary platform owner can adjust paid extra seats.' });
+          return;
+        }
+        const extraVal = Number(body['extraSeats']);
+        if (!Number.isInteger(extraVal) || extraVal < 0 || extraVal > 500) {
+          res.status(400).json({ error: 'Extra seats must be a whole number between 0 and 500.' });
+          return;
+        }
+      }
+
+      const result = await withStoreLock((store) => {
+        const team = store.teams.find(
+          (t) => t.id === teamId || getTeamSlugBase(t) === teamId.toLowerCase()
+        );
+        if (!team) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const now = Date.now();
+        const owner = store.users.find((u) => u.id === team.ownerId);
+        const isOfficial = isOfficialTeamAccount(team, owner);
+
+        if (hasOfficialLimit) {
+          if (!isOfficial) {
+            return {
+              errorStatus: 400,
+              error: 'Admin-managed official seat caps only apply to Official Teams.',
+            } as const;
+          }
+          const cfg = normalizePlatformConfig(store.platformConfig);
+          const nextLimit =
+            body['officialSeatLimit'] === null
+              ? undefined
+              : Number(body['officialSeatLimit']);
+          const effectiveTarget = nextLimit ?? Math.max(1, cfg.officialTeamMemberLimit ?? 25);
+          if (effectiveTarget < team.members.length) {
+            return {
+              errorStatus: 400,
+              error: `Seat limit cannot be below the ${team.members.length} current team member${team.members.length === 1 ? '' : 's'}.`,
+            } as const;
+          }
+          team.officialSeatLimit = nextLimit;
+        }
+
+        if (hasExtraSeats) {
+          if (isOfficial) {
+            return {
+              errorStatus: 400,
+              error: 'Official teams use officialSeatLimit rather than paid extra seats.',
+            } as const;
+          }
+          const nextExtra = Number(body['extraSeats']);
+          const cfg = normalizePlatformConfig(store.platformConfig);
+          const base = Math.max(2, cfg.businessTeamMemberLimit || 5);
+          if (base + nextExtra < team.members.length) {
+            return {
+              errorStatus: 400,
+              error: `Seat capacity cannot be below the ${team.members.length} current team member${team.members.length === 1 ? '' : 's'}.`,
+            } as const;
+          }
+          team.extraSeats = nextExtra;
+        }
+
+        const seatPolicy = resolveTeamSeatPolicy(store, team, now);
+        const serialized = serializeTeamForWorkspace(store, team, now);
+        return {
+          team: {
+            id: serialized.id,
+            name: serialized.name,
+            slug: serialized.slug,
+            ownerId: serialized.ownerId,
+            ownerUsername: owner?.username || '',
+            ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
+            ownerPlan: seatPolicy.ownerPlan,
+            memberCount: serialized.members.length,
+            memberLimit: seatPolicy.memberLimit,
+            baseMemberLimit: seatPolicy.baseMemberLimit,
+            extraSeats: seatPolicy.extraSeats,
+            officialSeatLimit: seatPolicy.officialSeatLimit,
+            cardCount: serialized.cardCount,
+            publicCardCount: serialized.publicCardCount,
+            isPublic: serialized.isPublic,
+            isOfficial: serialized.isOfficial,
+            officialBadge: serialized.officialBadge,
+            officialFunction: serialized.officialFunction,
+            isAutoOfficial: isAutoOfficialTeam(team, owner),
+            isVerified: serialized.isVerified,
+            rawIsVerified: Boolean(team.isVerified),
+            verifiedSinceLabel: team.verifiedSinceLabel || '',
+            createdAtMs: team.createdAtMs,
+          },
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json(result);
     }
   );
 
@@ -10981,7 +11262,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
   });
 
   // --- Paystack Billing Readiness, Verification & Webhook Routes ---
-  app.get('/api/billing/status', (_req: Request, res: Response) => {
+  app.get('/api/billing/status', async (_req: Request, res: Response) => {
+    const store = await readStoreAsync();
+    const cfg = normalizePlatformConfig(store.platformConfig);
     const secretConfigured = Boolean((process.env['PAYSTACK_SECRET_KEY'] || '').trim());
     const proPlanConfigured = Boolean((process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim());
     const businessPlanConfigured = Boolean(
@@ -10995,10 +11278,29 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       proPlanConfigured,
       businessPlanConfigured,
       publicKey: secretConfigured && publicKey ? publicKey : undefined,
+      seatAddon: {
+        priceNgn: cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN,
+        priceUsd: cfg.businessExtraSeatPriceUsd ?? BUSINESS_EXTRA_SEAT_PRICE_USD,
+      },
       plans: {
-        free: { priceNgn: 0, priceUsd: 0, currency: 'NGN', storageLimit: STARTER_SAVED_CARD_LIMIT },
-        pro: { priceNgn: PRO_MONTHLY_PRICE_NGN, priceUsd: PRO_MONTHLY_PRICE_USD, currency: 'NGN', storageLimit: 500 },
-        business: { priceNgn: BUSINESS_MONTHLY_PRICE_NGN, priceUsd: BUSINESS_MONTHLY_PRICE_USD, currency: 'NGN', storageLimit: BUSINESS_SAVED_CARD_LIMIT },
+        free: {
+          priceNgn: 0,
+          priceUsd: 0,
+          currency: 'NGN',
+          storageLimit: cfg.starterSavedCardLimit || STARTER_SAVED_CARD_LIMIT,
+        },
+        pro: {
+          priceNgn: PRO_MONTHLY_PRICE_NGN,
+          priceUsd: PRO_MONTHLY_PRICE_USD,
+          currency: 'NGN',
+          storageLimit: cfg.proStorageLimit || 500,
+        },
+        business: {
+          priceNgn: BUSINESS_MONTHLY_PRICE_NGN,
+          priceUsd: BUSINESS_MONTHLY_PRICE_USD,
+          currency: 'NGN',
+          storageLimit: cfg.businessStorageLimit || BUSINESS_SAVED_CARD_LIMIT,
+        },
       },
     });
   });
@@ -11021,6 +11323,107 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
+      const purchaseType = body['purchaseType'] === 'team_seats' ? 'team_seats' : 'plan';
+
+      if (purchaseType === 'team_seats') {
+        const teamId = typeof body['teamId'] === 'string' ? body['teamId'].trim() : '';
+        const seatCount = Number(body['seatCount']);
+        if (!teamId || !Number.isInteger(seatCount) || seatCount < 1 || seatCount > 100) {
+          res.status(400).json({ error: 'Select a team and between 1 and 100 additional seats.' });
+          return;
+        }
+        const store = await readStoreAsync();
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const now = Date.now();
+        const actor = store.users.find((u) => u.id === req.authUser!.id) || req.authUser;
+        const team = store.teams.find((t) => t.id === teamId);
+        if (!team) {
+          res.status(404).json({ error: 'Team not found.' });
+          return;
+        }
+        if (!canActAsTeamOwner(actor, team)) {
+          res.status(403).json({ error: 'Only team owners can purchase additional team seats.' });
+          return;
+        }
+        const teamOwner = store.users.find((u) => u.id === team.ownerId);
+        if (isOfficialTeamAccount(team, teamOwner)) {
+          res.status(400).json({
+            error: 'Official team seat capacity is managed directly in the Admin Console.',
+          });
+          return;
+        }
+        const effectivePlan = getEffectiveUserPlan(
+          teamOwner || actor,
+          now,
+          cfg.globalProTrialExpiresAtMs,
+          cfg.globalBusinessTrialExpiresAtMs
+        );
+        if (effectivePlan !== 'business') {
+          res.status(403).json({
+            error: 'Upgrade to the Business plan before purchasing additional team seats.',
+          });
+          return;
+        }
+
+        const unitPriceNgn = cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN;
+        const totalNgn = Math.round(unitPriceNgn * seatCount);
+        const amountSubunits = Math.round(totalNgn * 100);
+        const reference = `ltc_seats_${team.id}_${seatCount}_${req.authUser.id}_${crypto.randomBytes(5).toString('hex')}`;
+        const callbackUrl = getRedirectUri('/teams?billing=seats-verify', req);
+        const payload: Record<string, unknown> = {
+          email: actor.email || `${actor.username}@users.logtocard.app`,
+          amount: amountSubunits,
+          currency: 'NGN',
+          reference,
+          callback_url: callbackUrl,
+          metadata: {
+            app: 'logtocard',
+            purchaseType: 'team_seats',
+            userId: req.authUser.id,
+            username: req.authUser.username,
+            teamId: team.id,
+            seatCount,
+            expectedAmountSubunits: amountSubunits,
+          },
+        };
+
+        try {
+          const paystackResp = await fetch('https://api.paystack.co/transaction/initialize', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(10000),
+          });
+          const parsed = (await paystackResp.json()) as {
+            status?: boolean;
+            message?: string;
+            data?: { authorization_url?: string; access_code?: string; reference?: string };
+          };
+          if (!paystackResp.ok || !parsed.status || !parsed.data?.authorization_url) {
+            res.status(502).json({
+              error: parsed.message || 'Paystack seat checkout initialization failed.',
+            });
+            return;
+          }
+          res.json({
+            authorizationUrl: parsed.data.authorization_url,
+            accessCode: parsed.data.access_code,
+            reference: parsed.data.reference || reference,
+            callbackUrl,
+            seatCount,
+            totalNgn,
+          });
+          return;
+        } catch (err) {
+          console.error('Paystack seat initialize error:', err);
+          res.status(502).json({ error: 'Unable to reach Paystack checkout right now.' });
+          return;
+        }
+      }
+
       const targetPlan = body['plan'];
       if (targetPlan !== 'pro' && targetPlan !== 'business') {
         res.status(400).json({ error: 'Select a valid paid plan: pro or business.' });
@@ -11046,6 +11449,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         callback_url: callbackUrl,
         metadata: {
           app: 'logtocard',
+          purchaseType: 'plan',
           userId: req.authUser.id,
           username: req.authUser.username,
           targetPlan,
@@ -11136,8 +11540,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             plan_object?: { plan_code?: string };
             metadata?: {
               app?: string;
+              purchaseType?: string;
               userId?: string;
               targetPlan?: string;
+              teamId?: string;
+              seatCount?: number;
               creditAmount?: number;
             };
           };
@@ -11168,6 +11575,109 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         if (!metaUserId && (!txCustomerEmail || !authEmail || txCustomerEmail !== authEmail)) {
           res.status(403).json({
             error: 'Payment reference email does not match your signed-in account.',
+          });
+          return;
+        }
+
+        const isSeatPurchase =
+          tx.metadata?.purchaseType === 'team_seats' || verifiedRef.startsWith('ltc_seats_');
+        let resolvedSeatTeamId = typeof tx.metadata?.teamId === 'string' ? tx.metadata.teamId.trim() : '';
+        let resolvedSeatCount = Number(tx.metadata?.seatCount);
+        if (isSeatPurchase && (!resolvedSeatTeamId || !Number.isInteger(resolvedSeatCount))) {
+          const match = /^ltc_seats_(team_[a-f0-9]+)_(\d+)_/i.exec(verifiedRef);
+          if (match) {
+            if (!resolvedSeatTeamId) resolvedSeatTeamId = match[1];
+            if (!Number.isInteger(resolvedSeatCount)) resolvedSeatCount = Number(match[2]);
+          }
+        }
+
+        if (isSeatPurchase) {
+          if (
+            !resolvedSeatTeamId ||
+            !Number.isInteger(resolvedSeatCount) ||
+            resolvedSeatCount < 1 ||
+            resolvedSeatCount > 100
+          ) {
+            res.status(400).json({
+              error: 'Could not determine team seat count or target team from this transaction.',
+            });
+            return;
+          }
+
+          const outcome = await withStoreLock((store) => {
+            const user = store.users.find((u) => u.id === req.authUser!.id);
+            if (!user) return { errorStatus: 404, error: 'Account not found.' } as const;
+            const team = store.teams.find((t) => t.id === resolvedSeatTeamId);
+            if (!team) return { errorStatus: 404, error: 'Target team not found.' } as const;
+            if (!canActAsTeamOwner(user, team)) {
+              return { errorStatus: 403, error: 'Only the team owner can claim purchased seats.' } as const;
+            }
+            const cfg = normalizePlatformConfig(store.platformConfig);
+            const expectedMinSubunits =
+              Math.round((cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN) * 100) *
+              resolvedSeatCount;
+            if (typeof tx.amount === 'number' && tx.amount < expectedMinSubunits) {
+              return {
+                errorStatus: 400,
+                error: 'Paid amount does not cover the requested number of team seats.',
+              } as const;
+            }
+
+            if (!Array.isArray(store.processedBillingEvents)) {
+              store.processedBillingEvents = [];
+            }
+            const verifyKey = `verify:${verifiedRef}`;
+            const webhookKey = `charge.success:${verifiedRef}`;
+            const alreadyProcessed =
+              store.processedBillingEvents.includes(verifyKey) ||
+              store.processedBillingEvents.includes(webhookKey);
+
+            const now = Date.now();
+            if (tx.customer?.customer_code) {
+              user.paystackCustomerCode = tx.customer.customer_code;
+            }
+
+            if (!alreadyProcessed) {
+              team.extraSeats = (team.extraSeats || 0) + resolvedSeatCount;
+              createNotification(store, {
+                userId: user.id,
+                type: 'team_updated',
+                title: `Added +${resolvedSeatCount} team seat${resolvedSeatCount === 1 ? '' : 's'}`,
+                message: `${team.name} now supports ${resolveTeamSeatPolicy(store, team, now).memberLimit} total seats.`,
+                referenceId: team.id,
+                now,
+              });
+              store.processedBillingEvents.unshift(verifyKey, webhookKey);
+              if (store.processedBillingEvents.length > 5000) {
+                store.processedBillingEvents.length = 5000;
+              }
+            }
+
+            const policy = resolveTeamSeatPolicy(store, team, now);
+            return {
+              alreadyProcessed,
+              teamId: team.id,
+              newSeatLimit: policy.memberLimit,
+              plan: user.plan,
+              summary: getUserCreditSummary(store, user.id, now),
+            } as const;
+          });
+
+          if ('error' in outcome) {
+            res.status(outcome.errorStatus ?? 400).json({ error: outcome.error });
+            return;
+          }
+
+          res.json({
+            verified: true,
+            reference: verifiedRef,
+            alreadyProcessed: outcome.alreadyProcessed,
+            purchaseType: 'team_seats',
+            teamId: outcome.teamId,
+            addedSeats: resolvedSeatCount,
+            newSeatLimit: outcome.newSeatLimit,
+            plan: outcome.plan,
+            summary: outcome.summary,
           });
           return;
         }
@@ -11259,6 +11769,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           verified: true,
           reference: verifiedRef,
           alreadyProcessed: outcome.alreadyProcessed,
+          purchaseType: 'plan',
           plan: outcome.plan,
           summary: outcome.summary,
         });
@@ -11299,12 +11810,16 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       data?: {
         id?: string | number;
         reference?: string;
+        amount?: number;
         subscription_code?: string;
         customer?: { email?: string; customer_code?: string };
         plan?: { plan_code?: string };
         metadata?: {
+          purchaseType?: string;
           userId?: string;
           targetPlan?: string;
+          teamId?: string;
+          seatCount?: number;
           creditAmount?: number;
         };
       };
@@ -11356,7 +11871,36 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       }
 
       const now = Date.now();
+      const seatCount = Number(eventData.metadata?.seatCount);
+      const seatTeamId =
+        typeof eventData.metadata?.teamId === 'string' ? eventData.metadata.teamId.trim() : '';
       if (
+        eventName === 'charge.success' &&
+        eventData.metadata?.purchaseType === 'team_seats' &&
+        seatTeamId &&
+        Number.isInteger(seatCount) &&
+        seatCount >= 1 &&
+        seatCount <= 100
+      ) {
+        const team = store.teams.find((t) => t.id === seatTeamId);
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const expectedMinSubunits =
+          Math.round((cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN) * 100) *
+          seatCount;
+        const paidEnough =
+          typeof eventData.amount !== 'number' || eventData.amount >= expectedMinSubunits;
+        if (team && canActAsTeamOwner(user, team) && paidEnough) {
+          team.extraSeats = (team.extraSeats || 0) + seatCount;
+          createNotification(store, {
+            userId: user.id,
+            type: 'team_updated',
+            title: `Added +${seatCount} team seat${seatCount === 1 ? '' : 's'}`,
+            message: `${team.name} now supports ${resolveTeamSeatPolicy(store, team, now).memberLimit} total seats.`,
+            referenceId: team.id,
+            now,
+          });
+        }
+      } else if (
         (eventName === 'charge.success' || eventName === 'subscription.create') &&
         resolvedTargetPlan
       ) {

@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
+  BUSINESS_EXTRA_SEAT_PRICE_USD,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
   DOWNGRADE_GRACE_DAYS,
   FREE_MONTHLY_PROMO_CREDITS,
   FREE_PROMO_CREDIT_CAP,
+  OFFICIAL_TEAM_MEMBER_LIMIT,
   PRO_SAVED_CARD_LIMIT,
+  PRO_TEAM_MEMBER_LIMIT,
   STARTER_SAVED_CARD_LIMIT,
   formatCreditAmount,
   formatCreditLabel,
@@ -94,6 +98,10 @@ export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig
     proStorageLimit: PRO_SAVED_CARD_LIMIT,
     businessStorageLimit: BUSINESS_SAVED_CARD_LIMIT,
     businessTeamMemberLimit: BUSINESS_TEAM_MEMBER_LIMIT,
+    proTeamMemberLimit: PRO_TEAM_MEMBER_LIMIT,
+    officialTeamMemberLimit: OFFICIAL_TEAM_MEMBER_LIMIT,
+    businessExtraSeatPriceNgn: BUSINESS_EXTRA_SEAT_PRICE_NGN,
+    businessExtraSeatPriceUsd: BUSINESS_EXTRA_SEAT_PRICE_USD,
     fairUseHourlyLimit: 120,
     fairUseDailyLimit: 600,
     proCreditAllocation: null,
@@ -151,8 +159,32 @@ export function normalizePlatformConfig(
     typeof raw.businessTeamMemberLimit === 'number' &&
     Number.isFinite(raw.businessTeamMemberLimit) &&
     raw.businessTeamMemberLimit >= 2
-      ? Math.min(50, Math.round(raw.businessTeamMemberLimit))
+      ? Math.min(100, Math.round(raw.businessTeamMemberLimit))
       : defaults.businessTeamMemberLimit;
+  const proTeamMemberLimit =
+    typeof raw.proTeamMemberLimit === 'number' &&
+    Number.isFinite(raw.proTeamMemberLimit) &&
+    raw.proTeamMemberLimit >= 1
+      ? Math.min(25, Math.round(raw.proTeamMemberLimit))
+      : (defaults.proTeamMemberLimit ?? PRO_TEAM_MEMBER_LIMIT);
+  const officialTeamMemberLimit =
+    typeof raw.officialTeamMemberLimit === 'number' &&
+    Number.isFinite(raw.officialTeamMemberLimit) &&
+    raw.officialTeamMemberLimit >= 1
+      ? Math.min(500, Math.round(raw.officialTeamMemberLimit))
+      : (defaults.officialTeamMemberLimit ?? OFFICIAL_TEAM_MEMBER_LIMIT);
+  const businessExtraSeatPriceNgn =
+    typeof raw.businessExtraSeatPriceNgn === 'number' &&
+    Number.isFinite(raw.businessExtraSeatPriceNgn) &&
+    raw.businessExtraSeatPriceNgn >= 100
+      ? Math.min(1_000_000, Math.round(raw.businessExtraSeatPriceNgn))
+      : (defaults.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN);
+  const businessExtraSeatPriceUsd =
+    typeof raw.businessExtraSeatPriceUsd === 'number' &&
+    Number.isFinite(raw.businessExtraSeatPriceUsd) &&
+    raw.businessExtraSeatPriceUsd >= 0.5
+      ? Math.min(1000, Math.round(raw.businessExtraSeatPriceUsd * 100) / 100)
+      : (defaults.businessExtraSeatPriceUsd ?? BUSINESS_EXTRA_SEAT_PRICE_USD);
   const starterSavedCardLimit =
     typeof raw.starterSavedCardLimit === 'number' &&
     Number.isFinite(raw.starterSavedCardLimit) &&
@@ -229,6 +261,10 @@ export function normalizePlatformConfig(
     proStorageLimit,
     businessStorageLimit,
     businessTeamMemberLimit,
+    proTeamMemberLimit,
+    officialTeamMemberLimit,
+    businessExtraSeatPriceNgn,
+    businessExtraSeatPriceUsd,
     fairUseHourlyLimit,
     fairUseDailyLimit,
     proCreditAllocation,

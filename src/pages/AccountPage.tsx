@@ -49,6 +49,7 @@ import {
 } from '../utils/authValidation';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_USD,
   BUSINESS_SAVED_CARD_LIMIT,
@@ -1462,7 +1463,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   id: 'business' as PlanTier,
                   title: 'Business',
                   price: `₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()} / mo`,
-                  desc: `Everything in Pro + ${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards, up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members, shared folders & Brand Kit.`,
+                  desc: `Everything in Pro + ${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards, ${BUSINESS_TEAM_MEMBER_LIMIT} base team seats (+₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/extra seat), shared folders & Brand Kit.`,
                 },
               ]
             ).map((tier) => {
@@ -1573,7 +1574,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 Team Workspaces
               </div>
               <p className="mt-1 text-xs text-zinc-500">
-                Collaborate on shared folders, protected team cards, and Brand Kits. Multi-member invites (up to {BUSINESS_TEAM_MEMBER_LIMIT} seats) require Business ($24.99/mo).
+                Collaborate on shared folders, protected team cards, and Brand Kits. Multi-member workspaces start at {BUSINESS_TEAM_MEMBER_LIMIT} seats on Business ($24.99/mo) with paid seat expansion on the Teams page.
               </p>
             </div>
 
@@ -1621,7 +1622,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                         : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300'
                     }`}
                   >
-                    {t.name} ({t.members.length}/{BUSINESS_TEAM_MEMBER_LIMIT})
+                    {t.name} ({t.members.length}/{t.memberLimit ?? (t.isOfficial ? 25 : t.ownerPlan === 'business' ? BUSINESS_TEAM_MEMBER_LIMIT : 1)})
                   </button>
                 ))}
               </div>
@@ -1629,8 +1630,15 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               {selectedTeam && (
                 <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-4 dark:border-[#27272A] dark:bg-[#09090B]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-zinc-950 dark:text-white">
-                      {selectedTeam.name} · Members ({selectedTeam.members.length} / {BUSINESS_TEAM_MEMBER_LIMIT})
+                    <div className="text-xs font-semibold text-zinc-950 dark:text-white tabular-nums">
+                      {selectedTeam.name} · Members ({selectedTeam.members.length} /{' '}
+                      {selectedTeam.memberLimit ??
+                        (selectedTeam.isOfficial
+                          ? 25
+                          : selectedTeam.ownerPlan === 'business'
+                            ? BUSINESS_TEAM_MEMBER_LIMIT
+                            : 1)}
+                      )
                     </div>
                     <button
                       type="button"

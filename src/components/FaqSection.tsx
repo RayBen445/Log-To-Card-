@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Minus, Plus } from 'lucide-react';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_USD,
   BUSINESS_TEAM_MEMBER_LIMIT,
@@ -40,7 +41,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     question: 'Can I customize the watermark or use Official Team affiliation?',
-    answer: `The LogToCard · Kontyra footer attribution mark is permanent across all cards. Upgrading to Pro (₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo) or Business (₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo, up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members) unlocks personal and team Brand Kits with custom header watermarks and SVG logos, while verified teams can affiliate member cards with an official team badge.`,
+    answer: `The LogToCard · Kontyra footer attribution mark is permanent across all cards. Upgrading to Pro (₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo) or Business (₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo, starting at ${BUSINESS_TEAM_MEMBER_LIMIT} seats with expandable add-on seats at ₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/seat) unlocks personal and team Brand Kits with custom header watermarks and SVG logos, while verified teams can affiliate member cards with an official team badge.`,
   },
 ];
 

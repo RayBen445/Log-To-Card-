@@ -1547,6 +1547,10 @@ export interface AdminManagedTeam {
   ownerUsername: string;
   ownerPlan: WorkspacePlanTier;
   memberCount: number;
+  memberLimit: number;
+  baseMemberLimit?: number;
+  extraSeats?: number;
+  officialSeatLimit?: number;
   cardCount: number;
   publicCardCount: number;
   isPublic: boolean;
@@ -2039,6 +2043,28 @@ export async function apiOwnerCreateOfficialTeam(
     },
     body: JSON.stringify(payload),
   });
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerUpdateTeamSeats(
+  token: string,
+  teamId: string,
+  payload: {
+    officialSeatLimit?: number | null;
+    extraSeats?: number;
+  }
+): Promise<{ team: AdminManagedTeam }> {
+  const res = await fetch(
+    `/api/owner/teams/${encodeURIComponent(teamId)}/seats`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
   return parseApiResponse(res);
 }
 

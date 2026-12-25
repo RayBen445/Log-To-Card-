@@ -847,3 +847,197 @@ test('Shared Kontyra Paystack checkout initializes with callback_url without pla
   }
 });
 
+test('Business team owners can purchase extra seats via Paystack cleanly with verification, underpayment protection, and idempotency', async () => {
+  const prevSecret = process.env['PAYSTACK_SECRET_KEY'];
+  const originalFetch = globalThis.fetch;
+  process.env['PAYSTACK_SECRET_KEY'] = 'sk_test_seats_key';
+
+  const { client, cleanup } = await createTestServer();
+  try {
+    const owner = await signupUser(client, {
+      username: 'seats_boss',
+      fullName: 'Seats Boss',
+      email: 'seats_boss@example.com',
+    });
+    const outsider = await signupUser(client, {
+      username: 'seats_outsider',
+      fullName: 'Seats Outsider',
+      email: 'seats_outsider@example.com',
+    });
+    const proUser = await signupUser(client, {
+      username: 'seats_pro',
+      fullName: 'Seats Pro',
+      email: 'seats_pro@example.com',
+    });
+
+    await mutateStore(client.storePath, (store) => {
+      const bizOwner = store.users.find((u) => u.id === owner.user.id)!;
+      applyUserPlanChange(store, bizOwner, 'business', Date.now());
+      const pUser = store.users.find((u) => u.id === proUser.user.id)!;
+      applyUserPlanChange(store, pUser, 'pro', Date.now());
+    });
+
+    const proTeam = await client.request<{ team: { id: string } }>('POST', '/api/teams', {
+      token: proUser.token,
+      body: { name: 'Pro Solo Team' },
+    });
+    assert.equal(proTeam.status, 201);
+
+    // Pro team cannot initialize paid Business seat add-on checkout
+    const proBlocked = await client.request('POST', '/api/billing/paystack/initialize', {
+      token: proUser.token,
+      body: { purchaseType: 'team_seats', teamId: proTeam.data.team.id, seatCount: 2 },
+    });
+    assert.equal(proBlocked.status, 403);
+
+    const bizTeam = await client.request<{
+      team: { id: string; memberLimit: number; extraSeats: number; canExpandSeats: boolean };
+    }>('POST', '/api/teams', {
+      token: owner.token,
+      body: { name: 'Growing Studio' },
+    });
+    assert.equal(bizTeam.status, 201);
+    assert.equal(bizTeam.data.team.memberLimit, 5);
+    assert.equal(bizTeam.data.team.extraSeats, 0);
+    assert.equal(bizTeam.data.team.canExpandSeats, true);
+    const teamId = bizTeam.data.team.id;
+
+    // Non-owner cannot purchase seats for someone else's team
+    const outsiderInit = await client.request('POST', '/api/billing/paystack/initialize', {
+      token: outsider.token,
+      body: { purchaseType: 'team_seats', teamId, seatCount: 2 },
+    });
+    assert.equal(outsiderInit.status, 403);
+
+    let verifyAmountKobo = 2 * 5000 * 100;
+    let capturedSeatInit: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.paystack.co/transaction/initialize') {
+        capturedSeatInit = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            status: true,
+            data: {
+              authorization_url: 'https://checkout.paystack.com/seats_checkout',
+              access_code: 'AC_seats',
+              reference: capturedSeatInit['reference'],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.startsWith('https://api.paystack.co/transaction/verify/')) {
+        const ref = decodeURIComponent(url.split('/').pop() || '');
+        return new Response(
+          JSON.stringify({
+            status: true,
+            data: {
+              status: 'success',
+              reference: ref,
+              amount: verifyAmountKobo,
+              customer: { email: 'seats_boss@example.com', customer_code: 'CUS_SEATS' },
+              metadata: {
+                app: 'logtocard',
+                userId: owner.user.id,
+                purchaseType: 'team_seats',
+                teamId,
+                seatCount: 2,
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const initSeat = await client.request<{
+      authorizationUrl: string;
+      reference: string;
+      callbackUrl: string;
+    }>('POST', '/api/billing/paystack/initialize', {
+      token: owner.token,
+      body: { purchaseType: 'team_seats', teamId, seatCount: 2 },
+    });
+    assert.equal(initSeat.status, 200);
+    assert.ok(initSeat.data.callbackUrl.endsWith('/teams?billing=seats-verify'));
+    assert.ok(capturedSeatInit);
+    assert.equal((capturedSeatInit as unknown as Record<string, unknown>)['amount'], 1000000);
+
+    // Reject underpayment
+    verifyAmountKobo = 50000;
+    const underpaid = await client.request('POST', '/api/billing/paystack/verify', {
+      token: owner.token,
+      body: { reference: initSeat.data.reference },
+    });
+    assert.equal(underpaid.status, 400);
+
+    // Valid amount verifies & adds +2 seats (5 -> 7)
+    verifyAmountKobo = 1000000;
+    const verified = await client.request<{
+      verified: boolean;
+      alreadyProcessed: boolean;
+      purchaseType: string;
+      teamId: string;
+      addedSeats: number;
+      newSeatLimit: number;
+    }>('POST', '/api/billing/paystack/verify', {
+      token: owner.token,
+      body: { reference: initSeat.data.reference },
+    });
+    assert.equal(verified.status, 200);
+    assert.equal(verified.data.verified, true);
+    assert.equal(verified.data.purchaseType, 'team_seats');
+    assert.equal(verified.data.teamId, teamId);
+    assert.equal(verified.data.addedSeats, 2);
+    assert.equal(verified.data.newSeatLimit, 7);
+
+    // Repeat verification & duplicate webhook do NOT double-credit seats
+    const repeatVerify = await client.request<{ alreadyProcessed: boolean; newSeatLimit: number }>(
+      'POST',
+      '/api/billing/paystack/verify',
+      { token: owner.token, body: { reference: initSeat.data.reference } }
+    );
+    assert.equal(repeatVerify.status, 200);
+    assert.equal(repeatVerify.data.alreadyProcessed, true);
+
+    const dupWebhookBody = JSON.stringify({
+      event: 'charge.success',
+      data: {
+        id: 777,
+        reference: initSeat.data.reference,
+        amount: 1000000,
+        metadata: {
+          userId: owner.user.id,
+          purchaseType: 'team_seats',
+          teamId,
+          seatCount: 2,
+        },
+      },
+    });
+    const dupSig = crypto
+      .createHmac('sha512', 'sk_test_seats_key')
+      .update(Buffer.from(dupWebhookBody, 'utf8'))
+      .digest('hex');
+    const webhookRes = await client.request('POST', '/api/billing/paystack/webhook', {
+      rawBody: dupWebhookBody,
+      headers: { 'x-paystack-signature': dupSig },
+    });
+    assert.equal(webhookRes.status, 200);
+
+    // Confirm team reflects 7 total seats and can invite 6th & 7th members
+    const teamList = await client.request<{
+      teams: Array<{ id: string; memberLimit: number; extraSeats: number }>;
+    }>('GET', '/api/teams', { token: owner.token });
+    const updatedTeam = teamList.data.teams.find((t) => t.id === teamId);
+    assert.equal(updatedTeam?.extraSeats, 2);
+    assert.equal(updatedTeam?.memberLimit, 7);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await cleanup();
+    if (prevSecret === undefined) delete process.env['PAYSTACK_SECRET_KEY'];
+    else process.env['PAYSTACK_SECRET_KEY'] = prevSecret;
+  }
+});
+

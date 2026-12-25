@@ -24,9 +24,13 @@ import {
   apiOwnerUpdateSelfEntitlements,
 } from '../services/creditsApi';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
+  BUSINESS_EXTRA_SEAT_PRICE_USD,
   formatCreditAmount,
   formatCreditLabel,
+  OFFICIAL_TEAM_MEMBER_LIMIT,
   PlatformConfig,
+  PRO_TEAM_MEMBER_LIMIT,
   RedeemCodeRecord,
   RedemptionAttempt,
   WorkspacePlanTier,
@@ -94,6 +98,16 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [proStorageInput, setProStorageInput] = useState('500');
   const [businessStorageInput, setBusinessStorageInput] = useState('2500');
   const [businessTeamLimitInput, setBusinessTeamLimitInput] = useState('5');
+  const [proTeamLimitInput, setProTeamLimitInput] = useState(String(PRO_TEAM_MEMBER_LIMIT));
+  const [officialTeamLimitInput, setOfficialTeamLimitInput] = useState(
+    String(OFFICIAL_TEAM_MEMBER_LIMIT)
+  );
+  const [extraSeatPriceNgnInput, setExtraSeatPriceNgnInput] = useState(
+    String(BUSINESS_EXTRA_SEAT_PRICE_NGN)
+  );
+  const [extraSeatPriceUsdInput, setExtraSeatPriceUsdInput] = useState(
+    String(BUSINESS_EXTRA_SEAT_PRICE_USD)
+  );
   const [starterStorageInput, setStarterStorageInput] = useState('100');
   const [cardCreateCostInput, setCardCreateCostInput] = useState('2');
   const [cardRenewCostInput, setCardRenewCostInput] = useState('2');
@@ -148,6 +162,16 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         setProStorageInput(String(res.config.proStorageLimit));
         setBusinessStorageInput(String(res.config.businessStorageLimit ?? 2500));
         setBusinessTeamLimitInput(String(res.config.businessTeamMemberLimit ?? 5));
+        setProTeamLimitInput(String(res.config.proTeamMemberLimit ?? PRO_TEAM_MEMBER_LIMIT));
+        setOfficialTeamLimitInput(
+          String(res.config.officialTeamMemberLimit ?? OFFICIAL_TEAM_MEMBER_LIMIT)
+        );
+        setExtraSeatPriceNgnInput(
+          String(res.config.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN)
+        );
+        setExtraSeatPriceUsdInput(
+          String(res.config.businessExtraSeatPriceUsd ?? BUSINESS_EXTRA_SEAT_PRICE_USD)
+        );
         setStarterStorageInput(String(res.config.starterSavedCardLimit));
         setCardCreateCostInput(String(res.config.cardCreateCost));
         setCardRenewCostInput(String(res.config.cardRenewCost ?? 2));
@@ -331,6 +355,12 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         proStorageLimit: Number(proStorageInput) || 500,
         businessStorageLimit: Number(businessStorageInput) || 2500,
         businessTeamMemberLimit: Number(businessTeamLimitInput) || 5,
+        proTeamMemberLimit: Number(proTeamLimitInput) || PRO_TEAM_MEMBER_LIMIT,
+        officialTeamMemberLimit: Number(officialTeamLimitInput) || OFFICIAL_TEAM_MEMBER_LIMIT,
+        businessExtraSeatPriceNgn:
+          Number(extraSeatPriceNgnInput) || BUSINESS_EXTRA_SEAT_PRICE_NGN,
+        businessExtraSeatPriceUsd:
+          Number(extraSeatPriceUsdInput) || BUSINESS_EXTRA_SEAT_PRICE_USD,
         starterSavedCardLimit: Number(starterStorageInput),
         cardCreateCost: Number(cardCreateCostInput),
         cardRenewCost: Number(cardRenewCostInput),
@@ -1286,15 +1316,72 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                Business Team Seat Limit
+                Business Base Seat Limit
+              </label>
+              <input
+                type="number"
+                min={2}
+                max={100}
+                required
+                value={businessTeamLimitInput}
+                onChange={(e) => setBusinessTeamLimitInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Pro Team Seat Limit
               </label>
               <input
                 type="number"
                 min={1}
-                max={50}
+                max={25}
                 required
-                value={businessTeamLimitInput}
-                onChange={(e) => setBusinessTeamLimitInput(e.target.value)}
+                value={proTeamLimitInput}
+                onChange={(e) => setProTeamLimitInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Official Team Default Seats
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                required
+                value={officialTeamLimitInput}
+                onChange={(e) => setOfficialTeamLimitInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Extra Seat Price (NGN)
+              </label>
+              <input
+                type="number"
+                min={100}
+                max={1000000}
+                required
+                value={extraSeatPriceNgnInput}
+                onChange={(e) => setExtraSeatPriceNgnInput(e.target.value)}
+                className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Extra Seat Price (USD)
+              </label>
+              <input
+                type="number"
+                min={0.5}
+                max={1000}
+                step="0.01"
+                required
+                value={extraSeatPriceUsdInput}
+                onChange={(e) => setExtraSeatPriceUsdInput(e.target.value)}
                 className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
             </div>

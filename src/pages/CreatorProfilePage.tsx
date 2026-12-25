@@ -26,7 +26,7 @@ import {
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
-import { UserBadges } from '../components/VerifiedBadge';
+import { UserBadges, VerifiedBadge } from '../components/VerifiedBadge';
 import { AffiliationBadges } from '../components/AffiliationBadges';
 import { ReportModal } from '../components/ReportModal';
 import { ShareCreatorCardModal } from '../components/ShareCreatorCardModal';
@@ -605,13 +605,25 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     <span className="inline-flex items-center gap-1.5 font-mono font-medium text-white">
                       @{creator.username}
                       {creator.username.toLowerCase() === 'logtocard' ? (
-                        <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1.5">
                           <UserBadges
                             isOfficial
                             isPro={creator.isPro}
                             verifiedAtMs={creator.verifiedAtMs}
                             verifiedSinceLabel={creator.verifiedSinceLabel}
                             size={21}
+                          />
+                          <AffiliationBadges
+                            affiliations={
+                              creator.affiliations && creator.affiliations.length > 0
+                                ? creator.affiliations
+                                : creator.affiliation
+                                  ? [creator.affiliation]
+                                  : []
+                            }
+                            creatorName={creator.fullName || `@${creator.username}`}
+                            size={20}
+                            onOpenTeamProfile={onOpenTeamProfile}
                           />
                           <span className="font-sans text-[11px] font-semibold text-amber-300">
                             Official Account
@@ -659,6 +671,48 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                     <p className="max-w-2xl text-sm leading-relaxed text-white/85">
                       {creator.bio}
                     </p>
+                  )}
+                  {((creator.affiliations && creator.affiliations.length > 0) ||
+                    creator.affiliation) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {(creator.affiliations && creator.affiliations.length > 0
+                        ? creator.affiliations
+                        : creator.affiliation
+                          ? [creator.affiliation]
+                          : []
+                      ).map((aff) => (
+                        <a
+                          key={aff.teamId}
+                          href={`/team/${encodeURIComponent(aff.teamSlug)}`}
+                          onClick={(e) => {
+                            if (onOpenTeamProfile) {
+                              e.preventDefault();
+                              onOpenTeamProfile(aff.teamSlug);
+                            }
+                          }}
+                          className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-white/20 bg-black/35 px-2.5 py-1 text-xs font-medium text-white/95 transition-colors hover:border-white/45 hover:bg-black/55"
+                        >
+                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded border border-white/25 bg-white/10 text-[10px] font-bold">
+                            {aff.avatarUrl ? (
+                              <img
+                                src={aff.avatarUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              aff.teamName.charAt(0).toUpperCase()
+                            )}
+                          </span>
+                          <span>{aff.teamName}</span>
+                          <VerifiedBadge
+                            variant={aff.badgeVariant}
+                            size={14}
+                            interactive={false}
+                          />
+                        </a>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>

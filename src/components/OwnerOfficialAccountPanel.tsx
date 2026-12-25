@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { mutate } from 'swr';
 import {
   BadgeCheck,
   Building2,
@@ -18,6 +19,7 @@ import {
   type OfficialAccountProfile,
   type OfficialAffiliationTeamOption,
 } from '../services/cardRepository';
+import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 
 interface OwnerOfficialAccountPanelProps {
   getToken: () => Promise<string | null>;
@@ -25,20 +27,13 @@ interface OwnerOfficialAccountPanelProps {
 }
 
 const MAX_AFFILIATIONS = 10;
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('Could not read the selected image file.'));
-    };
-    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
-    reader.readAsDataURL(file);
-  });
-}
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/svg+xml',
+]);
 
 export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps> = ({
   getToken,
@@ -128,12 +123,13 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
     if (!file) return;
     setError(null);
     setNotice(null);
-    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-      setError('Please upload a PNG, JPG, or WebP image.');
+    const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+    if (!ALLOWED_IMAGE_TYPES.has(file.type) && !isSvg) {
+      setError('Please upload a PNG, JPG, WebP, or SVG image.');
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      setError('Image must be 4 MB or smaller.');
+      setError('Image must be 5 MB or smaller.');
       return;
     }
     const setBusy = target === 'logo' ? setUploadingLogo : setUploadingCover;
@@ -144,21 +140,72 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
         setError('Owner session token unavailable.');
         return;
       }
-      const dataUrl = await readFileAsDataUrl(file);
+      const dataUrl = await readImageAsResizedDataUrl(file, target === 'logo' ? 512 : 1600);
       const uploaded = await apiUploadCardAsset(token, dataUrl);
-      if (target === 'logo') {
-        setProfilePhotoUrl(uploaded.assetUrl);
-        setNotice('Logo uploaded. Click Save Changes to publish it to @logtocard.');
-      } else {
-        setCoverPhotoUrl(uploaded.assetUrl);
-        setNotice('Cover photo uploaded. Click Save Changes to publish it to @logtocard.');
-      }
+      const patch =
+        target === 'logo'
+          ? { profilePhotoUrl: uploaded.assetUrl }
+          : { coverPhotoUrl: uploaded.assetUrl };
+      const updated = await apiOwnerUpdateOfficialAccount(token, patch);
+      applyAccountState(updated.account, updated.availableTeams);
+      void mutate('official-identity');
+      setNotice(
+        target === 'logo'
+          ? 'Official logo uploaded and saved to @logtocard.'
+          : 'Official cover photo uploaded and saved to @logtocard.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
       setBusy(false);
       if (target === 'logo' && logoInputRef.current) logoInputRef.current.value = '';
       if (target === 'cover' && coverInputRef.current) coverInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveAsset = async (target: 'logo' | 'cover') => {
+    setError(null);
+    setNotice(null);
+    const setBusy = target === 'logo' ? setUploadingLogo : setUploadingCover;
+    setBusy(true);
+    try {
+      const token = await getToken();
+      if (!token) {
+        setError('Owner session token unavailable.');
+        return;
+      }
+      const updated = await apiOwnerUpdateOfficialAccount(
+        token,
+        target === 'logo' ? { profilePhotoUrl: '' } : { coverPhotoUrl: '' }
+      );
+      applyAccountState(updated.account, updated.availableTeams);
+      void mutate('official-identity');
+      setNotice(
+        target === 'logo'
+          ? 'Official logo removed from @logtocard.'
+          : 'Official cover photo removed from @logtocard.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove image.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCoverPositionChange = async (nextPos: 'top' | 'center' | 'bottom') => {
+    setCoverPhotoPosition(nextPos);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getToken();
+      if (!token) return;
+      const updated = await apiOwnerUpdateOfficialAccount(token, {
+        coverPhotoPosition: nextPos,
+      });
+      applyAccountState(updated.account, updated.availableTeams);
+      setNotice('Cover focus position saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save cover focus.');
     }
   };
 
@@ -209,7 +256,8 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
         affiliatedTeamIds,
       });
       applyAccountState(updated.account, updated.availableTeams);
-      setNotice('Official @logtocard profile updated.');
+      void mutate('official-identity');
+      setNotice('Official @logtocard profile updated and published.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save @logtocard profile.');
     } finally {
@@ -291,23 +339,6 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
                     {fullName || 'LogToCard'}
                   </h2>
                   <BadgeCheck className="h-4 w-4 shrink-0 text-amber-500" aria-label="Official verified" />
-                  {selectedTeams.map((team) => (
-                    <span
-                      key={team.id}
-                      title={`Affiliated with ${team.name}`}
-                      className="inline-flex h-5 w-5 items-center justify-center overflow-hidden rounded border border-zinc-200 bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B]"
-                    >
-                      {team.logoUrl ? (
-                        <img
-                          src={team.logoUrl}
-                          alt={team.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Building2 className="h-3 w-3 text-zinc-500" />
-                      )}
-                    </span>
-                  ))}
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   @{account?.username || 'logtocard'}
@@ -328,6 +359,38 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
             <p className="mt-3 max-w-2xl text-xs leading-5 text-zinc-600 dark:text-zinc-400">
               {bio}
             </p>
+          )}
+          {selectedTeams.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {selectedTeams.map((team) => (
+                <span
+                  key={team.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200"
+                >
+                  <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+                    {team.logoUrl ? (
+                      <img
+                        src={team.logoUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Building2 className="h-2.5 w-2.5 text-zinc-500" />
+                    )}
+                  </span>
+                  <span>{team.name}</span>
+                  <BadgeCheck
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      team.isOfficial
+                        ? team.officialBadge === 'silver'
+                          ? 'text-zinc-400'
+                          : 'text-amber-500'
+                        : 'text-sky-500'
+                    }`}
+                  />
+                </span>
+              ))}
+            </div>
           )}
         </div>
       </div>
@@ -356,74 +419,90 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
             Logo &amp; Cover Photo
           </h3>
           <p className="mt-0.5 text-xs text-zinc-500">
-            Upload PNG, JPG, or WebP images (up to 4 MB) or paste a secure HTTPS URL.
+            Upload PNG, JPG, WebP, or SVG images directly. Uploads save immediately to @logtocard.
           </p>
         </div>
 
         <div className="grid gap-5 md:grid-cols-2">
           {/* Logo Upload */}
-          <div className="space-y-2.5">
-            <label
-              htmlFor="official-logo-url"
-              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-[#27272A] dark:bg-[#09090B]/60 space-y-3">
+            <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Account Logo / Avatar
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                ref={logoInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(event) => void handleUploadAsset(event.target.files?.[0], 'logo')}
-              />
-              <button
-                type="button"
-                disabled={uploadingLogo}
-                onClick={() => logoInputRef.current?.click()}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
-              >
-                {uploadingLogo ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 text-xs font-bold text-white dark:border-[#27272A]">
+                {profilePhotoUrl ? (
+                  <img
+                    src={profilePhotoUrl}
+                    alt="Official logo"
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
-                  <Upload className="h-3.5 w-3.5" />
+                  'LTC'
                 )}
-                {uploadingLogo ? 'Uploading…' : 'Upload Logo'}
-              </button>
-              {profilePhotoUrl && (
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={(event) => void handleUploadAsset(event.target.files?.[0], 'logo')}
+                />
                 <button
                   type="button"
-                  onClick={() => setProfilePhotoUrl('')}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 text-xs text-zinc-600 hover:text-rose-600 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-rose-400 cursor-pointer"
+                  disabled={uploadingLogo}
+                  onClick={() => logoInputRef.current?.click()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove
+                  {uploadingLogo ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  {uploadingLogo ? 'Uploading…' : profilePhotoUrl ? 'Replace Logo' : 'Upload Logo'}
                 </button>
-              )}
+                {profilePhotoUrl && (
+                  <button
+                    type="button"
+                    disabled={uploadingLogo}
+                    onClick={() => void handleRemoveAsset('logo')}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 text-xs text-zinc-600 hover:text-rose-600 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-rose-400 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
-            <input
-              id="official-logo-url"
-              type="url"
-              value={profilePhotoUrl}
-              onChange={(event) => setProfilePhotoUrl(event.target.value)}
-              placeholder="https://... or upload above"
-              className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-            />
+            <p className="text-[11px] text-zinc-500">
+              Square logo recommended (512×512 PNG, JPG, WebP, or SVG).
+            </p>
           </div>
 
           {/* Cover Upload */}
-          <div className="space-y-2.5">
-            <label
-              htmlFor="official-cover-url"
-              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-[#27272A] dark:bg-[#09090B]/60 space-y-3">
+            <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Profile Cover Photo
-            </label>
+            </span>
+            <div className="relative h-20 w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-900 dark:border-[#27272A]">
+              {coverPhotoUrl ? (
+                <img
+                  src={coverPhotoUrl}
+                  alt="Cover preview"
+                  className={`h-full w-full object-cover ${coverObjectPosition}`}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-[11px] text-zinc-400">
+                  No cover image uploaded
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={coverInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
                 className="hidden"
                 onChange={(event) => void handleUploadAsset(event.target.files?.[0], 'cover')}
               />
@@ -431,22 +510,24 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
                 type="button"
                 disabled={uploadingCover}
                 onClick={() => coverInputRef.current?.click()}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
               >
                 {uploadingCover ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <ImagePlus className="h-3.5 w-3.5" />
                 )}
-                {uploadingCover ? 'Uploading…' : 'Upload Cover'}
+                {uploadingCover ? 'Uploading…' : coverPhotoUrl ? 'Replace Cover' : 'Upload Cover'}
               </button>
               <select
                 aria-label="Cover focus position"
                 value={coverPhotoPosition}
                 onChange={(event) =>
-                  setCoverPhotoPosition(event.target.value as 'top' | 'center' | 'bottom')
+                  void handleCoverPositionChange(
+                    event.target.value as 'top' | 'center' | 'bottom'
+                  )
                 }
-                className="min-h-9 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
               >
                 <option value="top">Focus: Top</option>
                 <option value="center">Focus: Center</option>
@@ -455,22 +536,15 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
               {coverPhotoUrl && (
                 <button
                   type="button"
-                  onClick={() => setCoverPhotoUrl('')}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 text-xs text-zinc-600 hover:text-rose-600 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-rose-400 cursor-pointer"
+                  disabled={uploadingCover}
+                  onClick={() => void handleRemoveAsset('cover')}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 text-xs text-zinc-600 hover:text-rose-600 dark:border-[#27272A] dark:text-zinc-400 dark:hover:text-rose-400 disabled:opacity-50 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Remove
                 </button>
               )}
             </div>
-            <input
-              id="official-cover-url"
-              type="url"
-              value={coverPhotoUrl}
-              onChange={(event) => setCoverPhotoUrl(event.target.value)}
-              placeholder="https://... or upload above"
-              className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
-            />
           </div>
         </div>
       </div>

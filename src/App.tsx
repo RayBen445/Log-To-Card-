@@ -571,7 +571,12 @@ function MainApp() {
   }, [refreshCreditSummary]);
 
   useEffect(() => {
-    if (route.page !== 'account' || !serverToken || !serverUser || typeof window === 'undefined') {
+    if (
+      (route.page !== 'account' && route.page !== 'teams') ||
+      !serverToken ||
+      !serverUser ||
+      typeof window === 'undefined'
+    ) {
       return;
     }
     const params = new URLSearchParams(window.location.search);
@@ -580,6 +585,7 @@ function MainApp() {
       return;
     }
     verifiedPaystackRefsRef.current.add(ref);
+    const targetPath = route.page === 'teams' ? '/teams' : '/account';
     let active = true;
     void apiVerifyPaystackTransaction(serverToken, ref)
       .then(async (result) => {
@@ -591,7 +597,20 @@ function MainApp() {
         } catch {
           // Summary already synced; ignore transient session fetch failure
         }
-        window.history.replaceState({}, '', '/account');
+        if (result.purchaseType === 'team_seats' || route.page === 'teams') {
+          await refreshTeams();
+        }
+        window.history.replaceState({}, '', targetPath);
+        if (result.purchaseType === 'team_seats') {
+          const added = result.addedSeats ?? 1;
+          setBillingVerifyBanner({
+            tone: 'success',
+            message: `Payment verified — added +${added} team seat${added === 1 ? '' : 's'} (now ${
+              result.newSeatLimit ?? 'expanded'
+            } total seats).`,
+          });
+          return;
+        }
         const label =
           result.plan === 'business'
             ? 'Business'
@@ -605,7 +624,7 @@ function MainApp() {
       })
       .catch((err) => {
         if (!active) return;
-        window.history.replaceState({}, '', '/account');
+        window.history.replaceState({}, '', targetPath);
         setBillingVerifyBanner({
           tone: 'error',
           message:
@@ -617,7 +636,7 @@ function MainApp() {
     return () => {
       active = false;
     };
-  }, [route.page, serverToken, serverUser?.id, applyCreditSummary]);
+  }, [route.page, serverToken, serverUser?.id, applyCreditSummary, refreshTeams]);
 
   // Load saved cards & folders from server or Firestore
   const fbUid = fbUser?.emailVerified ? fbUser.uid : null;
@@ -1895,27 +1914,50 @@ function MainApp() {
           )}
 
           {route.page === 'teams' && (
-            <TeamsPage
-              isSignedIn={Boolean(isSignedIn && serverToken && serverUser)}
-              token={isSignedIn && serverToken ? serverToken : null}
-              currentUserId={isSignedIn && serverUser ? serverUser.id : null}
-              isPlatformOwner={isOwner}
-              userPlan={activePlan}
-              teams={isSignedIn ? teams : []}
-              activeTeamId={activeTeamId}
-              onRefreshTeams={refreshTeams}
-              onSelectActiveTeam={(id) => setActiveTeamId(id)}
-              onOpenTeamProfile={(teamSlug) => navigate('team-profile', { teamSlug })}
-              onOpenCreatorProfile={(username) => navigate('profile', { username })}
-              onOpenBrandKit={(teamId) => {
-                setActiveTeamId(teamId);
-                navigate('brand-kit');
-              }}
-              onOpenPricing={() => navigate('pricing')}
-              onOpenStudio={() => navigate('studio')}
-              onRequireSignIn={() => navigate('signin')}
-              onBack={() => navigate(isSignedIn ? 'studio' : 'explore')}
-            />
+            <>
+              {billingVerifyBanner && (
+                <div className="mx-auto mt-4 w-full max-w-6xl px-4 sm:px-6">
+                  <div
+                    role="status"
+                    className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+                      billingVerifyBanner.tone === 'success'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/30 dark:text-emerald-200'
+                        : 'border-red-300 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950/30 dark:text-red-200'
+                    }`}
+                  >
+                    <span>{billingVerifyBanner.message}</span>
+                    <button
+                      type="button"
+                      onClick={() => setBillingVerifyBanner(null)}
+                      className="shrink-0 rounded-md px-2 py-1 text-[11px] opacity-75 hover:opacity-100 cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+              <TeamsPage
+                isSignedIn={Boolean(isSignedIn && serverToken && serverUser)}
+                token={isSignedIn && serverToken ? serverToken : null}
+                currentUserId={isSignedIn && serverUser ? serverUser.id : null}
+                isPlatformOwner={isOwner}
+                userPlan={activePlan}
+                teams={isSignedIn ? teams : []}
+                activeTeamId={activeTeamId}
+                onRefreshTeams={refreshTeams}
+                onSelectActiveTeam={(id) => setActiveTeamId(id)}
+                onOpenTeamProfile={(teamSlug) => navigate('team-profile', { teamSlug })}
+                onOpenCreatorProfile={(username) => navigate('profile', { username })}
+                onOpenBrandKit={(teamId) => {
+                  setActiveTeamId(teamId);
+                  navigate('brand-kit');
+                }}
+                onOpenPricing={() => navigate('pricing')}
+                onOpenStudio={() => navigate('studio')}
+                onRequireSignIn={() => navigate('signin')}
+                onBack={() => navigate(isSignedIn ? 'studio' : 'explore')}
+              />
+            </>
           )}
 
           {route.page === 'team-profile' && route.teamSlug && (

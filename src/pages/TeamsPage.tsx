@@ -39,8 +39,16 @@ import {
   PublicTeamDirectoryItem,
 } from '../services/cardRepository';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
+import { apiInitializePaystackSeatCheckout } from '../services/creditsApi';
 import { OfficialTeamFunction, TeamJoinRequest, TeamWorkspace } from '../types/card';
-import { WorkspacePlanTier } from '../types/credits';
+import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
+  BUSINESS_EXTRA_SEAT_PRICE_USD,
+  BUSINESS_TEAM_MEMBER_LIMIT,
+  OFFICIAL_TEAM_MEMBER_LIMIT,
+  PRO_TEAM_MEMBER_LIMIT,
+  WorkspacePlanTier,
+} from '../types/credits';
 import { BackgroundLibraryAdminPage } from './BackgroundLibraryAdminPage';
 
 const OFFICIAL_FUNCTION_LABEL: Record<OfficialTeamFunction, string> = {
@@ -154,6 +162,8 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
   const [memberBusy, setMemberBusy] = useState<string | null>(null);
   const [joinRequests, setJoinRequests] = useState<TeamJoinRequest[]>([]);
   const [approveRole, setApproveRole] = useState<'editor' | 'viewer'>('editor');
+  const [expandSeatCount, setExpandSeatCount] = useState(1);
+  const [seatCheckoutBusy, setSeatCheckoutBusy] = useState(false);
 
   // Delete modal/panel state
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -176,6 +186,36 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
       selectedTeam.isOfficial &&
       selectedTeam.officialFunction === 'background_designer' &&
       (selectedMemberRole === 'owner' || selectedMemberRole === 'editor')
+  );
+  const effectiveMemberLimit = selectedTeam
+    ? selectedTeam.memberLimit ??
+      (selectedTeam.isOfficial
+        ? OFFICIAL_TEAM_MEMBER_LIMIT
+        : selectedTeam.ownerPlan === 'business'
+          ? BUSINESS_TEAM_MEMBER_LIMIT
+          : selectedTeam.ownerPlan === 'pro'
+            ? PRO_TEAM_MEMBER_LIMIT
+            : 1)
+    : BUSINESS_TEAM_MEMBER_LIMIT;
+  const baseMemberLimit = selectedTeam
+    ? selectedTeam.baseMemberLimit ??
+      (selectedTeam.isOfficial
+        ? effectiveMemberLimit
+        : selectedTeam.ownerPlan === 'business'
+          ? BUSINESS_TEAM_MEMBER_LIMIT
+          : selectedTeam.ownerPlan === 'pro'
+            ? PRO_TEAM_MEMBER_LIMIT
+            : 1)
+    : BUSINESS_TEAM_MEMBER_LIMIT;
+  const extraSeatsCount = selectedTeam?.extraSeats ?? 0;
+  const extraSeatPriceNgn = selectedTeam?.extraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN;
+  const extraSeatPriceUsd = selectedTeam?.extraSeatPriceUsd ?? BUSINESS_EXTRA_SEAT_PRICE_USD;
+  const seatsRemaining = Math.max(0, effectiveMemberLimit - (selectedTeam?.members.length ?? 0));
+  const canExpandSelectedSeats = Boolean(
+    selectedTeam &&
+      isOwner &&
+      !selectedTeam.isOfficial &&
+      (selectedTeam.canExpandSeats || selectedTeam.ownerPlan === 'business' || userPlan === 'business')
   );
 
   useEffect(() => {
@@ -203,6 +243,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
     setDeleteOpen(false);
     setDeleteConfirmText('');
     setDeleteCardAction('move');
+    setExpandSeatCount(1);
     if (
       tab === 'backgrounds' &&
       !(
@@ -494,6 +535,20 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
       showError(err, 'Could not add team member.');
     } finally {
       setMemberBusy(null);
+    }
+  };
+
+  const handleExpandSeats = async () => {
+    if (!token || !selectedTeam || !canExpandSelectedSeats) return;
+    const count = Math.max(1, Math.min(25, Math.floor(expandSeatCount) || 1));
+    setSeatCheckoutBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await apiInitializePaystackSeatCheckout(token, selectedTeam.id, count);
+      window.location.assign(res.authorizationUrl);
+    } catch (err) {
+      showError(err, 'Could not start Paystack seat checkout.');
+      setSeatCheckoutBusy(false);
     }
   };
 
@@ -1184,8 +1239,17 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         {team.isPublic === false ? 'Private' : 'Public'}
                       </span>
                       <span>·</span>
-                      <span className="truncate">
-                        {role} · {team.members.length} member{team.members.length === 1 ? '' : 's'}
+                      <span className="truncate tabular-nums">
+                        {role} · {team.members.length}/
+                        {team.memberLimit ??
+                          (team.isOfficial
+                            ? OFFICIAL_TEAM_MEMBER_LIMIT
+                            : team.ownerPlan === 'business'
+                              ? BUSINESS_TEAM_MEMBER_LIMIT
+                              : team.ownerPlan === 'pro'
+                                ? PRO_TEAM_MEMBER_LIMIT
+                                : 1)}{' '}
+                        seats
                       </span>
                     </div>
                   </div>
@@ -1268,6 +1332,10 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         </span>
                         <span>·</span>
                         <span>/team/{selectedTeam.slug || selectedTeam.id}</span>
+                        <span>·</span>
+                        <span className="tabular-nums">
+                          {selectedTeam.members.length}/{effectiveMemberLimit} seats
+                        </span>
                         <span>·</span>
                         <span>{selectedTeam.cardCount ?? 0} cards</span>
                         <span>·</span>
@@ -1356,7 +1424,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                       { id: 'profile', label: 'Profile', Icon: Globe, badge: 0 },
                       {
                         id: 'members',
-                        label: `Members (${selectedTeam.members.length})`,
+                        label: `Members (${selectedTeam.members.length}/${effectiveMemberLimit})`,
                         Icon: Users,
                         badge: isOwner
                           ? joinRequests.filter((r) => r.status === 'pending').length
@@ -1677,6 +1745,91 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
               {/* MEMBERS TAB */}
               {tab === 'members' && (
                 <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-4 dark:border-[#27272A] dark:bg-[#121215]">
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-3 dark:border-[#27272A] dark:bg-[#09090B]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-zinc-950 dark:text-white tabular-nums">
+                          Seat capacity: {selectedTeam.members.length} / {effectiveMemberLimit} used ·{' '}
+                          {seatsRemaining} open
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {selectedTeam.isOfficial
+                            ? `Official team seat capacity is managed by platform admins (${
+                                selectedTeam.officialSeatLimit !== null &&
+                                selectedTeam.officialSeatLimit !== undefined
+                                  ? `custom limit: ${effectiveMemberLimit}`
+                                  : `default limit: ${effectiveMemberLimit}`
+                              }).`
+                            : canExpandSelectedSeats
+                              ? `Business includes ${baseMemberLimit} base seats${
+                                  extraSeatsCount > 0
+                                    ? ` + ${extraSeatsCount} paid extra seat${extraSeatsCount === 1 ? '' : 's'}`
+                                    : ''
+                                }. Add more seats anytime for ₦${extraSeatPriceNgn.toLocaleString()} ($${extraSeatPriceUsd}) per seat.`
+                              : `${selectedTeam.ownerPlan === 'pro' ? 'Pro' : 'Free'} plan supports up to ${effectiveMemberLimit} team seat${
+                                  effectiveMemberLimit === 1 ? '' : 's'
+                                }. Upgrade to Business to unlock ${BUSINESS_TEAM_MEMBER_LIMIT} base seats and paid seat expansion.`}
+                        </p>
+                      </div>
+                      {!selectedTeam.isOfficial && !canExpandSelectedSeats && isOwner && (
+                        <button
+                          type="button"
+                          onClick={onOpenPricing}
+                          className="inline-flex min-h-8 shrink-0 items-center rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer"
+                        >
+                          Upgrade to Business
+                        </button>
+                      )}
+                    </div>
+
+                    {canExpandSelectedSeats && token && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200/80 pt-3 dark:border-[#27272A]">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <label
+                            htmlFor="expand-seat-count"
+                            className="font-medium text-zinc-700 dark:text-zinc-300"
+                          >
+                            Add extra seats:
+                          </label>
+                          <input
+                            id="expand-seat-count"
+                            type="number"
+                            min={1}
+                            max={25}
+                            value={expandSeatCount}
+                            onChange={(e) =>
+                              setExpandSeatCount(
+                                Math.max(1, Math.min(25, Math.floor(Number(e.target.value)) || 1))
+                              )
+                            }
+                            className="h-8 w-16 rounded-lg border border-zinc-300 bg-white px-2 font-mono text-xs tabular-nums text-zinc-950 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white"
+                          />
+                          <span className="font-mono text-xs font-semibold text-zinc-800 tabular-nums dark:text-zinc-200">
+                            ₦{(expandSeatCount * extraSeatPriceNgn).toLocaleString()}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={seatCheckoutBusy}
+                          onClick={() => void handleExpandSeats()}
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
+                        >
+                          {seatCheckoutBusy ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Opening Paystack…
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5" />
+                              Add {expandSeatCount} Seat{expandSeatCount === 1 ? '' : 's'} via Paystack
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   {isOwner && (
                     <form
                       onSubmit={(event) => void handleInviteMember(event)}
@@ -1700,11 +1853,15 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                       </select>
                       <button
                         type="submit"
-                        disabled={memberBusy === 'invite' || !inviteIdentifier.trim()}
+                        disabled={
+                          memberBusy === 'invite' ||
+                          !inviteIdentifier.trim() ||
+                          seatsRemaining <= 0
+                        }
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
                       >
                         <UserPlus className="h-3.5 w-3.5" />
-                        Invite
+                        {seatsRemaining <= 0 ? 'Seat Limit Reached' : 'Invite'}
                       </button>
                     </form>
                   )}

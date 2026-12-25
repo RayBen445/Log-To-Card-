@@ -802,6 +802,13 @@ export interface TeamWorkspace {
   verifiedAtMs?: number;
   verifiedSinceLabel?: string;
   ownerPlan?: 'free' | 'pro' | 'business';
+  baseMemberLimit?: number;
+  extraSeats?: number;
+  officialSeatLimit?: number;
+  memberLimit?: number;
+  canExpandSeats?: boolean;
+  extraSeatPriceNgn?: number;
+  extraSeatPriceUsd?: number;
   cardCount?: number;
   folderCount?: number;
   publicCardCount?: number;

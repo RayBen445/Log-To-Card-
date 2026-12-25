@@ -13,6 +13,7 @@ import fourMarkGridImg from '../assets/images/logtocard_four_mark_grid_179759182
 import { CHANGELOG_RELEASES, type ChangelogRelease } from '../data/changelogs';
 import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_USD,
   BUSINESS_SAVED_CARD_LIMIT,
@@ -420,7 +421,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                   <li>Story 9:16 Dimensions: 1080 × 1920 px (up to 4320 × 7680 px at 4×)</li>
                   <li>Custom Dimensions: Configurable 600–2400 px width &amp; height</li>
                   <li>Attribution: Permanent LogToCard · Kontyra mark on every card</li>
-                  <li>Storage Allowance: {STARTER_SAVED_CARD_LIMIT} saved cards (Free) · {PRO_SAVED_CARD_LIMIT} saved cards (Pro, ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${PRO_MONTHLY_PRICE_USD}/mo) · {BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards &amp; up to {BUSINESS_TEAM_MEMBER_LIMIT} team members (Business, ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${BUSINESS_MONTHLY_PRICE_USD}/mo)</li>
+                  <li>Storage Allowance: {STARTER_SAVED_CARD_LIMIT} saved cards (Free) · {PRO_SAVED_CARD_LIMIT} saved cards (Pro, ₦{PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${PRO_MONTHLY_PRICE_USD}/mo) · {BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards &amp; {BUSINESS_TEAM_MEMBER_LIMIT} base team seats (+₦{BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/extra seat on Business, ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo · ${BUSINESS_MONTHLY_PRICE_USD}/mo); Official Teams use admin-managed seat caps</li>
                   <li>Cloud Save: Cloudflare R2 PNG snapshots, backdrop/logo assets &amp; metadata</li>
                 </ul>
               </div>

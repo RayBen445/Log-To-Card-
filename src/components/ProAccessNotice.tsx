@@ -7,6 +7,7 @@ import {
   BillingStatusResponse,
 } from '../services/creditsApi';
 import {
+  BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_SAVED_CARD_LIMIT,
   BUSINESS_TEAM_MEMBER_LIMIT,
@@ -75,7 +76,7 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
     ? `₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo`
     : `₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo`;
   const limitLabel = isBusiness
-    ? `${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · up to ${BUSINESS_TEAM_MEMBER_LIMIT} team members · shared workspaces`
+    ? `${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · ${BUSINESS_TEAM_MEMBER_LIMIT} base team seats (+₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/extra seat) · shared workspaces`
     : `${PRO_SAVED_CARD_LIMIT} saved cards · personal Brand Kit & up to 4× PNG exports`;
 
   const paystackReady = Boolean(billing?.paystackConfigured || billing?.checkoutReady);
