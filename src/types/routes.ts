@@ -51,6 +51,7 @@ export type AdminTab =
   | 'codes'
   | 'moderation'
   | 'backgrounds'
+  | 'promo-studio'
   | 'official'
   | 'config'
   | 'announcements';
@@ -167,6 +168,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
       'moderation',
       'backgrounds',
       'official',
+      'promo-studio',
       'config',
       'announcements',
     ];
@@ -271,6 +273,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     }
   }
   if (clean === '/background-admin') return { page: 'admin', docSection: 'docs', adminTab: 'backgrounds', clipQuery };
+  if (clean === '/promo-studio') return { page: 'admin', docSection: 'docs', adminTab: 'promo-studio', clipQuery };
 
   if (clean.startsWith('/@') && clean.length > 2) {
     const username = clean.slice(2).toLowerCase().replace(/[^a-z0-9_]/g, '');

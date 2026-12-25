@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BadgeCheck,
   Bell,
+  Clapperboard,
   Gift,
   Inbox,
   Layers,
@@ -14,6 +15,7 @@ import { AppSelect } from '../components/AppSelect';
 import { OwnerCreditsAdmin } from '../components/OwnerCreditsAdmin';
 import { OwnerModerationPanel } from '../components/OwnerModerationPanel';
 import { OwnerOfficialAccountPanel } from '../components/OwnerOfficialAccountPanel';
+import { PromoStudioPanel } from '../components/PromoStudioPanel';
 import { apiOwnerSendAnnouncement } from '../services/creditsApi';
 import { AdminTab } from '../types/routes';
 import {
@@ -89,6 +91,12 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         label: 'Background Library',
         description: 'Upload, categorize, and publish curated R2 studio backdrops.',
         Icon: Layers,
+      },
+      {
+        id: 'promo-studio',
+        label: 'Promo Studio',
+        description: 'Create and export code-built ad images and motion-graphic videos for social campaigns.',
+        Icon: Clapperboard,
       },
     ],
   },
@@ -386,6 +394,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           {activeTab === 'backgrounds' && (
             <BackgroundLibraryAdminPage getToken={getToken} />
           )}
+
+          {activeTab === 'promo-studio' && <PromoStudioPanel />}
 
           {activeTab === 'official' && isPrimaryOwner && (
             <OwnerOfficialAccountPanel

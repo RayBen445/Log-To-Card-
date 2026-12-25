@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
-  ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   Building2,
   Check,
@@ -19,6 +20,7 @@ import {
   LogOut,
   MessageSquare,
   Palette,
+  Plus,
   RotateCcw,
   Shield,
   ShieldCheck,
@@ -1606,60 +1608,104 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </button>
             </div>
 
-            {/* Live Preview + Reorder */}
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-[#27272A] dark:bg-[#09090B] space-y-2.5">
+            {/* Read-only Live Preview */}
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500">
-                <span>Current bar ({bottomNavItems.length}/{MAX_BOTTOM_NAV_ITEMS})</span>
-                <span>Use arrows to reorder</span>
+                <span>Live Preview</span>
+                <span className="font-mono tabular-nums">
+                  {bottomNavItems.length}/{MAX_BOTTOM_NAV_ITEMS} buttons
+                </span>
               </div>
-              <div
-                className={`grid gap-2 ${
-                  bottomNavItems.length === 3
-                    ? 'grid-cols-3'
-                    : bottomNavItems.length === 4
-                      ? 'grid-cols-4'
-                      : 'grid-cols-5'
-                }`}
-              >
+              <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-2 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]">
+                <div
+                  className={`grid items-center gap-1 ${
+                    bottomNavItems.length === 3
+                      ? 'grid-cols-3'
+                      : bottomNavItems.length === 4
+                        ? 'grid-cols-4'
+                        : 'grid-cols-5'
+                  }`}
+                >
+                  {bottomNavItems.map((id, idx) => {
+                    const opt = BOTTOM_NAV_OPTIONS.find((o) => o.id === id);
+                    const Icon = iconMap[id];
+                    const isFirst = idx === 0;
+                    return (
+                      <div
+                        key={id}
+                        className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-center ${
+                          isFirst
+                            ? 'text-zinc-950 dark:text-white'
+                            : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        <Icon className="h-[18px] w-[18px] shrink-0" />
+                        <span className="w-full truncate text-[10px] font-medium leading-tight">
+                          {opt?.label || id}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Spacious Vertical Reorder List */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-medium text-zinc-500">
+                Order on bar (left to right)
+              </div>
+              <div className="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50/60 dark:divide-[#27272A] dark:border-[#27272A] dark:bg-[#09090B]">
                 {bottomNavItems.map((id, idx) => {
                   const opt = BOTTOM_NAV_OPTIONS.find((o) => o.id === id);
                   const Icon = iconMap[id];
                   return (
                     <div
                       key={id}
-                      className="flex flex-col items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-1.5 py-2.5 text-center dark:border-[#27272A] dark:bg-[#121215]"
+                      className="flex items-center gap-3 px-3 py-2.5 sm:px-3.5"
                     >
-                      <Icon className="h-4 w-4 text-zinc-900 dark:text-white" />
-                      <span className="w-full truncate text-[10px] font-semibold text-zinc-800 dark:text-zinc-200">
-                        {opt?.label || id}
+                      <span className="w-4 shrink-0 font-mono text-xs text-zinc-400 tabular-nums">
+                        {idx + 1}
                       </span>
-                      <div className="flex items-center gap-0.5">
+                      <Icon className="h-4 w-4 shrink-0 text-zinc-800 dark:text-zinc-200" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-semibold text-zinc-950 dark:text-white">
+                          {opt?.label || id}
+                        </div>
+                        <div className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {opt?.description}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           disabled={idx === 0}
                           onClick={() => moveItem(idx, -1)}
-                          aria-label={`Move ${opt?.label || id} left`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 dark:border-[#3F3F46] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                          aria-label={`Move ${opt?.label || id} earlier`}
+                          title="Move earlier"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-30 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
                         >
-                          <ArrowLeft className="h-3 w-3" />
+                          <ArrowUp className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           disabled={idx === bottomNavItems.length - 1}
                           onClick={() => moveItem(idx, 1)}
-                          aria-label={`Move ${opt?.label || id} right`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 dark:border-[#3F3F46] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                          aria-label={`Move ${opt?.label || id} later`}
+                          title="Move later"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-30 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
                         >
-                          <ArrowRight className="h-3 w-3" />
+                          <ArrowDown className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           disabled={bottomNavItems.length <= MIN_BOTTOM_NAV_ITEMS}
                           onClick={() => toggleOption(id)}
                           aria-label={`Remove ${opt?.label || id} from bottom bar`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 text-zinc-500 hover:border-red-300 hover:text-red-600 disabled:opacity-30 dark:border-[#3F3F46] dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-400 cursor-pointer"
+                          title="Remove"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition-colors hover:border-red-300 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-400 cursor-pointer"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
@@ -1674,41 +1720,37 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               </p>
             )}
 
-            {/* Available shortcuts grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {availableOptions.map((opt) => {
-                const selected = bottomNavItems.includes(opt.id);
-                const Icon = iconMap[opt.id];
-                const atMax = !selected && bottomNavItems.length >= MAX_BOTTOM_NAV_ITEMS;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => toggleOption(opt.id)}
-                    aria-pressed={selected}
-                    className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
-                      selected
-                        ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                        : atMax
-                          ? 'border-zinc-200 bg-zinc-50 text-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-500'
-                          : 'border-zinc-200 bg-zinc-50 text-zinc-900 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100 dark:hover:border-zinc-600'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold">{opt.label}</span>
-                      <span
-                        className={`block truncate text-[11px] ${
-                          selected ? 'opacity-80' : 'text-zinc-500 dark:text-zinc-400'
+            {/* Compact Add Shortcuts Picker */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-medium text-zinc-500">
+                {bottomNavItems.length >= MAX_BOTTOM_NAV_ITEMS
+                  ? `Remove a button above to add another (max ${MAX_BOTTOM_NAV_ITEMS})`
+                  : 'Add a shortcut'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {availableOptions
+                  .filter((opt) => !bottomNavItems.includes(opt.id))
+                  .map((opt) => {
+                    const Icon = iconMap[opt.id];
+                    const atMax = bottomNavItems.length >= MAX_BOTTOM_NAV_ITEMS;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleOption(opt.id)}
+                        className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          atMax
+                            ? 'border-zinc-200 bg-zinc-50 text-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-500'
+                            : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:border-zinc-600'
                         }`}
                       >
-                        {opt.description}
-                      </span>
-                    </span>
-                    {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-                );
-              })}
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{opt.label}</span>
+                        <Plus className="h-3 w-3 shrink-0 opacity-60" />
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           </section>
         );
