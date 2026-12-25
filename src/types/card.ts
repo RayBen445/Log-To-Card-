@@ -587,6 +587,13 @@ export interface BrandKitConfig {
   logoUrl?: string;
 }
 
+export interface BrandKitPreset {
+  id: string;
+  name: string;
+  kit: BrandKitConfig;
+  createdAtMs: number;
+}
+
 export const DEFAULT_BRAND_KIT: BrandKitConfig = {
   brandName: '',
   watermarkText: '',
@@ -816,6 +823,7 @@ export interface TeamWorkspace {
   ownerId: string;
   members: TeamMember[];
   brandKit: BrandKitConfig;
+  brandKitPresets?: BrandKitPreset[];
   createdAtMs: number;
 }
 

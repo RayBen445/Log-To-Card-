@@ -11,7 +11,12 @@ import {
 import unifiedLogoImg from '../assets/images/logtocard_unified_logo_1797591827567.jpg';
 import fourMarkGridImg from '../assets/images/logtocard_four_mark_grid_1797591828253.jpg';
 import { CHANGELOG_RELEASES, type ChangelogRelease } from '../data/changelogs';
-import { apiGetChangelogs, apiSendSupportMessage } from '../services/cardRepository';
+import {
+  MySupportMessage,
+  apiGetChangelogs,
+  apiGetMySupportMessages,
+  apiSendSupportMessage,
+} from '../services/cardRepository';
 import {
   BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
@@ -71,6 +76,7 @@ interface DocsPageProps {
   onOpenFeedback: () => void;
   onNavigateHome: () => void;
   defaultEmail?: string;
+  serverToken?: string | null;
   onSupportDelivered?: () => void;
 }
 
@@ -112,6 +118,7 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   onOpenFeedback,
   onNavigateHome,
   defaultEmail,
+  serverToken,
   onSupportDelivered,
 }) => {
   const [supportEmail, setSupportEmail] = useState(defaultEmail || '');
@@ -119,10 +126,34 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportSending, setSupportSending] = useState(false);
   const [supportSent, setSupportSent] = useState(false);
+  const [myTickets, setMyTickets] = useState<MySupportMessage[]>([]);
+  const [loadingTickets, setLoadingTickets] = useState(false);
   const [changelogs, setChangelogs] = useState<ChangelogRelease[]>(CHANGELOG_RELEASES);
   const [logoInk, setLogoInk] = useState<'#09090B' | '#FFFFFF'>('#09090B');
   const [downloadingAllLogos, setDownloadingAllLogos] = useState(false);
   const [logoStatus, setLogoStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeSection !== 'support' || !serverToken) {
+      setMyTickets([]);
+      return;
+    }
+    let active = true;
+    setLoadingTickets(true);
+    void apiGetMySupportMessages(serverToken)
+      .then((list) => {
+        if (active) setMyTickets(list);
+      })
+      .catch(() => {
+        if (active) setMyTickets([]);
+      })
+      .finally(() => {
+        if (active) setLoadingTickets(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSection, serverToken, supportSent]);
 
   const handleDownloadLogoSvg = (variant: LogoVariantInfo) => {
     const svg = getBrandMarkSvgMarkup(variant.id, logoInk, 512);
@@ -1126,6 +1157,51 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                     )}
                   </button>
                 </form>
+              )}
+
+              {serverToken && (
+                <div className="border-t border-zinc-200 pt-6 dark:border-[#27272A] space-y-3">
+                  <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                    Your Support Replies
+                  </h2>
+                  {loadingTickets ? (
+                    <p className="text-xs text-zinc-500">Loading your messages…</p>
+                  ) : myTickets.length === 0 ? (
+                    <p className="text-xs text-zinc-500">
+                      Messages you send while signed in appear here along with our replies.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {myTickets.map((ticket) => (
+                        <div
+                          key={ticket.id}
+                          className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2 dark:border-[#27272A] dark:bg-[#121215]"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
+                            <span className="uppercase">{ticket.status}</span>
+                            <span>{new Date(ticket.createdAtMs).toLocaleString()}</span>
+                          </div>
+                          <p className="text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
+                            {ticket.body}
+                          </p>
+                          {ticket.ownerReply && (
+                            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950/25 dark:text-emerald-100">
+                              <div className="mb-0.5 text-[11px] font-semibold">
+                                Support reply
+                                {ticket.repliedAtMs && (
+                                  <span className="ml-2 font-mono font-normal opacity-75">
+                                    {new Date(ticket.repliedAtMs).toLocaleString()}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="whitespace-pre-wrap">{ticket.ownerReply}</p>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}

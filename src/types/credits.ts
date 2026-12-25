@@ -87,6 +87,7 @@ export type NotificationType =
   | 'team_membership'
   | 'team_updated'
   | 'account_security'
+  | 'support_reply'
   | 'system';
 
 export interface UserNotification {

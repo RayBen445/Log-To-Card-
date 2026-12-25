@@ -42,6 +42,13 @@ export interface StoredBrandKit {
   logoUrl?: string;
 }
 
+export interface StoredBrandKitPreset {
+  id: string;
+  name: string;
+  kit: StoredBrandKit;
+  createdAtMs: number;
+}
+
 export interface StoredUser {
   id: string;
   username: string;
@@ -260,6 +267,7 @@ export interface StoredTeam {
   extraSeats?: number;
   officialSeatLimit?: number;
   brandKit: StoredBrandKit;
+  brandKitPresets?: StoredBrandKitPreset[];
   createdAtMs: number;
 }
 
@@ -411,6 +419,7 @@ export type NotificationType =
   | 'team_membership'
   | 'team_updated'
   | 'account_security'
+  | 'support_reply'
   | 'system';
 
 export interface StoredUserNotification {

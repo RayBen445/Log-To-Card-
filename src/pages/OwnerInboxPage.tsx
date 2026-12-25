@@ -835,8 +835,8 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
                       }
                       placeholder={
                         linkedFeedback
-                          ? 'Reply (also posts to public thread)...'
-                          : 'Save an owner reply note...'
+                          ? 'Reply (posts to thread & notifies user)...'
+                          : 'Reply (notifies user in-app)...'
                       }
                       className="flex-1 min-h-[34px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
                     />

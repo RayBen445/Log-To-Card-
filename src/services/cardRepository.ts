@@ -1416,6 +1416,42 @@ export async function apiUpdateTeamBrandKit(
   return data.team;
 }
 
+export async function apiSaveTeamBrandKitPreset(
+  token: string,
+  teamId: string,
+  name: string,
+  kit: BrandKitConfig
+): Promise<TeamWorkspace> {
+  const res = await fetch(`/api/teams/${encodeURIComponent(teamId)}/brand-kit/presets`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ name, kit }),
+  });
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
+export async function apiDeleteTeamBrandKitPreset(
+  token: string,
+  teamId: string,
+  presetId: string
+): Promise<TeamWorkspace> {
+  const res = await fetch(
+    `/api/teams/${encodeURIComponent(teamId)}/brand-kit/presets/${encodeURIComponent(presetId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+  const data = await parseApiResponse<{ team: TeamWorkspace }>(res);
+  return data.team;
+}
+
 export interface PublicTeamProfileData {
   team: {
     id: string;
@@ -2381,6 +2417,48 @@ export async function apiSendSupportMessage(payload: {
     body: JSON.stringify(payload),
   });
   return parseApiResponse<{ ok: boolean; id: string; deliveredTo: string }>(res);
+}
+
+export interface MySupportMessage {
+  id: string;
+  title: string;
+  body: string;
+  status: 'unread' | 'read' | 'replied';
+  ownerReply: string | null;
+  createdAtMs: number;
+  repliedAtMs: number | null;
+}
+
+export async function apiGetMySupportMessages(
+  token: string
+): Promise<MySupportMessage[]> {
+  const res = await fetch('/api/support/my-messages', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await parseApiResponse<{ messages: MySupportMessage[] }>(res);
+  return data.messages || [];
+}
+
+export interface ExtractedLinkResult {
+  url: string;
+  title: string;
+  excerpt: string;
+  siteName: string;
+}
+
+export async function apiExtractLinkMeta(
+  token: string,
+  url: string
+): Promise<ExtractedLinkResult> {
+  const res = await fetch('/api/utils/extract-link', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ url }),
+  });
+  return parseApiResponse<ExtractedLinkResult>(res);
 }
 
 export async function apiGetOwnerMessages(

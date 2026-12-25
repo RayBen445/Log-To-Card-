@@ -7,6 +7,7 @@ import { apiUploadCardAsset } from '../services/cardRepository';
 import { readImageAsResizedDataUrl } from '../utils/readImageAsDataUrl';
 import {
   BrandKitConfig,
+  BrandKitPreset,
   CARD_FONTS,
   CARD_THEME_LIST,
   CardFontId,
@@ -22,11 +23,62 @@ interface BrandKitPageProps {
   customWatermark: string;
   brandKit: BrandKitConfig;
   userLabel: string | null;
+  teamId?: string | null;
+  teamName?: string | null;
+  teamPresets?: BrandKitPreset[];
+  onSaveTeamPreset?: (teamId: string, name: string, kit: BrandKitConfig) => Promise<void>;
+  onDeleteTeamPreset?: (teamId: string, presetId: string) => Promise<void>;
   onNavigateSignIn: () => void;
   onSave: (input: {
     customWatermark: string;
     brandKit: BrandKitConfig;
   }) => Promise<void>;
+}
+
+const STARTER_PRESETS: Array<{ id: string; name: string; kit: Partial<BrandKitConfig> }> = [
+  {
+    id: 'starter-launch',
+    name: 'Launch',
+    kit: { accentColor: '#D4AF37', defaultTheme: 'pro-obsidian-brass', defaultFont: 'bricolage' },
+  },
+  {
+    id: 'starter-changelog',
+    name: 'Changelog',
+    kit: { accentColor: '#7DD3FC', defaultTheme: 'blueprint', defaultFont: 'mono' },
+  },
+  {
+    id: 'starter-holiday',
+    name: 'Holiday',
+    kit: { accentColor: '#E5C17B', defaultTheme: 'festive-pine', defaultFont: 'serif' },
+  },
+  {
+    id: 'starter-quote',
+    name: 'Quote',
+    kit: { accentColor: '#3F3A34', defaultTheme: 'warm-paper', defaultFont: 'book' },
+  },
+];
+
+const PERSONAL_PRESETS_KEY = 'logtocard_brand_kit_presets_v1';
+
+function loadPersonalPresets(): BrandKitPreset[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PERSONAL_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed.slice(0, 12) as BrandKitPreset[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePersonalPresets(list: BrandKitPreset[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PERSONAL_PRESETS_KEY, JSON.stringify(list.slice(0, 12)));
+  } catch {
+    // Ignore storage quota issues
+  }
 }
 
 const ACCENT_SWATCHES = ['#D4AF37', '#FAFAFA', '#6EE7B7', '#FB923C', '#7DD3FC', '#F43F5E'];
@@ -38,6 +90,11 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
   customWatermark: initialWatermark,
   brandKit: initialBrandKit,
   userLabel,
+  teamId,
+  teamName,
+  teamPresets,
+  onSaveTeamPreset,
+  onDeleteTeamPreset,
   onNavigateSignIn,
   onSave,
 }) => {
@@ -48,11 +105,77 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [personalPresets, setPersonalPresets] = useState<BrandKitPreset[]>(() =>
+    loadPersonalPresets()
+  );
+  const [newPresetName, setNewPresetName] = useState('');
+  const [presetBusy, setPresetBusy] = useState(false);
+  const [presetNotice, setPresetNotice] = useState<string | null>(null);
+
+  const isTeamContext = Boolean(teamId && onSaveTeamPreset);
+  const activePresets = isTeamContext ? teamPresets || [] : personalPresets;
 
   useEffect(() => {
     setBrandKit(initialBrandKit || DEFAULT_BRAND_KIT);
     setCustomWatermark(initialWatermark);
   }, [initialBrandKit, initialWatermark]);
+
+  const handleSavePreset = async () => {
+    const trimmed = newPresetName.trim();
+    if (!trimmed) {
+      setError('Enter a name before saving a Brand Kit preset.');
+      return;
+    }
+    setPresetBusy(true);
+    setError(null);
+    setPresetNotice(null);
+    const snapshot: BrandKitConfig = {
+      ...brandKit,
+      brandName: brandKit.brandName.trim(),
+      watermarkText: stripAttributionAt(brandKit.watermarkText || customWatermark),
+    };
+    try {
+      if (isTeamContext && teamId && onSaveTeamPreset) {
+        await onSaveTeamPreset(teamId, trimmed, snapshot);
+      } else {
+        const next: BrandKitPreset[] = [
+          ...personalPresets.filter((p) => p.name.toLowerCase() !== trimmed.toLowerCase()),
+          {
+            id: `pbkp_${Date.now().toString(36)}`,
+            name: trimmed,
+            kit: snapshot,
+            createdAtMs: Date.now(),
+          },
+        ];
+        setPersonalPresets(next);
+        savePersonalPresets(next);
+      }
+      setNewPresetName('');
+      setPresetNotice(`Saved preset "${trimmed}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save preset.');
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleDeletePreset = async (presetId: string) => {
+    setPresetBusy(true);
+    setError(null);
+    try {
+      if (isTeamContext && teamId && onDeleteTeamPreset) {
+        await onDeleteTeamPreset(teamId, presetId);
+      } else {
+        const next = personalPresets.filter((p) => p.id !== presetId);
+        setPersonalPresets(next);
+        savePersonalPresets(next);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete preset.');
+    } finally {
+      setPresetBusy(false);
+    }
+  };
 
   const handleUploadLogo = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -337,6 +460,108 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                 </AppSelect>
               </div>
             </div>
+          </section>
+
+          <section className="rounded-3xl border border-zinc-200 bg-white p-5 dark:border-[#27272A] dark:bg-[#121215] sm:p-7 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+                  Preset Library {teamName ? `· ${teamName}` : ''}
+                </h2>
+                <p className="mt-1 text-xs leading-5 text-zinc-500">
+                  {isTeamContext
+                    ? 'Save multiple reusable kits for your whole team and switch in one click.'
+                    : 'Save reusable kits locally for quick switching between campaigns.'}
+                </p>
+              </div>
+              <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                {activePresets.length}/12 saved
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-medium text-zinc-500">Quick starters:</span>
+              {STARTER_PRESETS.map((starter) => (
+                <button
+                  key={starter.id}
+                  type="button"
+                  onClick={() => {
+                    setBrandKit((current) => ({ ...current, ...starter.kit }));
+                    setPresetNotice(`Loaded "${starter.name}" style — click Save Brand Kit to apply.`);
+                  }}
+                  className="min-h-8 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-800 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200 cursor-pointer"
+                >
+                  {starter.name}
+                </button>
+              ))}
+            </div>
+
+            {activePresets.length > 0 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {activePresets.map((preset) => (
+                  <div
+                    key={preset.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBrandKit(preset.kit);
+                        setCustomWatermark(preset.kit.watermarkText || '');
+                        setPresetNotice(`Switched to "${preset.name}" — click Save Brand Kit to apply.`);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+                    >
+                      <span
+                        className="h-4 w-4 shrink-0 rounded border border-black/15"
+                        style={{ backgroundColor: preset.kit.accentColor }}
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-semibold text-zinc-950 dark:text-white">
+                          {preset.name}
+                        </span>
+                        <span className="block truncate font-mono text-[10px] text-zinc-500">
+                          {preset.kit.defaultTheme} · {preset.kit.defaultFont}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={presetBusy}
+                      aria-label={`Delete preset ${preset.name}`}
+                      onClick={() => void handleDeletePreset(preset.id)}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200 hover:text-zinc-950 dark:hover:bg-zinc-800 dark:hover:text-white cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                maxLength={40}
+                value={newPresetName}
+                onChange={(e) => setNewPresetName(e.target.value)}
+                placeholder="Preset name (e.g. Launch, Changelog, Holiday)"
+                className="min-h-10 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              />
+              <button
+                type="button"
+                disabled={presetBusy}
+                onClick={() => void handleSavePreset()}
+                className="min-h-10 rounded-xl border border-zinc-950 bg-transparent px-4 text-xs font-semibold text-zinc-950 hover:bg-zinc-950 hover:text-white dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-[#09090B] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                Save Current as Preset
+              </button>
+            </div>
+            {presetNotice && (
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                {presetNotice}
+              </p>
+            )}
           </section>
         </div>
 

@@ -88,6 +88,8 @@ import {
   subscribeSavedCards,
   updateFirebasePrivateProfile,
   updateWorkspacePreferences,
+  apiSaveTeamBrandKitPreset,
+  apiDeleteTeamBrandKitPreset,
 } from './services/cardRepository';
 import {
   apiGetCreditSummary,
@@ -1492,6 +1494,22 @@ function MainApp() {
     });
   };
 
+  const handleSaveTeamBrandKitPreset = async (
+    teamId: string,
+    name: string,
+    kit: BrandKitConfig
+  ) => {
+    if (!serverToken) throw new Error('Sign in to save team Brand Kit presets.');
+    const updatedTeam = await apiSaveTeamBrandKitPreset(serverToken, teamId, name, kit);
+    setTeams((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)));
+  };
+
+  const handleDeleteTeamBrandKitPreset = async (teamId: string, presetId: string) => {
+    if (!serverToken) throw new Error('Sign in to update team Brand Kit presets.');
+    const updatedTeam = await apiDeleteTeamBrandKitPreset(serverToken, teamId, presetId);
+    setTeams((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)));
+  };
+
   const handleChangePassword = async (payload: {
     currentPassword?: string;
     newPassword: string;
@@ -1586,6 +1604,7 @@ function MainApp() {
         onNavigateHomeSection={(sec) => navigate('home', { scrollToId: sec })}
         onNavigatePage={(p) => navigate(p)}
         onNavigateAccountPassword={() => navigate('account', { focusPassword: true })}
+        onNavigateSupport={() => navigate('docs', { docSection: 'support' })}
         onOpenDocs={() => navigate('docs', { docSection: 'docs' })}
         onSignOut={handleSignOut}
       />
@@ -2029,6 +2048,11 @@ function MainApp() {
               customWatermark={activeWatermark}
               brandKit={activeBrandKit}
               userLabel={userLabel}
+              teamId={activeTeam?.id || null}
+              teamName={activeTeam?.name || null}
+              teamPresets={activeTeam?.brandKitPresets || []}
+              onSaveTeamPreset={handleSaveTeamBrandKitPreset}
+              onDeleteTeamPreset={handleDeleteTeamBrandKitPreset}
               onNavigateSignIn={() => navigate('signin')}
               onSave={handleSaveBrandKit}
             />
@@ -2140,6 +2164,7 @@ function MainApp() {
               onOpenFeedback={() => navigate('feedback')}
               onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
               defaultEmail={serverUser?.email || undefined}
+              serverToken={serverToken}
               onSupportDelivered={() => {
                 void refreshOwnerUnreadCount();
               }}

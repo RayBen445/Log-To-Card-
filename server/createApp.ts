@@ -16,6 +16,7 @@ import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
 } from './oauthHelpers.ts';
+import { extractLinkMetadata } from './linkExtractor.ts';
 import {
   deleteCardPng,
   deleteCardAssetObject,
@@ -7270,6 +7271,103 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
   );
 
+  app.post(
+    '/api/teams/:id/brand-kit/presets',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const teamId = String(req.params['id'] || '');
+      const body = (req.body || {}) as Record<string, unknown>;
+      const presetName =
+        typeof body['name'] === 'string' ? body['name'].trim().slice(0, 40) : '';
+      if (!presetName) {
+        res.status(400).json({ error: 'Enter a name for this preset.' });
+        return;
+      }
+      const result = await withStoreLock((store) => {
+        const idx = store.teams.findIndex((t) => t.id === teamId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const team = store.teams[idx];
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canEditTeamWorkspace(actorUser, team)) {
+          return { errorStatus: 403, error: 'Forbidden' } as const;
+        }
+        const normalizedKit = normalizeBrandKit(body['kit'] || team.brandKit, '');
+        const existing = Array.isArray(team.brandKitPresets) ? [...team.brandKitPresets] : [];
+        const matchIdx = existing.findIndex(
+          (p) => p.name.toLowerCase() === presetName.toLowerCase()
+        );
+        const now = Date.now();
+        if (matchIdx >= 0) {
+          existing[matchIdx] = {
+            ...existing[matchIdx],
+            name: presetName,
+            kit: normalizedKit,
+          };
+        } else {
+          if (existing.length >= 12) {
+            return {
+              errorStatus: 400,
+              error: 'Teams can save up to 12 Brand Kit presets. Delete one first.',
+            } as const;
+          }
+          existing.push({
+            id: `bkp_${crypto.randomBytes(6).toString('hex')}`,
+            name: presetName,
+            kit: normalizedKit,
+            createdAtMs: now,
+          });
+        }
+        team.brandKitPresets = existing;
+        return { team: serializeTeamForWorkspace(store, team, now, actorUser) } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ team: result.team });
+    }
+  );
+
+  app.delete(
+    '/api/teams/:id/brand-kit/presets/:presetId',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const teamId = String(req.params['id'] || '');
+      const presetId = String(req.params['presetId'] || '');
+      const result = await withStoreLock((store) => {
+        const idx = store.teams.findIndex((t) => t.id === teamId);
+        if (idx === -1) {
+          return { errorStatus: 404, error: 'Team not found.' } as const;
+        }
+        const team = store.teams[idx];
+        const actorUser = store.users.find((u) => u.id === userId) || req.authUser;
+        if (!canEditTeamWorkspace(actorUser, team)) {
+          return { errorStatus: 403, error: 'Forbidden' } as const;
+        }
+        const existing = Array.isArray(team.brandKitPresets) ? team.brandKitPresets : [];
+        team.brandKitPresets = existing.filter((p) => p.id !== presetId);
+        return { team: serializeTeamForWorkspace(store, team, Date.now(), actorUser) } as const;
+      });
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+      res.json({ team: result.team });
+    }
+  );
+
   app.patch(
     '/api/teams/:id/members/:memberId',
     (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
@@ -8299,6 +8397,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     }
 
     const ownerMessage = await withStoreLock((store) => {
+      const matchedUser = store.users.find(
+        (u) => (u.email || '').trim().toLowerCase() === email
+      );
       const msg: StoredOwnerMessage = {
         id: `msg_${crypto.randomBytes(8).toString('hex')}`,
         recipientEmail: OWNER_FEEDBACK_EMAIL,
@@ -8306,7 +8407,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         category: 'Support',
         title: `Support inquiry from ${email}`,
         body: message,
-        senderUsername: email.split('@')[0] || 'guest',
+        senderUserId: matchedUser?.id,
+        senderUsername: matchedUser?.username || email.split('@')[0] || 'guest',
         senderEmail: email,
         status: 'unread',
         createdAtMs: Date.now(),
@@ -8316,6 +8418,75 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     });
     res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
   });
+
+  app.get(
+    '/api/support/my-messages',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const userId = req.authUser.id;
+      const userEmail = (req.authUser.email || '').trim().toLowerCase();
+      const messages = await withStoreLock((store) =>
+        store.ownerMessages
+          .filter(
+            (m) =>
+              m.source === 'support' &&
+              (m.senderUserId === userId ||
+                (Boolean(userEmail) && (m.senderEmail || '').trim().toLowerCase() === userEmail))
+          )
+          .slice(0, 25)
+          .map((m) => ({
+            id: m.id,
+            title: m.title,
+            body: m.body,
+            status: m.status,
+            ownerReply: m.ownerReply || null,
+            createdAtMs: m.createdAtMs,
+            repliedAtMs: m.repliedAtMs || null,
+          }))
+      );
+      res.json({ messages });
+    }
+  );
+
+  // Authenticated Link-to-Card metadata importer (SSRF-safe DNS + IP checks)
+  const linkExtractHits = new Map<string, number[]>();
+  app.post(
+    '/api/utils/extract-link',
+    (req, res, next) => void requireAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const now = Date.now();
+      const key = req.authUser.id;
+      const recent = (linkExtractHits.get(key) || []).filter((ts) => now - ts < 60_000);
+      if (recent.length >= 15) {
+        res.status(429).json({ error: 'Please wait a moment before importing more links.' });
+        return;
+      }
+      recent.push(now);
+      linkExtractHits.set(key, recent);
+
+      const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (!rawUrl || rawUrl.length > 1000) {
+        res.status(400).json({ error: 'Enter a valid article URL to import.' });
+        return;
+      }
+      try {
+        const meta = await extractLinkMetadata(rawUrl);
+        res.json(meta);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Could not import that link.',
+        });
+      }
+    }
+  );
 
   app.post(
     '/api/feedback/:id/vote',
@@ -8507,7 +8678,33 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             updatedFeedback = store.feedback[fbIdx];
           }
         }
-        return { message: store.ownerMessages[idx], feedbackItem: updatedFeedback } as const;
+        const targetMsg = store.ownerMessages[idx];
+        const recipientUser = targetMsg.senderUserId
+          ? store.users.find((u) => u.id === targetMsg.senderUserId)
+          : targetMsg.senderEmail
+            ? store.users.find(
+                (u) =>
+                  (u.email || '').trim().toLowerCase() ===
+                  targetMsg.senderEmail!.trim().toLowerCase()
+              )
+            : undefined;
+        if (recipientUser) {
+          createNotification(store, {
+            userId: recipientUser.id,
+            type: 'support_reply',
+            title:
+              targetMsg.source === 'support'
+                ? 'Support replied to your message'
+                : 'Founder replied to your note',
+            message: reply,
+            referenceId: targetMsg.id,
+          });
+        }
+        return {
+          message: targetMsg,
+          feedbackItem: updatedFeedback,
+          notifiedUser: Boolean(recipientUser),
+        } as const;
       });
 
       if ('error' in result) {

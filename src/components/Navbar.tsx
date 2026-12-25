@@ -60,6 +60,7 @@ interface NavbarProps {
   onNavigateHomeSection: (sectionId?: string) => void;
   onNavigatePage: (page: AppPage) => void;
   onNavigateAccountPassword?: () => void;
+  onNavigateSupport?: () => void;
   onOpenDocs: () => void;
   onSignOut: () => Promise<void>;
 }
@@ -82,6 +83,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateHomeSection,
   onNavigatePage,
   onNavigateAccountPassword,
+  onNavigateSupport,
   onOpenDocs,
   onSignOut,
 }) => {
@@ -842,6 +844,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                               Set password
                             </button>
                           )}
+                        {notification.type === 'support_reply' && onNavigateSupport && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!notification.read) {
+                                void markNotificationRead(notification.id);
+                              }
+                              setNotificationsOpen(false);
+                              onNavigateSupport();
+                            }}
+                            className="mt-2 inline-flex min-h-8 items-center rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                          >
+                            View replies
+                          </button>
+                        )}
                       </div>
                       {!notification.read && (
                         <button

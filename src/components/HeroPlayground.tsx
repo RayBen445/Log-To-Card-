@@ -6,7 +6,9 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  AlertTriangle,
   Calendar,
+  CalendarClock,
   Check,
   ChevronDown,
   Copy,
@@ -15,6 +17,8 @@ import {
   EyeOff,
   Gift,
   Image as ImageIcon,
+  Layers,
+  Link2,
   Lock,
   LockKeyhole,
   Megaphone,
@@ -30,6 +34,7 @@ import {
   Upload,
   UploadCloud,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -83,6 +88,10 @@ import { CardImageLayersPanel } from './CardImageLayersPanel';
 import { MOTION_BASE, MOTION_FAST } from './MotionPrimitives';
 import { ShapeElementsPanel } from './ShapeElementsPanel';
 import { TextLayersPanel } from './TextLayersPanel';
+import { CarouselBuilderModal } from './CarouselBuilderModal';
+import { DraftQueueModal } from './DraftQueueModal';
+import { LinkImportModal } from './LinkImportModal';
+import { REBALANCE_PRESETS, analyzeCardReadability } from '../utils/smartLayout';
 import { PlanTier } from './PricingSection';
 
 interface HeroPlaygroundProps {
@@ -221,6 +230,12 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [publishingTpl, setPublishingTpl] = useState(false);
   const [publishedBanner, setPublishedBanner] = useState(false);
 
+  // Studio productivity modals (#3 Carousel, #4 Draft Queue, #6 Link Import)
+  const [carouselOpen, setCarouselOpen] = useState(false);
+  const [carouselSeedText, setCarouselSeedText] = useState<string | undefined>(undefined);
+  const [draftQueueOpen, setDraftQueueOpen] = useState(false);
+  const [linkImportOpen, setLinkImportOpen] = useState(false);
+
   const [customFonts, setCustomFonts] = useState<CustomUploadedFont[]>(() =>
     getStoredCustomFonts()
   );
@@ -267,6 +282,37 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
 
   const updateLayout = (patch: Partial<typeof layout>) => {
     onChange({ layout: { ...layout, ...patch } });
+  };
+
+  const readability = useMemo(
+    () =>
+      analyzeCardReadability({
+        quote: card.quote,
+        theme: card.theme,
+        aspectRatio: card.aspectRatio,
+        layout: card.layout,
+        hasBackgroundImage: Boolean(card.imageMedia?.backgroundImageUrl),
+        overlayOpacity: card.imageMedia?.overlayOpacity,
+      }),
+    [
+      card.quote,
+      card.theme,
+      card.aspectRatio,
+      card.layout,
+      card.imageMedia?.backgroundImageUrl,
+      card.imageMedia?.overlayOpacity,
+    ]
+  );
+
+  const handleApplyRebalancePreset = (presetId: string) => {
+    const preset = REBALANCE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const patch = preset.apply({
+      quote: card.quote,
+      aspectRatio: card.aspectRatio,
+      isPro,
+    });
+    updateLayout(patch);
   };
 
   const handleCardIt = () => {
@@ -1494,7 +1540,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 )}
 
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="card-quote-input"
                       className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]"
@@ -1505,9 +1551,38 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           ? 'Announcement Copy'
                           : 'Text'}
                     </label>
-                    <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                      {card.quote.length}/260
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLinkImportOpen(true)}
+                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        <Link2 className="h-3 w-3" />
+                        Link
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCarouselSeedText(undefined);
+                          setCarouselOpen(true);
+                        }}
+                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        <Layers className="h-3 w-3" />
+                        Carousel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDraftQueueOpen(true)}
+                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        <CalendarClock className="h-3 w-3" />
+                        Queue
+                      </button>
+                      <span className="font-mono text-[11px] text-zinc-400 tabular-nums pl-1">
+                        {card.quote.length}/260
+                      </span>
+                    </div>
                   </div>
                   <textarea
                     ref={inputRef}
@@ -1519,6 +1594,21 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     placeholder="Type a raw thought, holiday greeting, or release highlight..."
                     className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-sm leading-relaxed text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
                   />
+                  {(readability.grade === 'Warning' || readability.crowding === 'crowded') && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/25 dark:text-amber-200">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{readability.hint}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyRebalancePreset('auto-fit')}
+                        className="shrink-0 font-semibold underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                      >
+                        Auto-Fit
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -2166,6 +2256,40 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Smart Auto-Layout & Readability Check (#5) */}
+                <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 dark:border-[#27272A] dark:bg-[#09090B]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100">
+                      <Wand2 className="h-3.5 w-3.5" />
+                      Readability &amp; Rebalance
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums ${
+                        readability.grade === 'Warning'
+                          ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {readability.contrastRatio.toFixed(1)}:1 · {readability.grade} · {readability.crowding}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {readability.hint}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {REBALANCE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleApplyRebalancePreset(preset.id)}
+                        className="min-h-8 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-800 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200 dark:hover:border-zinc-600 cursor-pointer whitespace-nowrap"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                   </div>
                 )}
               </div>
@@ -2396,6 +2520,54 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        <CarouselBuilderModal
+          open={carouselOpen}
+          onClose={() => setCarouselOpen(false)}
+          baseCard={card}
+          initialRawText={carouselSeedText}
+          customWatermark={activeWatermarkText || undefined}
+          brandName={activeBrandName || undefined}
+          brandAccentColor={activeBrandAccent}
+          brandLogoUrl={activeBrandLogo}
+          ownerBadge={ownerBadge}
+        />
+
+        <DraftQueueModal
+          open={draftQueueOpen}
+          onClose={() => setDraftQueueOpen(false)}
+          currentCard={card}
+          onLoadCardIntoStudio={(loaded) => onChange(loaded)}
+          customWatermark={activeWatermarkText || undefined}
+          brandName={activeBrandName || undefined}
+          brandAccentColor={activeBrandAccent}
+          brandLogoUrl={activeBrandLogo}
+          ownerBadge={ownerBadge}
+        />
+
+        <LinkImportModal
+          open={linkImportOpen}
+          onClose={() => setLinkImportOpen(false)}
+          serverToken={serverToken ?? null}
+          onApplyToCard={({ quote, author, ctaUrl }) =>
+            onChange({
+              quote: quote.slice(0, 260),
+              author: author.slice(0, 48),
+              mode: 'announcement',
+              modeMeta: {
+                ...(card.modeMeta || {}),
+                badge: 'From Link',
+                ctaText: 'Read more →',
+                ctaUrl,
+              },
+            })
+          }
+          onSendToCarousel={(rawText) => {
+            setCarouselSeedText(rawText);
+            setCarouselOpen(true);
+          }}
+          onNavigateSignIn={onNavigateSignIn}
+        />
       </div>
     </section>
   );
