@@ -275,7 +275,7 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
       </header>
 
       <form onSubmit={(event) => void handleSubmit(event)} className="grid gap-5 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-7">
+        <div className="min-w-0 space-y-5 lg:col-span-7">
           <section className="rounded-3xl border liquid-glass p-5 sm:p-7">
             <div className="mb-5">
               <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
@@ -546,7 +546,7 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                 value={newPresetName}
                 onChange={(e) => setNewPresetName(e.target.value)}
                 placeholder="Preset name (e.g. Launch, Changelog, Holiday)"
-                className="min-h-10 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                className="min-h-10 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               />
               <button
                 type="button"
@@ -565,10 +565,10 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
           </section>
         </div>
 
-        <aside className="lg:col-span-5">
+        <aside className="min-w-0 lg:col-span-5">
           <div className="rounded-3xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#121215] sm:p-6 lg:sticky lg:top-6">
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
                   Live preview
                 </h2>
@@ -580,7 +580,7 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                       : 'Preview · Pro & Business feature'}
                 </p>
               </div>
-              <span className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[10px] font-medium text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
+              <span className="shrink-0 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[10px] font-medium text-zinc-500 dark:border-[#27272A] dark:bg-[#09090B]">
                 {brandKit.defaultTheme}
               </span>
             </div>

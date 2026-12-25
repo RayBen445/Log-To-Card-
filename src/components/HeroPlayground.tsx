@@ -1551,7 +1551,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           ? 'Announcement Copy'
                           : 'Text'}
                     </label>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setLinkImportOpen(true)}

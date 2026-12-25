@@ -453,7 +453,7 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                 value={requestMessage}
                 onChange={(e) => setRequestMessage(e.target.value)}
                 placeholder={`Optional note to ${team.name} (e.g. why you'd like to collaborate)`}
-                className="min-h-9 flex-1 min-w-[220px] rounded-lg border border-white/20 bg-black/40 px-3 text-xs text-white placeholder:text-white/50 focus:border-white focus:outline-none"
+                className="min-h-9 w-full min-w-0 sm:w-auto sm:flex-1 rounded-lg border border-white/20 bg-black/40 px-3 text-xs text-white placeholder:text-white/50 focus:border-white focus:outline-none"
               />
               <button
                 type="submit"
@@ -537,7 +537,7 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                   key={card.id}
                   type="button"
                   onClick={() => setExpandedCard(card)}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white text-left transition-shadow hover:shadow-md dark:border-[#27272A] dark:bg-[#121215] cursor-pointer"
+                  className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white text-left transition-shadow hover:shadow-md dark:border-[#27272A] dark:bg-[#121215] cursor-pointer"
                 >
                   <div className="w-full overflow-hidden">
                     <CardPreview

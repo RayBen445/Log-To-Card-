@@ -1175,26 +1175,26 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                       {myTickets.map((ticket) => (
                         <div
                           key={ticket.id}
-                          className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2 dark:border-[#27272A] dark:bg-[#121215]"
+                          className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 bg-white p-4 space-y-2 dark:border-[#27272A] dark:bg-[#121215]"
                         >
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-500">
                             <span className="uppercase">{ticket.status}</span>
                             <span>{new Date(ticket.createdAtMs).toLocaleString()}</span>
                           </div>
-                          <p className="text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
+                          <p className="text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap break-words">
                             {ticket.body}
                           </p>
                           {ticket.ownerReply && (
-                            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950/25 dark:text-emerald-100">
-                              <div className="mb-0.5 text-[11px] font-semibold">
-                                Support reply
+                            <div className="min-w-0 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950/25 dark:text-emerald-100">
+                              <div className="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold">
+                                <span>Support reply</span>
                                 {ticket.repliedAtMs && (
-                                  <span className="ml-2 font-mono font-normal opacity-75">
+                                  <span className="font-mono font-normal opacity-75">
                                     {new Date(ticket.repliedAtMs).toLocaleString()}
                                   </span>
                                 )}
                               </div>
-                              <p className="whitespace-pre-wrap">{ticket.ownerReply}</p>
+                              <p className="whitespace-pre-wrap break-words">{ticket.ownerReply}</p>
                             </div>
                           )}
                         </div>

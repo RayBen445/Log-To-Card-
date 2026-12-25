@@ -215,7 +215,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
               {filteredCommunity.map((tpl) => (
                 <article
                   key={tpl.id}
-                  className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5"
+                  className="motion-interactive-card min-w-0 overflow-hidden rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5"
                 >
                   <CardPreview
                     pulseKey={0}
@@ -305,7 +305,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
             {filteredBuiltIn.map((tpl) => (
               <article
                 key={tpl.id}
-                className="motion-interactive-card rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5"
+                className="motion-interactive-card min-w-0 overflow-hidden rounded-2xl border liquid-glass p-4 flex flex-col justify-between gap-3.5"
               >
                 <CardPreview
                   pulseKey={0}

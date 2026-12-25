@@ -185,10 +185,10 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
   }
 
   return (
-    <section className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-12">
-      <header className="mb-6 rounded-3xl border liquid-glass p-5 sm:p-8">
+    <section className="mx-auto w-full min-w-0 max-w-6xl px-4 py-7 sm:px-6 sm:py-12">
+      <header className="mb-6 min-w-0 rounded-3xl border liquid-glass p-5 sm:p-8">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-          <Users className="h-4 w-4" />
+          <Users className="h-4 w-4 shrink-0" />
           Creator community
         </div>
         <h1 className="mt-3 font-display text-2xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-3xl">
@@ -199,7 +199,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
         </p>
       </header>
 
-      <section className="mb-8 space-y-4 rounded-2xl border liquid-glass p-4 sm:p-6">
+      <section className="mb-8 min-w-0 space-y-4 rounded-2xl border liquid-glass p-4 sm:p-6">
         <div>
           <h2 className="text-base font-semibold text-zinc-950 dark:text-white">Manage Close Friends</h2>
           <p className="mt-1 text-xs leading-5 text-zinc-500">
@@ -228,13 +228,13 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                     Requesters unlock the request button once they hit your remix threshold. Optionally require a friend recommendation or keep your friends list private.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
+                  <label className="inline-flex min-w-0 items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     <input
                       type="checkbox"
                       checked={overview.settings.requestsEnabled}
                       disabled={managementBusy}
-                      className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 disabled:opacity-50 dark:border-zinc-600 dark:accent-white"
+                      className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 disabled:opacity-50 dark:border-zinc-600 dark:accent-white"
                       onChange={(event) =>
                         void handleManagementAction(() =>
                           apiUpdateCloseFriendSettings(token, {
@@ -245,8 +245,8 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                     />
                     Accept requests
                   </label>
-                  <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-                    Remix threshold
+                  <label className="flex max-w-full min-w-0 flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    <span className="shrink-0">Remix threshold</span>
                     <AppSelect
                       aria-label="Remix threshold"
                       menuTitle="Remix threshold"
@@ -320,14 +320,14 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                 value={addUsername}
                 onChange={(event) => setAddUsername(event.target.value)}
                 placeholder="Add by @username (e.g. @rayben)"
-                className="min-h-9 flex-1 min-w-[200px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white dark:focus:border-white"
+                className="min-h-9 w-full min-w-0 sm:w-auto sm:flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white dark:focus:border-white"
               />
               <button
                 type="submit"
                 disabled={managementBusy || !addUsername.trim()}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
+                className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
               >
-                <UserPlus className="h-3.5 w-3.5" />
+                <UserPlus className="h-3.5 w-3.5 shrink-0" />
                 Add Close Friend
               </button>
               {addNotice && (
@@ -338,7 +338,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
             </form>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                   Incoming requests ({overview.requests.filter((request) => request.direction === 'incoming' && request.status === 'pending').length})
                 </h3>
@@ -350,8 +350,8 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                   overview.requests
                     .filter((request) => request.direction === 'incoming' && request.status === 'pending')
                     .map((request) => (
-                      <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
-                        <div className="min-w-0">
+                      <div key={request.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
+                        <div className="min-w-0 flex-1 break-words">
                           <div className="truncate text-xs font-semibold text-zinc-900 dark:text-white">
                             @{request.otherUser?.username || 'unknown'}
                           </div>
@@ -359,7 +359,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                             Requests access to cards you explicitly share with Close Friends.
                           </div>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex shrink-0 gap-2">
                           <button
                             type="button"
                             disabled={managementBusy}
@@ -382,13 +382,13 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                     Your Close Friends ({overview.friends.length})
                   </h3>
                   {overview.friends.length > 0 && (
-                    <div className="relative">
+                    <div className="relative w-full sm:w-44">
                       <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-zinc-400" />
                       <input
                         type="search"
@@ -396,7 +396,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                         onChange={(event) => setFriendSearch(event.target.value)}
                         placeholder="Filter friends"
                         aria-label="Filter Close Friends"
-                        className="min-h-8 w-40 rounded-lg border border-zinc-200 bg-zinc-50 pl-6 pr-2 text-[11px] text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                        className="min-h-8 w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-6 pr-2 text-[11px] text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                       />
                     </div>
                   )}
@@ -453,13 +453,13 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
             </div>
 
             {overview.recommendations.length > 0 && (
-              <div className="rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
+              <div className="min-w-0 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
                 <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                   Recommendations
                 </h3>
                 <div className="mt-2 space-y-1">
                   {overview.recommendations.map((recommendation) => (
-                    <p key={recommendation.id} className="text-xs text-zinc-600 dark:text-zinc-400">
+                    <p key={recommendation.id} className="break-words text-xs text-zinc-600 dark:text-zinc-400">
                       @{recommendation.otherUser?.username || 'unknown'} recommended by @{recommendation.recommendedBy}
                     </p>
                   ))}
@@ -499,15 +499,15 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
             return (
               <article
                 key={card.id}
-                className="flex min-w-0 flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]"
+                className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => onOpenCreatorProfile(card.ownerUsername || '')}
-                    className="inline-flex min-w-0 items-center gap-1 truncate text-xs font-semibold text-zinc-800 hover:underline dark:text-zinc-200"
+                    className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-zinc-800 hover:underline dark:text-zinc-200"
                   >
-                    @{card.ownerUsername}
+                    <span className="truncate">@{card.ownerUsername}</span>
                     <ArrowUpRight className="h-3 w-3 shrink-0" />
                   </button>
                   <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-[#27272A] dark:text-zinc-300">
@@ -576,27 +576,27 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
               return (
                 <article
                   key={card.id}
-                  className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]"
+                  className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215]"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => onOpenCreatorProfile(card.ownerUsername)}
-                      className="truncate text-xs font-semibold text-zinc-800 hover:underline dark:text-zinc-200"
+                      className="min-w-0 truncate text-xs font-semibold text-zinc-800 hover:underline dark:text-zinc-200"
                     >
                       @{card.ownerUsername}
                     </button>
-                    <span className="rounded-full bg-zinc-100 px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-[#27272A] dark:text-zinc-300">
+                    <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-[#27272A] dark:text-zinc-300">
                       {card.visibility === 'early_access' ? 'Early access' : 'Close Friends'}
                     </span>
                   </div>
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+                  <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-[#27272A] dark:bg-[#09090B]">
                     {card.headerBadge && (
-                      <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+                      <p className="break-words text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
                         {card.headerBadge}
                       </p>
                     )}
-                    <h3 className="mt-2 text-base font-semibold text-zinc-950 dark:text-white">
+                    <h3 className="mt-2 break-words text-base font-semibold text-zinc-950 dark:text-white">
                       {card.coverPrompt}
                     </h3>
                     <p className="mt-1 text-xs text-zinc-500">

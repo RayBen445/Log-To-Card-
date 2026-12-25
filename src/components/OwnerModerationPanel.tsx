@@ -954,7 +954,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                 )
               }
               placeholder="Optional note for added reports"
-              className="min-h-9 flex-1 min-w-[180px] rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+              className="min-h-9 w-full min-w-0 sm:w-auto sm:flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
             />
           </div>
 
@@ -1820,7 +1820,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                 value={newOfficialName}
                 onChange={(e) => setNewOfficialName(e.target.value)}
                 placeholder="Custom official team name..."
-                className="min-h-8 flex-1 min-w-[180px] rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                className="min-h-8 w-full min-w-0 sm:w-auto sm:flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
               />
               <AppSelect
                 value={newOfficialFunction}

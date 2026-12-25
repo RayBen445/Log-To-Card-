@@ -699,7 +699,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
             return (
               <article
                 key={msg.id}
-                className={`rounded-2xl border p-4 sm:p-5 space-y-3 transition-colors ${
+                className={`min-w-0 overflow-hidden rounded-2xl border p-4 sm:p-5 space-y-3 transition-colors ${
                   msg.status === 'unread'
                     ? 'border-zinc-950 bg-white shadow-sm dark:border-white/50 dark:bg-[#121215]'
                     : 'border-zinc-200 bg-white/80 dark:border-[#27272A] dark:bg-[#121215]/70'
@@ -729,7 +729,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
                     {msg.senderEmail && (
                       <>
                         <span>·</span>
-                        <span>{msg.senderEmail}</span>
+                        <span className="break-all">{msg.senderEmail}</span>
                       </>
                     )}
                   </div>
@@ -751,27 +751,27 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
 
                 {/* Title & Body */}
                 <div>
-                  <h2 className="text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  <h2 className="break-words text-base font-semibold text-zinc-950 dark:text-[#FAFAFA]">
                     {msg.title}
                   </h2>
-                  <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+                  <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
                     {msg.body}
                   </p>
                 </div>
 
                 {/* Existing Founder Reply */}
                 {msg.ownerReply && (
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-zinc-500 mb-1">
+                  <div className="min-w-0 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-500 mb-1">
                       <span className="inline-flex items-center gap-1 text-zinc-900 dark:text-zinc-100">
-                        <Check className="h-3 w-3" />
+                        <Check className="h-3 w-3 shrink-0" />
                         Your Reply
                       </span>
                       {msg.repliedAtMs && (
                         <span>{new Date(msg.repliedAtMs).toLocaleString()}</span>
                       )}
                     </div>
-                    <p>{msg.ownerReply}</p>
+                    <p className="break-words">{msg.ownerReply}</p>
                   </div>
                 )}
 
@@ -821,7 +821,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
 
                   <form
                     onSubmit={(e) => void handleReply(e, msg.id)}
-                    className="flex flex-1 min-w-[240px] max-w-md items-center gap-1.5"
+                    className="flex w-full min-w-0 sm:w-auto sm:flex-1 max-w-md items-center gap-1.5"
                   >
                     <input
                       type="text"

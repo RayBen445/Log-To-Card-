@@ -1175,7 +1175,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
       ) : (
         <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
           {/* Team list sidebar */}
-          <aside className="space-y-2">
+          <aside className="min-w-0 space-y-2">
             {teams.map((team) => {
               const selected = selectedTeam?.id === team.id;
               const role =
@@ -1845,7 +1845,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         value={inviteIdentifier}
                         onChange={(e) => setInviteIdentifier(e.target.value)}
                         placeholder="Invite by @username or email"
-                        className="min-h-9 flex-1 min-w-[200px] rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white"
+                        className="min-h-9 w-full min-w-0 sm:w-auto sm:flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white"
                       />
                       <AppSelect
                         aria-label="Member role"
