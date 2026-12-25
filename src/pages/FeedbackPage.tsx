@@ -9,6 +9,7 @@ import {
   Send,
   User,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import {
   apiCommentFeedback,
   apiCreateFeedback,
@@ -239,10 +240,11 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
               placeholder="Concise title (e.g. Markdown bold highlight support)"
               className="sm:col-span-2 min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
             />
-            <select
+            <AppSelect
               value={category}
               onChange={(e) => setCategory(e.target.value as FeedbackCategory)}
               aria-label="Feedback category"
+              menuTitle="Feedback category"
               className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
             >
               {CATEGORIES.map((c) => (
@@ -250,7 +252,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
                   {c}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </div>
           <label htmlFor="feedback-description" className="sr-only">Feedback description</label>
           <textarea
@@ -313,12 +315,13 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
           ))}
         </div>
 
-        <select
+        <AppSelect
           value={categoryFilter}
           onChange={(e) =>
             setCategoryFilter(e.target.value as 'all' | FeedbackCategory)
           }
           aria-label="Filter feedback category"
+          menuTitle="Filter category"
           className="min-h-[36px] rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-white cursor-pointer"
         >
           <option value="all">All Categories</option>
@@ -327,7 +330,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
               {c}
             </option>
           ))}
-        </select>
+        </AppSelect>
       </div>
 
       {loading ? (

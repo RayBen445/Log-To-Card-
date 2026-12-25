@@ -381,7 +381,7 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                   </span>
                   <span className="inline-flex items-center gap-1 tabular-nums">
                     <Calendar className="h-3 w-3 text-white/60" />
-                    Founded {new Date(team.createdAtMs).toLocaleDateString()}
+                    Founded {team.foundedLabel || new Date(team.createdAtMs).toLocaleDateString()}
                   </span>
                 </div>
                 {team.bio && (
@@ -554,6 +554,7 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                         isVerified={card.ownerIsVerified}
                         isPro={card.ownerIsPro}
                         size={16}
+                        interactive={false}
                       />
                     </span>
                     <span className="shrink-0 tabular-nums">
@@ -651,6 +652,7 @@ export const TeamProfilePage: React.FC<TeamProfilePageProps> = ({
                           isVerified={member.isVerified}
                           isPro={member.isPro}
                           size={15}
+                          interactive={false}
                         />
                       </div>
                       <div className="truncate font-mono text-[11px] text-zinc-500">

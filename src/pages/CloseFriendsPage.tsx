@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, Loader2, Search, UserPlus, Users } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { CardPreview } from '../components/CardPreview';
 import { UserBadges } from '../components/VerifiedBadge';
 import {
@@ -246,7 +247,9 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                   </label>
                   <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
                     Remix threshold
-                    <select
+                    <AppSelect
+                      aria-label="Remix threshold"
+                      menuTitle="Remix threshold"
                       value={overview.settings.remixThreshold}
                       disabled={managementBusy}
                       onChange={(event) =>
@@ -263,7 +266,7 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                           {count} {count === 1 ? 'remix' : 'remixes'}
                         </option>
                       ))}
-                    </select>
+                    </AppSelect>
                   </label>
                 </div>
               </div>
@@ -420,19 +423,21 @@ export const CloseFriendsPage: React.FC<CloseFriendsPageProps> = ({
                   }
                   return filteredFriends.map((friend) => (
                     <div key={friend.id} className="flex items-center justify-between gap-3 rounded-lg border border-zinc-200 p-3 dark:border-[#3F3F46]">
-                      <button
-                        type="button"
-                        onClick={() => onOpenCreatorProfile(friend.username)}
-                        className="inline-flex min-w-0 items-center gap-1.5 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white cursor-pointer"
-                      >
-                        <span className="truncate">@{friend.username} · {friend.fullName}</span>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCreatorProfile(friend.username)}
+                          className="min-w-0 truncate text-left text-xs font-semibold text-zinc-900 hover:underline dark:text-white cursor-pointer"
+                        >
+                          @{friend.username} · {friend.fullName}
+                        </button>
                         <UserBadges
                           isOfficial={friend.username.toLowerCase() === 'logtocard'}
                           isVerified={friend.isVerified}
                           isPro={friend.isPro}
                           size={18}
                         />
-                      </button>
+                      </div>
                       <button
                         type="button"
                         disabled={managementBusy}

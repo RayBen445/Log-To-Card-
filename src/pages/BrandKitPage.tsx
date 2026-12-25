@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Image as ImageIcon, Loader2, Palette, Trash2 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { CardPreview } from '../components/CardPreview';
 import { PlanTier } from '../components/PricingSection';
 import { apiUploadCardAsset } from '../services/cardRepository';
@@ -293,8 +294,9 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                 <label htmlFor="brand-kit-theme" className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Default theme
                 </label>
-                <select
+                <AppSelect
                   id="brand-kit-theme"
+                  menuTitle="Default theme"
                   value={brandKit.defaultTheme}
                   onChange={(event) =>
                     setBrandKit((current) => ({
@@ -309,14 +311,15 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                       {theme.name}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
               <div>
                 <label htmlFor="brand-kit-font" className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Default typography
                 </label>
-                <select
+                <AppSelect
                   id="brand-kit-font"
+                  menuTitle="Default typography"
                   value={brandKit.defaultFont}
                   onChange={(event) =>
                     setBrandKit((current) => ({
@@ -331,7 +334,7 @@ export const BrandKitPage: React.FC<BrandKitPageProps> = ({
                       {font.label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
               </div>
             </div>
           </section>

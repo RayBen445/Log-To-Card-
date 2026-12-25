@@ -22,6 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { VerifiedBadge, officialSealVariant } from '../components/VerifiedBadge';
 import {
   apiCheckTeamAvailability,
@@ -1213,6 +1214,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                           variant={officialSealVariant(team.officialBadge)}
                           size={16}
                           title="Official Team"
+                          interactive={false}
                         />
                       ) : (
                         team.isVerified && (
@@ -1221,6 +1223,7 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                             size={16}
                             verifiedAtMs={team.verifiedAtMs}
                             sinceLabel={team.verifiedSinceLabel}
+                            interactive={false}
                           />
                         )
                       )}
@@ -1616,19 +1619,20 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                             <>{coverPhotoUrl ? 'Replace Cover' : 'Upload Cover'}</>
                           )}
                         </button>
-                        <select
+                        <AppSelect
                           disabled={!isOwner}
                           value={coverPhotoPosition}
                           onChange={(e) =>
                             setCoverPhotoPosition(e.target.value as 'top' | 'center' | 'bottom')
                           }
                           aria-label="Cover image focus position"
-                          className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          menuTitle="Cover focus position"
+                          className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 disabled:opacity-60 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                         >
                           <option value="top">Top focus</option>
                           <option value="center">Center focus</option>
                           <option value="bottom">Bottom focus</option>
-                        </select>
+                        </AppSelect>
                       </div>
                     </div>
                     <div>
@@ -1843,14 +1847,16 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         placeholder="Invite by @username or email"
                         className="min-h-9 flex-1 min-w-[200px] rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white"
                       />
-                      <select
+                      <AppSelect
+                        aria-label="Member role"
+                        menuTitle="Member role"
                         value={inviteRole}
                         onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
                         className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#121215] dark:text-white"
                       >
                         <option value="editor">Editor</option>
                         <option value="viewer">Viewer</option>
-                      </select>
+                      </AppSelect>
                       <button
                         type="submit"
                         disabled={
@@ -1875,16 +1881,18 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                         </h4>
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
                           Approve as
-                          <select
+                          <AppSelect
+                            aria-label="Approve join request as"
+                            menuTitle="Approve as"
                             value={approveRole}
                             onChange={(e) =>
                               setApproveRole(e.target.value as 'editor' | 'viewer')
                             }
-                            className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-[#3F3F46] dark:bg-[#09090B]"
+                            className="rounded border border-zinc-300 bg-white px-2 py-1 text-[11px] dark:border-[#3F3F46] dark:bg-[#09090B]"
                           >
                             <option value="editor">Editor</option>
                             <option value="viewer">Viewer</option>
-                          </select>
+                          </AppSelect>
                         </label>
                       </div>
                       <div className="space-y-2">
@@ -1976,7 +1984,9 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                                 Owner
                               </span>
                             ) : isOwner ? (
-                              <select
+                              <AppSelect
+                                aria-label={`Role for ${member.fullName}`}
+                                menuTitle={`Role for ${member.fullName}`}
                                 disabled={memberBusy === `role:${member.userId}`}
                                 value={member.role}
                                 onChange={(e) =>
@@ -1985,11 +1995,11 @@ export const TeamsPage: React.FC<TeamsPageProps> = ({
                                     e.target.value as 'editor' | 'viewer'
                                   )
                                 }
-                                className="min-h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                                className="min-h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                               >
                                 <option value="editor">Editor</option>
                                 <option value="viewer">Viewer</option>
-                              </select>
+                              </AppSelect>
                             ) : (
                               <span className="rounded border border-zinc-200 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300">
                                 {member.role}

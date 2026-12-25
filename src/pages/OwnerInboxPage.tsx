@@ -16,6 +16,7 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { OwnerCreditsAdmin } from '../components/OwnerCreditsAdmin';
 import {
   apiDeleteOwnerMessage,
@@ -545,10 +546,11 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <select
+            <AppSelect
               value={clTheme}
               onChange={(e) => setClTheme(e.target.value as CardThemeId)}
               aria-label="Changelog card theme"
+              menuTitle="Changelog card theme"
               className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
             >
               {Object.values(CARD_THEMES).map((t) => (
@@ -556,11 +558,12 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
                   Theme: {t.name}
                 </option>
               ))}
-            </select>
-            <select
+            </AppSelect>
+            <AppSelect
               value={clFont}
               onChange={(e) => setClFont(e.target.value as CardFontId)}
               aria-label="Changelog card font"
+              menuTitle="Changelog card font"
               className="min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
             >
               {CARD_FONTS.map((f) => (
@@ -568,7 +571,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
                   Font: {f.label}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           </div>
 
           <div className="flex items-center justify-end gap-2">
@@ -785,8 +788,9 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
                     </button>
 
                     {linkedFeedback && (
-                      <select
+                      <AppSelect
                         aria-label="Roadmap status"
+                        menuTitle="Roadmap status"
                         disabled={isBusy}
                         value={linkedFeedback.status}
                         onChange={(e) =>
@@ -800,7 +804,7 @@ export const OwnerInboxPage: React.FC<OwnerInboxPageProps> = ({
                         <option value="open">Roadmap: Open</option>
                         <option value="planned">Roadmap: Planned</option>
                         <option value="shipped">Roadmap: Shipped</option>
-                      </select>
+                      </AppSelect>
                     )}
 
                     <button

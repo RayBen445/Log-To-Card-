@@ -11,6 +11,8 @@ import {
   Ticket,
   Trash2,
 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
+import { ConfirmDialog } from './ConfirmDialog';
 import {
   apiOwnerAdjustCredits,
   apiOwnerCreateRedeemCodes,
@@ -79,6 +81,11 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [selectedCodeIds, setSelectedCodeIds] = useState<string[]>([]);
   const [deletingCodes, setDeletingCodes] = useState(false);
+  const [pendingDeleteCodesMode, setPendingDeleteCodesMode] = useState<{
+    deleteAll: boolean;
+    ids: string[];
+    confirmation: string;
+  } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lastCreatedCodes, setLastCreatedCodes] = useState<RedeemCodeRecord[]>([]);
 
@@ -250,13 +257,18 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
     }
   };
 
-  const handleDeleteCodes = async (deleteAll: boolean) => {
+  const handleDeleteCodes = (deleteAll: boolean) => {
     const ids = deleteAll ? [] : selectedCodeIds;
     if (!deleteAll && ids.length === 0) return;
     const confirmation = deleteAll
       ? `Permanently delete all ${codes.length} redeem codes? Redemption history will be retained.`
       : `Permanently delete ${ids.length} selected redeem code${ids.length === 1 ? '' : 's'}? Redemption history will be retained.`;
-    if (!window.confirm(confirmation)) return;
+    setPendingDeleteCodesMode({ deleteAll, ids, confirmation });
+  };
+
+  const executeDeleteCodes = async () => {
+    if (!pendingDeleteCodesMode) return;
+    const { deleteAll, ids } = pendingDeleteCodesMode;
 
     const token = await getToken();
     if (!token) {
@@ -277,6 +289,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
           : current.filter((code) => !ids.includes(code.id))
       );
       setSelectedCodeIds([]);
+      setPendingDeleteCodesMode(null);
       setNotice(`Deleted ${result.deletedCount} redeem code${result.deletedCount === 1 ? '' : 's'}. Redemption history was retained.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete redeem codes.');
@@ -1053,7 +1066,9 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Plan tier
               </label>
-              <select
+              <AppSelect
+                aria-label="Trial plan tier"
+                menuTitle="Plan tier"
                 value={trialPlan}
                 onChange={(event) =>
                   setTrialPlan(event.target.value as 'pro' | 'business')
@@ -1062,7 +1077,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               >
                 <option value="pro">Pro (500 cards)</option>
                 <option value="business">Business (2,500 cards &amp; teams)</option>
-              </select>
+              </AppSelect>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
@@ -1082,7 +1097,9 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Audience
               </label>
-              <select
+              <AppSelect
+                aria-label="Trial audience"
+                menuTitle="Audience"
                 value={trialTarget}
                 onChange={(event) =>
                   setTrialTarget(event.target.value as 'all' | 'users')
@@ -1091,7 +1108,7 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               >
                 <option value="all">All users (including future sign-ups)</option>
                 <option value="users">Selected users or admins</option>
-              </select>
+              </AppSelect>
             </div>
             {trialTarget === 'users' && (
               <div className="sm:col-span-3">
@@ -1520,6 +1537,16 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         </form>
         </>
       )}
+      <ConfirmDialog
+        open={Boolean(pendingDeleteCodesMode)}
+        title="Delete redeem codes"
+        description={pendingDeleteCodesMode?.confirmation || ''}
+        confirmLabel="Delete codes"
+        tone="danger"
+        busy={deletingCodes}
+        onConfirm={() => void executeDeleteCodes()}
+        onCancel={() => setPendingDeleteCodesMode(null)}
+      />
     </div>
   );
 };

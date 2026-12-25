@@ -4,7 +4,9 @@ import {
   Ban,
   Building2,
   CheckCircle2,
+  Copy,
   Flag,
+  KeyRound,
   Loader2,
   RefreshCw,
   Scale,
@@ -16,8 +18,10 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import {
   AdminManagedTeam,
   AdminManagedUser,
@@ -25,6 +29,7 @@ import {
   apiOwnerAdjustUserReports,
   apiOwnerBulkDeleteReports,
   apiOwnerCreateOfficialTeam,
+  apiOwnerCreateRecoveryLink,
   apiOwnerDeleteReport,
   apiOwnerGetAppeals,
   apiOwnerGetReports,
@@ -68,6 +73,8 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const isPrimaryOwner = actorRole === 'owner';
   const isAdminOrOwner = actorRole === 'owner' || actorRole === 'admin';
   const canModerate = actorRole === 'owner' || actorRole === 'admin' || actorRole === 'moderator';
+  const canIssueRecovery =
+    actorRole === 'owner' || actorRole === 'admin' || actorRole === 'support';
   const [section, setSection] = useState<ModerationSection>('reports');
   const [reports, setReports] = useState<SafetyReportRecord[]>([]);
   const [appeals, setAppeals] = useState<AppealRecord[]>([]);
@@ -75,6 +82,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
   const [teams, setTeams] = useState<AdminManagedTeam[]>([]);
   const [userLabelDrafts, setUserLabelDrafts] = useState<Record<string, string>>({});
   const [teamLabelDrafts, setTeamLabelDrafts] = useState<Record<string, string>>({});
+  const [teamFoundedDrafts, setTeamFoundedDrafts] = useState<Record<string, string>>({});
   const [teamOfficialDrafts, setTeamOfficialDrafts] = useState<Record<string, 'gold' | 'silver'>>({});
   const [teamSeatDrafts, setTeamSeatDrafts] = useState<Record<string, string>>({});
   const [newOfficialName, setNewOfficialName] = useState('');
@@ -112,6 +120,13 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
     reason: string;
     durationDays: string;
   } | null>(null);
+  const [recoveryLinkModal, setRecoveryLinkModal] = useState<{
+    username: string;
+    fullName: string;
+    resetUrl: string;
+    expiresAtMs: number;
+  } | null>(null);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
 
   const loadAll = useCallback(
     async (silent = false) => {
@@ -146,6 +161,13 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
           const next = { ...prev };
           for (const t of teamsRes) {
             if (next[t.id] === undefined) next[t.id] = t.verifiedSinceLabel || '';
+          }
+          return next;
+        });
+        setTeamFoundedDrafts((prev) => {
+          const next = { ...prev };
+          for (const t of teamsRes) {
+            if (next[t.id] === undefined) next[t.id] = t.foundedLabel || '';
           }
           return next;
         });
@@ -358,6 +380,28 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
       await loadAll(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reinstate user.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleGenerateRecoveryLink = async (user: AdminManagedUser) => {
+    const token = await getToken();
+    if (!token) return;
+    setBusyKey(`recover:${user.id}`);
+    setError(null);
+    setNotice(null);
+    setRecoveryCopied(false);
+    try {
+      const res = await apiOwnerCreateRecoveryLink(token, user.id);
+      setRecoveryLinkModal({
+        username: res.username,
+        fullName: res.fullName,
+        resetUrl: res.resetUrl,
+        expiresAtMs: res.expiresAtMs,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not generate recovery link.');
     } finally {
       setBusyKey(null);
     }
@@ -626,6 +670,34 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
     }
   };
 
+  const handleSaveTeamFoundedLabel = async (team: AdminManagedTeam) => {
+    const token = await getToken();
+    if (!token) return;
+    const raw = (teamFoundedDrafts[team.id] ?? team.foundedLabel ?? '').trim();
+    setBusyKey(`team-founded:${team.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiOwnerSetTeamVerification(token, team.id, {
+        foundedLabel: raw,
+      });
+      setTeamFoundedDrafts((prev) => ({
+        ...prev,
+        [team.id]: res.team.foundedLabel || '',
+      }));
+      setNotice(
+        res.team.foundedLabel
+          ? `Updated founded date for "${team.name}" to "${res.team.foundedLabel}".`
+          : `Reset founded date for "${team.name}" to its default creation date.`
+      );
+      await loadAll(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update founded date.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-[#27272A] dark:bg-[#121215] sm:p-5">
@@ -752,7 +824,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               className="sm:col-span-2 min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
             />
             {pendingAction.action === 'suspend' && (
-              <select
+              <AppSelect
                 value={pendingAction.durationDays}
                 onChange={(event) =>
                   setPendingAction((cur) =>
@@ -760,6 +832,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                   )
                 }
                 aria-label="Suspension duration"
+                menuTitle="Suspension duration"
                 className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
               >
                 <option value="">Until reviewed / appealed</option>
@@ -767,7 +840,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                 <option value="3">3 days</option>
                 <option value="7">7 days</option>
                 <option value="30">30 days</option>
-              </select>
+              </AppSelect>
             )}
           </div>
           <div className="flex items-center justify-end gap-2">
@@ -852,7 +925,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               ))}
             </div>
 
-            <select
+            <AppSelect
               value={reportAdjustTarget.reason}
               onChange={(event) =>
                 setReportAdjustTarget((cur) =>
@@ -860,6 +933,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                 )
               }
               aria-label="Report reason when adding"
+              menuTitle="Report reason"
               className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
             >
               <option value="spam">Spam</option>
@@ -868,7 +942,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
               <option value="inappropriate">Inappropriate</option>
               <option value="copyright">Copyright</option>
               <option value="other">Other</option>
-            </select>
+            </AppSelect>
 
             <input
               type="text"
@@ -1072,8 +1146,9 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <select
+                        <AppSelect
                           aria-label="Report status"
+                          menuTitle="Report status"
                           disabled={isBusy}
                           value={report.status}
                           onChange={(event) =>
@@ -1088,7 +1163,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           <option value="reviewed">Reviewed</option>
                           <option value="resolved">Resolved</option>
                           <option value="dismissed">Dismissed</option>
-                        </select>
+                        </AppSelect>
 
                         {confirmDeleteReportId === report.id ? (
                           <div className="flex items-center gap-1.5">
@@ -1325,10 +1400,11 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                   aria-label="Username or email to assign staff role"
                   className="min-h-9 w-48 max-w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                 />
-                <select
+                <AppSelect
                   value={newRoleSelection}
                   onChange={(event) => setNewRoleSelection(event.target.value as UserRole)}
                   aria-label="Role to assign"
+                  menuTitle="Role to assign"
                   className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                 >
                   {ASSIGNABLE_STAFF_ROLES.filter((r) => r !== 'user').map((r) => (
@@ -1336,7 +1412,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                       {ROLE_META[r].label}
                     </option>
                   ))}
-                </select>
+                </AppSelect>
                 <button
                   type="submit"
                   disabled={
@@ -1365,16 +1441,16 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenCreatorProfile(user.username)}
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-950 hover:underline dark:text-white cursor-pointer"
+                        className="text-sm font-semibold text-zinc-950 hover:underline dark:text-white cursor-pointer"
                       >
-                        <span>{user.fullName}</span>
-                        <UserBadges
-                          isOfficial={user.username.toLowerCase() === 'logtocard'}
-                          isVerified={user.isVerified}
-                          isPro={user.plan === 'pro' || user.plan === 'business'}
-                          size={19}
-                        />
+                        {user.fullName}
                       </button>
+                      <UserBadges
+                        isOfficial={user.username.toLowerCase() === 'logtocard'}
+                        isVerified={user.isVerified}
+                        isPro={user.plan === 'pro' || user.plan === 'business'}
+                        size={19}
+                      />
                       <span className="font-mono text-xs text-zinc-500">@{user.username}</span>
                       {(() => {
                         const rowRole = resolveEffectiveRole(user);
@@ -1415,6 +1491,11 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                       {user.pendingAppealsCount > 0 && (
                         <span className="rounded bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                           Appeal pending
+                        </span>
+                      )}
+                      {user.hasPassword === false && (
+                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          No password
                         </span>
                       )}
                     </div>
@@ -1517,10 +1598,32 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           </button>
                         </>
                       )}
+                      {canIssueRecovery &&
+                        (!user.isPrimaryOwner || isPrimaryOwner) &&
+                        (actorRole === 'owner' ||
+                          (actorRole === 'admin' &&
+                            (user.id === currentUserId ||
+                              (resolveEffectiveRole(user) !== 'owner' &&
+                                resolveEffectiveRole(user) !== 'admin'))) ||
+                          (actorRole === 'support' && resolveEffectiveRole(user) === 'user')) && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `recover:${user.id}`}
+                            onClick={() => void handleGenerateRecoveryLink(user)}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer disabled:opacity-50"
+                          >
+                            {busyKey === `recover:${user.id}` ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <KeyRound className="h-3.5 w-3.5" />
+                            )}
+                            Recovery Link
+                          </button>
+                        )}
                       {!user.isPrimaryOwner && user.id !== currentUserId && canModerate && (
                         <>
                           {isPrimaryOwner && (
-                            <select
+                            <AppSelect
                               value={resolveEffectiveRole(user)}
                               disabled={busyKey === `role:${user.id}`}
                               onChange={(event) =>
@@ -1531,14 +1634,15 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                                 )
                               }
                               aria-label={`Role for @${user.username}`}
-                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs font-semibold text-zinc-800 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 disabled:opacity-50"
+                              menuTitle={`Role for @${user.username}`}
+                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 disabled:opacity-50"
                             >
                               {ASSIGNABLE_STAFF_ROLES.map((r) => (
                                 <option key={r} value={r}>
                                   {ROLE_META[r].label}
                                 </option>
                               ))}
-                            </select>
+                            </AppSelect>
                           )}
                           {(isPrimaryOwner ||
                             (actorRole === 'admin' && resolveEffectiveRole(user) !== 'owner') ||
@@ -1718,28 +1822,30 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                 placeholder="Custom official team name..."
                 className="min-h-8 flex-1 min-w-[180px] rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
               />
-              <select
+              <AppSelect
                 value={newOfficialFunction}
                 onChange={(e) => setNewOfficialFunction(e.target.value as OfficialTeamFunction)}
                 aria-label="Official team function"
-                className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                menuTitle="Official team function"
+                className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
               >
                 <option value="platform">Platform HQ</option>
                 <option value="changelogs">Changelogs</option>
                 <option value="background_designer">Background Designer</option>
                 <option value="brand">Official Brand</option>
-              </select>
-              <select
+              </AppSelect>
+              <AppSelect
                 value={newOfficialBadge}
                 onChange={(e) =>
                   setNewOfficialBadge(e.target.value === 'silver' ? 'silver' : 'gold')
                 }
                 aria-label="Official seal tone"
-                className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                menuTitle="Official seal tone"
+                className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
               >
                 <option value="gold">Gold seal</option>
                 <option value="silver">Silver seal</option>
-              </select>
+              </AppSelect>
               <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-700 dark:text-zinc-300">
                 <input
                   type="checkbox"
@@ -1769,7 +1875,8 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                 const busy =
                   busyKey === `team-verify:${team.id}` ||
                   busyKey === `team-official:${team.id}` ||
-                  busyKey === `team-seats:${team.id}`;
+                  busyKey === `team-seats:${team.id}` ||
+                  busyKey === `team-founded:${team.id}`;
                 const badgeDraft = teamOfficialDrafts[team.id] ?? team.officialBadge ?? 'gold';
                 const seatDraft =
                   teamSeatDrafts[team.id] ??
@@ -1848,6 +1955,7 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                             : `${team.ownerPlan} plan`}
                         ) · {team.cardCount} card{team.cardCount === 1 ? '' : 's'}
                         {team.verifiedSinceLabel ? ` · Label: ${team.verifiedSinceLabel}` : ''}
+                        {` · Founded: ${team.foundedLabel || new Date(team.createdAtMs).toLocaleDateString()}`}
                       </div>
                     </div>
 
@@ -1956,8 +2064,9 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                                   ? ' · primary owner'
                                   : ''}
                             </span>
-                            <select
+                            <AppSelect
                               aria-label={`Official function for ${team.name}`}
+                              menuTitle={`Official function for ${team.name}`}
                               value={team.officialFunction || ''}
                               disabled={busy}
                               onChange={(e) => {
@@ -1966,14 +2075,14 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                                   officialFunction: val || null,
                                 });
                               }}
-                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                             >
                               <option value="">General Official</option>
                               <option value="platform">Platform HQ</option>
                               <option value="changelogs">Changelogs</option>
                               <option value="background_designer">Background Designer</option>
                               <option value="brand">Official Brand</option>
-                            </select>
+                            </AppSelect>
                             <button
                               type="button"
                               disabled={busy}
@@ -2026,8 +2135,10 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                             <label className="sr-only" htmlFor={`official-seal-${team.id}`}>
                               Official seal color for {team.name}
                             </label>
-                            <select
+                            <AppSelect
                               id={`official-seal-${team.id}`}
+                              aria-label={`Official seal color for ${team.name}`}
+                              menuTitle="Official seal color"
                               value={badgeDraft}
                               disabled={busy}
                               onChange={(e) =>
@@ -2036,11 +2147,11 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                                   [team.id]: e.target.value === 'silver' ? 'silver' : 'gold',
                                 }))
                               }
-                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                              className="h-8 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
                             >
                               <option value="gold">Gold seal</option>
                               <option value="silver">Silver seal</option>
-                            </select>
+                            </AppSelect>
                             <button
                               type="button"
                               disabled={busy}
@@ -2114,12 +2225,126 @@ export const OwnerModerationPanel: React.FC<OwnerModerationPanelProps> = ({
                           </span>
                         )}
                       </div>
+                      {isAdminOrOwner && (
+                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                          <label
+                            htmlFor={`team-founded-${team.id}`}
+                            className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+                          >
+                            Founded label:
+                          </label>
+                          <input
+                            id={`team-founded-${team.id}`}
+                            type="text"
+                            maxLength={32}
+                            disabled={busy}
+                            value={teamFoundedDrafts[team.id] ?? team.foundedLabel ?? ''}
+                            onChange={(e) =>
+                              setTeamFoundedDrafts((prev) => ({
+                                ...prev,
+                                [team.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={new Date(team.createdAtMs).toLocaleDateString()}
+                            aria-label={`Founded date label for ${team.name}`}
+                            className="h-8 w-36 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-900 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleSaveTeamFoundedLabel(team)}
+                            className="inline-flex min-h-8 items-center rounded-lg border border-zinc-300 bg-white px-2.5 text-[11px] font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-200 dark:hover:bg-[#18181B] cursor-pointer disabled:opacity-50"
+                          >
+                            Save Founded
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {recoveryLinkModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recovery-link-modal-title"
+          onClick={() => setRecoveryLinkModal(null)}
+          className="fixed inset-0 z-[220] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="relative w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-[#27272A] dark:bg-[#121215] sm:p-6 space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setRecoveryLinkModal(null)}
+              aria-label="Close recovery link dialog"
+              className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-950 dark:hover:bg-[#1E1E22] dark:hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                Single-use recovery link
+              </p>
+              <h3
+                id="recovery-link-modal-title"
+                className="mt-1 font-display text-lg font-bold text-zinc-950 dark:text-white"
+              >
+                Reset link for @{recoveryLinkModal.username}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Share this link securely with {recoveryLinkModal.fullName}. It works once and expires{' '}
+                <span className="font-medium text-zinc-900 dark:text-zinc-200">
+                  {new Date(recoveryLinkModal.expiresAtMs).toLocaleString()}
+                </span>
+                .
+              </p>
+            </div>
+            <div className="space-y-2">
+              <label
+                htmlFor="recovery-link-output"
+                className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
+              >
+                One-time link
+              </label>
+              <input
+                id="recovery-link-output"
+                type="text"
+                readOnly
+                value={recoveryLinkModal.resetUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2.5 font-mono text-xs text-zinc-950 dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-zinc-100"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRecoveryLinkModal(null)}
+                className="inline-flex min-h-9 items-center rounded-lg border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(recoveryLinkModal.resetUrl).then(() => {
+                    setRecoveryCopied(true);
+                    window.setTimeout(() => setRecoveryCopied(false), 2000);
+                  });
+                }}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {recoveryCopied ? 'Copied' : 'Copy Link'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

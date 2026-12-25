@@ -12,6 +12,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import {
   apiOwnerGetOfficialAccount,
   apiOwnerUpdateOfficialAccount,
@@ -519,8 +520,9 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
                 )}
                 {uploadingCover ? 'Uploading…' : coverPhotoUrl ? 'Replace Cover' : 'Upload Cover'}
               </button>
-              <select
+              <AppSelect
                 aria-label="Cover focus position"
+                menuTitle="Cover focus position"
                 value={coverPhotoPosition}
                 onChange={(event) =>
                   void handleCoverPositionChange(
@@ -532,7 +534,7 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
                 <option value="top">Focus: Top</option>
                 <option value="center">Focus: Center</option>
                 <option value="bottom">Focus: Bottom</option>
-              </select>
+              </AppSelect>
               {coverPhotoUrl && (
                 <button
                   type="button"
@@ -637,8 +639,9 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
             >
               Default Card Seal
             </label>
-            <select
+            <AppSelect
               id="official-card-seal"
+              menuTitle="Default card seal"
               value={preferredCardBadge}
               onChange={(event) =>
                 setPreferredCardBadge(
@@ -652,7 +655,7 @@ export const OwnerOfficialAccountPanel: React.FC<OwnerOfficialAccountPanelProps>
               <option value="verified">Blue verified tick</option>
               <option value="pro">Pro badge</option>
               <option value="none">Hidden</option>
-            </select>
+            </AppSelect>
           </div>
           <div>
             <label

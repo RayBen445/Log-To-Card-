@@ -277,6 +277,7 @@ interface UserBadgesProps {
   verifiedSinceLabel?: string;
   verifiedAtMs?: number;
   size?: number;
+  interactive?: boolean;
   className?: string;
 }
 
@@ -287,6 +288,7 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
   verifiedSinceLabel,
   verifiedAtMs,
   size = 20,
+  interactive = true,
   className = '',
 }) => {
   const showVerified = isVerified && !isOfficial;
@@ -300,6 +302,7 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
           variant="official"
           sinceLabel={verifiedSinceLabel}
           verifiedAtMs={verifiedAtMs}
+          interactive={interactive}
         />
       )}
       {showVerified && (
@@ -308,9 +311,10 @@ export const UserBadges: React.FC<UserBadgesProps> = ({
           variant="verified"
           sinceLabel={verifiedSinceLabel}
           verifiedAtMs={verifiedAtMs}
+          interactive={interactive}
         />
       )}
-      {isPro && <VerifiedBadge size={size} variant="pro" />}
+      {isPro && <VerifiedBadge size={size} variant="pro" interactive={interactive} />}
     </span>
   );
 };

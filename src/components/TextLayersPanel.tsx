@@ -12,6 +12,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import {
   applyCardTextRangeStyle,
   CARD_FONTS,
@@ -496,7 +497,9 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                 <div className="grid gap-2 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                   <label className={labelClass}>
                     Typography preset
-                    <select
+                    <AppSelect
+                      aria-label="Typography preset"
+                      menuTitle="Typography preset"
                       className={fieldClass}
                       value={selectedPresetId}
                       onChange={(event) => {
@@ -509,7 +512,7 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                       {presets.map((preset) => (
                         <option key={preset.id} value={preset.id}>{preset.name}</option>
                       ))}
-                    </select>
+                    </AppSelect>
                   </label>
                   <label className={labelClass}>
                     Save current styling
@@ -548,7 +551,7 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                 </label>
                 <label className={labelClass}>
                   Font
-                  <select className={fieldClass} value={selected.font} onChange={(event) => {
+                  <AppSelect aria-label="Layer font" menuTitle="Layer font" className={fieldClass} value={selected.font} onChange={(event) => {
                     const font = CARD_FONTS.find((item) => item.id === event.target.value);
                     if (font?.isPro && !isPro) {
                       onRequestPro();
@@ -557,7 +560,7 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                     updateSelected({ font: event.target.value as CardTextLayer['font'] });
                   }}>
                     {CARD_FONTS.map((font) => <option key={font.id} value={font.id}>{font.label}{font.isPro ? ' · Pro' : ''}</option>)}
-                  </select>
+                  </AppSelect>
                 </label>
                 <label className={`${labelClass} sm:col-span-2`}>
                   Text
@@ -790,9 +793,9 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                 </label>
                 <label className={labelClass}>
                   Alignment
-                  <select className={fieldClass} value={selected.align} onChange={(event) => updateSelected({ align: event.target.value as CardTextLayer['align'] })}>
+                  <AppSelect aria-label="Text alignment" menuTitle="Alignment" className={fieldClass} value={selected.align} onChange={(event) => updateSelected({ align: event.target.value as CardTextLayer['align'] })}>
                     <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
-                  </select>
+                  </AppSelect>
                 </label>
                 <div className="flex items-center gap-3 sm:col-span-2">
                   <label className="inline-flex items-center gap-1.5 text-xs"><input type="checkbox" checked={selected.bold} onChange={(event) => updateSelected({ bold: event.target.checked, fontWeight: event.target.checked ? 700 : 400 })} /> Bold</label>
@@ -805,7 +808,9 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                   <>
                     <label className={labelClass}>
                       Gradient type
-                      <select
+                      <AppSelect
+                        aria-label="Gradient type"
+                        menuTitle="Gradient type"
                         className={fieldClass}
                         value={selected.gradient.type || 'linear'}
                         onChange={(event) =>
@@ -819,7 +824,7 @@ export const TextLayersPanel: React.FC<TextLayersPanelProps> = ({
                       >
                         <option value="linear">Linear</option>
                         <option value="radial">Radial</option>
-                      </select>
+                      </AppSelect>
                     </label>
                     <label className={labelClass}>
                       Gradient opacity ({Math.round((selected.gradient.opacity ?? 1) * 100)}%)

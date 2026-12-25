@@ -1234,6 +1234,37 @@ function sanitizeVerifiedSinceLabel(raw: unknown): string | undefined {
   return cleaned || undefined;
 }
 
+function sanitizeFoundedLabel(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 32);
+  return cleaned || undefined;
+}
+
+function hashRecoveryToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+function ensureMissingPasswordNotification(store: StoreData, user: StoredUser) {
+  if (user.passwordHash || user.id === OFFICIAL_CHANGELOG_USER_ID) return;
+  const existing = store.notifications.some(
+    (n) => n.userId === user.id && n.referenceId === 'set_password_reminder'
+  );
+  if (existing) return;
+  createNotification(store, {
+    userId: user.id,
+    type: 'account_security',
+    title: 'Set an account password',
+    message: `You signed in without a password. Add a backup password in Account so you can also sign in anytime using @${user.username}.`,
+    referenceId: 'set_password_reminder',
+  });
+}
+
+function clearMissingPasswordNotification(store: StoreData, userId: string) {
+  store.notifications = store.notifications.filter(
+    (n) => !(n.userId === userId && n.referenceId === 'set_password_reminder')
+  );
+}
+
 function slugifyTeamName(raw: string): string {
   const slug = raw
     .trim()
@@ -1722,6 +1753,7 @@ function serializeTeamForWorkspace(
     isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
     verifiedAtMs: team.verifiedAtMs,
     verifiedSinceLabel: team.verifiedSinceLabel || undefined,
+    foundedLabel: team.foundedLabel || undefined,
     cardCount: teamCards.length,
     folderCount,
     publicCardCount,
@@ -2914,6 +2946,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         }
 
         ensureUserCreditsInitialized(store, matched);
+        ensureMissingPasswordNotification(store, matched);
         return matched;
       });
 
@@ -3292,6 +3325,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         const existing = store.users.find((u) => u.email === email);
         if (existing) {
           ensureUserCreditsInitialized(store, existing);
+          ensureMissingPasswordNotification(store, existing);
           return {
             user: existing,
             proStorageLimit: cfg.proStorageLimit,
@@ -3345,6 +3379,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         };
         store.users.push(newUser);
         ensureUserCreditsInitialized(store, newUser);
+        ensureMissingPasswordNotification(store, newUser);
         return {
           user: newUser,
           proStorageLimit: cfg.proStorageLimit,
@@ -3377,6 +3412,115 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       console.error('OAuth profile sync error:', err);
       res.status(500).json({ error: 'Unable to sync profile.' });
     }
+  });
+
+  app.get('/api/auth/recovery-link/validate', async (req: Request, res: Response) => {
+    const rawToken = typeof req.query['token'] === 'string' ? req.query['token'].trim() : '';
+    if (!rawToken || rawToken.length < 16) {
+      res.status(400).json({ error: 'Invalid or incomplete recovery link.' });
+      return;
+    }
+    const tokenHash = hashRecoveryToken(rawToken);
+    const store = await readStoreAsync();
+    const now = Date.now();
+    const matched = store.users.find(
+      (u) =>
+        u.passwordResetTokenHash === tokenHash &&
+        typeof u.passwordResetExpiresAtMs === 'number' &&
+        u.passwordResetExpiresAtMs > now
+    );
+    if (!matched) {
+      res.status(404).json({
+        error: 'This recovery link is invalid or has expired. Ask support for a fresh recovery link.',
+      });
+      return;
+    }
+    res.json({
+      valid: true,
+      username: matched.username,
+      fullName: matched.fullName,
+      expiresAtMs: matched.passwordResetExpiresAtMs,
+    });
+  });
+
+  app.post('/api/auth/recovery-link/complete', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawToken = typeof body['token'] === 'string' ? body['token'].trim() : '';
+    const newPassword = typeof body['newPassword'] === 'string' ? body['newPassword'] : '';
+    const confirmPassword =
+      typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
+
+    if (!rawToken || rawToken.length < 16) {
+      res.status(400).json({ error: 'Invalid or incomplete recovery link.' });
+      return;
+    }
+    const strengthError = validatePasswordStrength(newPassword);
+    if (strengthError) {
+      res.status(400).json({ error: strengthError });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      res.status(400).json({ error: 'New passwords do not match.' });
+      return;
+    }
+
+    const tokenHash = hashRecoveryToken(rawToken);
+    const result = await withStoreLock((store) => {
+      const now = Date.now();
+      const idx = store.users.findIndex(
+        (u) =>
+          u.passwordResetTokenHash === tokenHash &&
+          typeof u.passwordResetExpiresAtMs === 'number' &&
+          u.passwordResetExpiresAtMs > now
+      );
+      if (idx === -1) {
+        return {
+          errorStatus: 404,
+          error: 'This recovery link is invalid or has expired. Ask support for a fresh recovery link.',
+        } as const;
+      }
+
+      const current = store.users[idx];
+      const { salt, hash } = hashPassword(newPassword);
+      store.users[idx] = {
+        ...current,
+        salt,
+        passwordHash: hash,
+        passwordResetTokenHash: undefined,
+        passwordResetExpiresAtMs: undefined,
+        passwordResetIssuedByUserId: undefined,
+      };
+      clearMissingPasswordNotification(store, current.id);
+      ensureUserCreditsInitialized(store, store.users[idx]);
+      const cfg = normalizePlatformConfig(store.platformConfig);
+      return {
+        user: store.users[idx],
+        proStorageLimit: cfg.proStorageLimit,
+        starterStorageLimit: cfg.starterSavedCardLimit,
+        businessStorageLimit: cfg.businessStorageLimit,
+        globalProTrialExpiresAtMs: cfg.globalProTrialExpiresAtMs,
+        affiliation: resolveUserAffiliations(store, store.users[idx]),
+      } as const;
+    });
+
+    if ('error' in result) {
+      res.status(result.errorStatus ?? 400).json({ error: result.error });
+      return;
+    }
+
+    const sessionToken = signToken(result.user);
+    res.json({
+      ok: true,
+      token: sessionToken,
+      user: toPublicUser(
+        result.user,
+        result.proStorageLimit,
+        result.starterStorageLimit,
+        result.globalProTrialExpiresAtMs,
+        result.businessStorageLimit,
+        result.affiliation
+      ),
+    });
   });
 
   app.get(
@@ -3835,7 +3979,11 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           ...current,
           salt,
           passwordHash: hash,
+          passwordResetTokenHash: undefined,
+          passwordResetExpiresAtMs: undefined,
+          passwordResetIssuedByUserId: undefined,
         };
+        clearMissingPasswordNotification(store, current.id);
         const cfg = normalizePlatformConfig(store.platformConfig);
         return {
           user: store.users[idx],
@@ -4162,6 +4310,85 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     async (_req: AuthedRequest, res: Response) => {
       const result = await ensureStorageFolderInitialized();
       res.json(result);
+    }
+  );
+
+  app.post(
+    '/api/owner/users/:userId/recovery-link',
+    (req, res, next) => void requireSupportAuth(req as AuthedRequest, res, next),
+    async (req: AuthedRequest, res: Response) => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const actor = req.authUser;
+      const actorRole = resolveUserRole(actor);
+      const targetParam = String(req.params['userId'] || '').trim();
+      const rawToken = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = hashRecoveryToken(rawToken);
+      const expiresAtMs = Date.now() + 60 * 60 * 1000;
+
+      const result = await withStoreLock((store) => {
+        const cleanHandle = targetParam.replace(/^@/, '').toLowerCase();
+        const user = store.users.find(
+          (u) => u.id === targetParam || u.username.toLowerCase() === cleanHandle
+        );
+        if (!user) {
+          return { errorStatus: 404, error: 'User account not found.' } as const;
+        }
+        if (
+          user.id === OFFICIAL_CHANGELOG_USER_ID ||
+          user.username.toLowerCase() === OFFICIAL_CHANGELOG_USERNAME
+        ) {
+          return {
+            errorStatus: 400,
+            error: 'Recovery links cannot be generated for the official system account.',
+          } as const;
+        }
+        const targetRole = resolveUserRole(user);
+        if (isPrimaryOwnerUser(user) && !isPrimaryOwnerUser(actor)) {
+          return {
+            errorStatus: 403,
+            error: 'Only the primary owner can generate a recovery link for the owner account.',
+          } as const;
+        }
+        if (actorRole === 'support' && targetRole !== 'user') {
+          return {
+            errorStatus: 403,
+            error: 'Support staff can only generate recovery links for standard member accounts.',
+          } as const;
+        }
+        if (actorRole === 'admin' && (targetRole === 'owner' || targetRole === 'admin') && user.id !== actor.id) {
+          return {
+            errorStatus: 403,
+            error: 'Admins cannot generate recovery links for the owner or other admins.',
+          } as const;
+        }
+
+        user.passwordResetTokenHash = tokenHash;
+        user.passwordResetExpiresAtMs = expiresAtMs;
+        user.passwordResetIssuedByUserId = actor.id;
+
+        return {
+          username: user.username,
+          fullName: user.fullName,
+          expiresAtMs,
+        } as const;
+      });
+
+      if ('error' in result) {
+        res.status(result.errorStatus ?? 400).json({ error: result.error });
+        return;
+      }
+
+      const resetUrl = `${getRedirectUri('/recover', req)}?token=${encodeURIComponent(rawToken)}`;
+      res.json({
+        ok: true,
+        username: result.username,
+        fullName: result.fullName,
+        resetUrl,
+        expiresAtMs: result.expiresAtMs,
+      });
     }
   );
 
@@ -7323,6 +7550,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         ownedByLogtocard: team.ownerId === OFFICIAL_CHANGELOG_USER_ID,
         verifiedAtMs: isTeamVerified ? team.verifiedAtMs : undefined,
         verifiedSinceLabel: isTeamVerified ? team.verifiedSinceLabel || undefined : undefined,
+        foundedLabel: team.foundedLabel || undefined,
         ownerPlan,
         ownerUsername: owner?.username || '',
         memberCount: team.members.length,
@@ -9056,6 +9284,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isVerified: isVerifiedUserAccount(u),
             verifiedAtMs: isVerifiedUserAccount(u) ? u.verifiedAtMs || u.createdAt : undefined,
             verifiedSinceLabel: isVerifiedUserAccount(u) ? u.verifiedSinceLabel || '' : '',
+            hasPassword: Boolean(u.passwordHash),
             accountStatus,
             moderationReason: accountStatus !== 'active' ? u.moderationReason || '' : '',
             moderatedAtMs: u.moderatedAtMs,
@@ -9861,6 +10090,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isVerified: serialized.isVerified,
             rawIsVerified: Boolean(team.isVerified),
             verifiedSinceLabel: team.verifiedSinceLabel || '',
+            foundedLabel: team.foundedLabel || '',
             createdAtMs: team.createdAtMs,
           };
         })
@@ -10004,6 +10234,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isVerified: serialized.isVerified,
             rawIsVerified: Boolean(created.isVerified),
             verifiedSinceLabel: created.verifiedSinceLabel || '',
+            foundedLabel: created.foundedLabel || '',
             createdAtMs: created.createdAtMs,
           },
           workspaceTeam: serialized,
@@ -10160,6 +10391,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       const body = (req.body || {}) as Record<string, unknown>;
       const hasIsVerified = typeof body['isVerified'] === 'boolean';
       const hasLabel = Object.hasOwn(body, 'verifiedSinceLabel');
+      const hasFoundedLabel = Object.hasOwn(body, 'foundedLabel');
       const hasIsOfficial = typeof body['isOfficial'] === 'boolean';
       const hasOfficialBadgeField = Object.hasOwn(body, 'officialBadge');
       const hasOfficialFunction = Object.hasOwn(body, 'officialFunction');
@@ -10192,6 +10424,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       if (
         !hasIsVerified &&
         !hasLabel &&
+        !hasFoundedLabel &&
         !hasIsOfficial &&
         !hasOfficialBadge &&
         !hasOfficialFunction &&
@@ -10199,7 +10432,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       ) {
         res.status(400).json({
           error:
-            'Provide isVerified, verifiedSinceLabel, isOfficial, officialBadge, officialFunction, or assignToLogtocard.',
+            'Provide isVerified, verifiedSinceLabel, foundedLabel, isOfficial, officialBadge, officialFunction, or assignToLogtocard.',
         });
         return;
       }
@@ -10352,6 +10585,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             ? sanitizeVerifiedSinceLabel(body['verifiedSinceLabel'])
             : undefined;
         }
+        if (hasFoundedLabel) {
+          team.foundedLabel = sanitizeFoundedLabel(body['foundedLabel']);
+        }
 
         if (hasIsVerified && nextVerified !== wasVerified) {
           createNotification(store, {
@@ -10383,6 +10619,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             isAutoOfficial: isAutoOfficialTeam(team, owner),
             isVerified: isTeamVerifiedAccount(team, owner, now, cfg.globalProTrialExpiresAtMs),
             verifiedSinceLabel: team.verifiedSinceLabel || '',
+            foundedLabel: team.foundedLabel || '',
           },
         } as const;
       });

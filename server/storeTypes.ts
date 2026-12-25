@@ -112,6 +112,9 @@ export interface StoredUser {
   suspendedUntilMs?: number | null;
   autoSuspended?: boolean;
   reportsResetAtMs?: number;
+  passwordResetTokenHash?: string;
+  passwordResetExpiresAtMs?: number;
+  passwordResetIssuedByUserId?: string;
 }
 
 export interface StoredCardModeMeta {
@@ -247,6 +250,7 @@ export interface StoredTeam {
   verifiedAtMs?: number;
   verifiedByUserId?: string;
   verifiedSinceLabel?: string;
+  foundedLabel?: string;
   /** Present when the platform owner granted the Official team status; holds the chosen seal color. */
   officialBadge?: 'gold' | 'silver';
   /** Optional operational role for Official Teams (e.g., changelogs, background_designer). */
@@ -406,6 +410,7 @@ export type NotificationType =
   | 'close_friend'
   | 'team_membership'
   | 'team_updated'
+  | 'account_security'
   | 'system';
 
 export interface StoredUserNotification {

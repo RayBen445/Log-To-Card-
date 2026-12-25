@@ -25,6 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import {
   CARD_FONTS,
   CARD_THEMES,
@@ -1647,8 +1648,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           {entry.canManageVisibility && !isExpired && (
                             <label className="flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
                               Visibility
-                              <select
+                              <AppSelect
                                 aria-label={`Visibility for ${card.coverPrompt}`}
+                                menuTitle="Card visibility"
                                 value={card.visibility || 'public'}
                                 disabled={visibilitySavingId === card.id}
                                 onChange={(event) =>
@@ -1663,7 +1665,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                                 <option value="public">Public</option>
                                 <option value="close_friends">Close Friends</option>
                                 <option value="early_access">Early Access</option>
-                              </select>
+                              </AppSelect>
                             </label>
                           )}
 
@@ -2200,7 +2202,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                         <div className="grid grid-cols-2 gap-3">
                           <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                             Panel shape
-                            <select
+                            <AppSelect
+                              aria-label="Panel shape"
+                              menuTitle="Panel shape"
                               value={panelShape}
                               onChange={(e) => setPanelShape(e.target.value as ScratchPanelShape)}
                               className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2208,11 +2212,13 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                               <option value="rounded">Rounded</option>
                               <option value="circle">Circle</option>
                               <option value="ticket">Ticket</option>
-                            </select>
+                            </AppSelect>
                           </label>
                           <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                             Scratch panels
-                            <select
+                            <AppSelect
+                              aria-label="Scratch panels"
+                              menuTitle="Scratch panels"
                               value={panelCount}
                               onChange={(e) => setPanelCount(Number(e.target.value))}
                               className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2220,7 +2226,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                               <option value={1}>1 panel</option>
                               <option value={2}>2 panels</option>
                               <option value={3}>3 panels</option>
-                            </select>
+                            </AppSelect>
                           </label>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
@@ -2235,7 +2241,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           </label>
                           <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                             Foil texture
-                            <select
+                            <AppSelect
+                              aria-label="Foil texture"
+                              menuTitle="Foil texture"
                               value={foilTexture}
                               onChange={(e) => setFoilTexture(e.target.value)}
                               className="mt-1 w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-normal text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2245,7 +2253,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                               <option value="sparkle">Sparkle</option>
                               <option value="rainbow">Rainbow</option>
                               <option value="custom">Custom</option>
-                            </select>
+                            </AppSelect>
                           </label>
                         </div>
                         <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
@@ -2294,7 +2302,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
                             Guest Expiry Window
                           </label>
-                          <select
+                          <AppSelect
+                            aria-label="Guest Expiry Window"
+                            menuTitle="Guest Expiry Window"
                             value={guestHours}
                             onChange={(e) => setGuestHours(Number(e.target.value))}
                             className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
@@ -2303,14 +2313,16 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                             <option value={6}>Expires in 6 hours</option>
                             <option value={12}>Expires in 12 hours</option>
                             <option value={24}>Expires in 24 hours (Max)</option>
-                          </select>
+                          </AppSelect>
                         </div>
                       ) : (
                         <div>
                           <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
                             Aspect Ratio
                           </label>
-                          <select
+                          <AppSelect
+                            aria-label="Aspect Ratio"
+                            menuTitle="Aspect Ratio"
                             value={aspectRatio}
                             onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
                             className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2319,7 +2331,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                             <option value="4:5">4:5 Portrait</option>
                             <option value="16:9">16:9 Landscape</option>
                             <option value="9:16">9:16 Story</option>
-                          </select>
+                          </AppSelect>
                         </div>
                       )}
                     </div>
@@ -2332,8 +2344,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                         >
                           Who can view this card?
                         </label>
-                        <select
+                        <AppSelect
                           id="scratch-card-visibility"
+                          menuTitle="Who can view this card?"
                           value={visibility}
                           onChange={(event) => setVisibility(event.target.value as CardVisibility)}
                           className="w-full min-h-[38px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2342,7 +2355,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                           <option value="public">Anyone with the link</option>
                           <option value="close_friends">Close Friends</option>
                           <option value="early_access">Early Access for Close Friends</option>
-                        </select>
+                        </AppSelect>
                       </div>
                     )}
                   </div>
@@ -2408,7 +2421,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                             <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
                               Typography Voice
                             </label>
-                            <select
+                            <AppSelect
+                              aria-label="Typography Voice"
+                              menuTitle="Typography Voice"
                               value={font}
                               onChange={(e) => setFont(e.target.value as CardFontId)}
                               className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2418,7 +2433,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                                   {f.label}
                                 </option>
                               ))}
-                            </select>
+                            </AppSelect>
                           </div>
 
                           {!isSignedIn && !editingCardId && (
@@ -2426,7 +2441,9 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                               <label className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
                                 Aspect Ratio
                               </label>
-                              <select
+                              <AppSelect
+                                aria-label="Aspect Ratio"
+                                menuTitle="Aspect Ratio"
                                 value={aspectRatio}
                                 onChange={(e) => setAspectRatio(e.target.value as CardAspectRatio)}
                                 className="w-full min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2435,7 +2452,7 @@ export const ScratchCardPage: React.FC<ScratchCardPageProps> = ({
                                 <option value="4:5">4:5 Portrait</option>
                                 <option value="16:9">16:9 Landscape</option>
                                 <option value="9:16">9:16 Story</option>
-                              </select>
+                              </AppSelect>
                             </div>
                           )}
                         </div>

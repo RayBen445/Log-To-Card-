@@ -23,6 +23,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
@@ -992,8 +993,9 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
           <label className="mb-1.5 flex items-center gap-2 text-xs text-zinc-500">
             <ArrowUpDown className="h-3.5 w-3.5" />
             Sort
-            <select
+            <AppSelect
               aria-label="Sort public cards"
+              menuTitle="Sort public cards"
               value={sortBy}
               onChange={(event) => {
                 const value = event.currentTarget.value;
@@ -1012,7 +1014,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
               <option value="likes">Most liked</option>
               <option value="views">Most viewed</option>
               <option value="remixes">Most remixed</option>
-            </select>
+            </AppSelect>
           </label>
         )}
       </div>
@@ -1227,6 +1229,7 @@ export const CreatorProfilePage: React.FC<CreatorProfilePageProps> = ({
                         isVerified={friend.isVerified}
                         isPro={friend.isPro}
                         size={18}
+                        interactive={false}
                       />
                     </span>
                     <span className="block truncate font-mono text-[11px] text-zinc-500">

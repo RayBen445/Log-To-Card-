@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Check, Code2, Copy, Download, ExternalLink, Flag, Loader2, Maximize2, QrCode } from 'lucide-react';
 import { apiGetPublicCard } from '../services/cardRepository';
+import { AppSelect } from '../components/AppSelect';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardPreview } from '../components/CardPreview';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
@@ -148,18 +149,19 @@ export const SharedCardPage: React.FC<SharedCardPageProps> = ({
             >
               4K HD
             </button>
-            <select
+            <AppSelect
               aria-label="Download format"
+              menuTitle="Download format"
               value={exportFormat}
               onChange={(e) => setExportFormat(e.target.value as CardExportFormat)}
-              className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+              className="min-h-9 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
             >
               <option value="png">PNG</option>
               <option value="pdf">PDF (Links)</option>
               <option value="svg">SVG (Links)</option>
               <option value="jpg">JPG</option>
               <option value="webp">WebP</option>
-            </select>
+            </AppSelect>
             <button
               type="button"
               disabled={exporting}

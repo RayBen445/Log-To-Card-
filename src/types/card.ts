@@ -801,6 +801,7 @@ export interface TeamWorkspace {
   isVerified?: boolean;
   verifiedAtMs?: number;
   verifiedSinceLabel?: string;
+  foundedLabel?: string;
   ownerPlan?: 'free' | 'pro' | 'business';
   baseMemberLimit?: number;
   extraSeats?: number;

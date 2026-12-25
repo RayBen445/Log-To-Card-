@@ -440,20 +440,22 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                       </span>
                     </span>
                     {scratch.ownerUsername && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenCreatorProfile(scratch.ownerUsername!)}
-                        className="inline-flex min-w-0 items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer"
-                      >
-                        <User className="h-3 w-3 shrink-0" />
-                        <span className="truncate">@{scratch.ownerUsername}</span>
+                      <div className="inline-flex min-w-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCreatorProfile(scratch.ownerUsername!)}
+                          className="inline-flex min-w-0 items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer"
+                        >
+                          <User className="h-3 w-3 shrink-0" />
+                          <span className="truncate">@{scratch.ownerUsername}</span>
+                        </button>
                         <UserBadges
                           isOfficial={scratch.ownerUsername.toLowerCase() === 'logtocard'}
                           isVerified={scratch.ownerIsVerified}
                           isPro={scratch.ownerIsPro}
                           size={18}
                         />
-                      </button>
+                      </div>
                     )}
                   </div>
 
@@ -553,20 +555,22 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                     {theme.shortName} · {card.aspectRatio}
                   </span>
                   {card.ownerUsername && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenCreatorProfile(card.ownerUsername!)}
-                      className="inline-flex min-w-0 items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer"
-                    >
-                      <User className="h-3 w-3 shrink-0" />
-                      <span className="truncate">@{card.ownerUsername}</span>
+                    <div className="inline-flex min-w-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCreatorProfile(card.ownerUsername!)}
+                        className="inline-flex min-w-0 items-center gap-1 font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white cursor-pointer"
+                      >
+                        <User className="h-3 w-3 shrink-0" />
+                        <span className="truncate">@{card.ownerUsername}</span>
+                      </button>
                       <UserBadges
                         isOfficial={card.ownerUsername.toLowerCase() === 'logtocard'}
                         isVerified={card.ownerIsVerified}
                         isPro={card.ownerIsPro}
                         size={18}
                       />
-                    </button>
+                    </div>
                   )}
                 </div>
 

@@ -376,9 +376,38 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
-      const store = await deps.readStoreAsync();
+      let store = await deps.readStoreAsync();
+      const targetUserId = req.authUser.id;
+      const storedUser = store.users.find((u) => u.id === targetUserId);
+      if (
+        storedUser &&
+        !storedUser.passwordHash &&
+        !store.notifications.some(
+          (n) => n.userId === targetUserId && n.referenceId === 'set_password_reminder'
+        )
+      ) {
+        store = await deps.withStoreLock((locked) => {
+          const fresh = locked.users.find((u) => u.id === targetUserId);
+          if (
+            fresh &&
+            !fresh.passwordHash &&
+            !locked.notifications.some(
+              (n) => n.userId === targetUserId && n.referenceId === 'set_password_reminder'
+            )
+          ) {
+            createNotification(locked, {
+              userId: targetUserId,
+              type: 'account_security',
+              title: 'Set an account password',
+              message: `You signed in without a password. Add a backup password in Account so you can also sign in anytime using @${fresh.username}.`,
+              referenceId: 'set_password_reminder',
+            });
+          }
+          return locked;
+        });
+      }
       const notifications = store.notifications
-        .filter((n) => n.userId === req.authUser?.id)
+        .filter((n) => n.userId === targetUserId)
         .sort((a, b) => b.createdAtMs - a.createdAtMs)
         .slice(0, 60);
       res.json({

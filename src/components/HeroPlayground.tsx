@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AppSelect } from './AppSelect';
 import { VerifiedBadge } from './VerifiedBadge';
 import {
   AlignCenter,
@@ -775,8 +776,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 : null;
               return (
                 <div className="inline-flex items-center gap-1.5">
-                  <select
+                  <AppSelect
                     aria-label="Target workspace"
+                    menuTitle="Target workspace"
                     value={activeTeamId || ''}
                     onChange={(e) => onChangeActiveTeam(e.target.value || null)}
                     className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-100 cursor-pointer"
@@ -787,7 +789,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                         Team: {t.name}
                       </option>
                     ))}
-                  </select>
+                  </AppSelect>
                   {selectedTeam?.isVerified && (
                     <VerifiedBadge
                       variant="business"
@@ -1152,8 +1154,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
                         Format
-                        <select
+                        <AppSelect
                           aria-label="Export format"
+                          menuTitle="Export format"
                           value={exportFormat}
                           onChange={(event) =>
                             setExportFormat(event.target.value as CardExportFormat)
@@ -1166,7 +1169,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           <option value="webp">WebP</option>
                           <option value="pdf">PDF (Clickable)</option>
                           <option value="svg">SVG (Clickable)</option>
-                        </select>
+                        </AppSelect>
                       </label>
                       {(exportFormat === 'jpg' || exportFormat === 'webp') && (
                         <label className="inline-flex min-h-[40px] max-w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-700 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300">
@@ -1649,10 +1652,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                           ) : (
                             <div className="mt-2">
                               <label className="mb-2 flex flex-col gap-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-400">Category / folder
-                                <select value={libraryCategory} onChange={(event) => setLibraryCategory(event.target.value)} className="min-h-8 rounded-md border border-zinc-200 bg-white px-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
+                                <AppSelect aria-label="Background category" menuTitle="Background category" value={libraryCategory} onChange={(event) => setLibraryCategory(event.target.value)} className="min-h-8 rounded-md border border-zinc-200 bg-white px-2 text-[11px] dark:border-[#27272A] dark:bg-[#09090B]">
                                   <option>All categories</option>
                                   {libraryCategories.map((category) => <option key={category}>{category}</option>)}
-                                </select>
+                                </AppSelect>
                               </label>
                               {visibleLibraryBackgrounds.length === 0 ? (
                                 <p className="text-[11px] text-zinc-500">No backgrounds in this category.</p>
@@ -2083,8 +2086,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <select
+                  <AppSelect
                     aria-label="Padding scale"
+                    menuTitle="Padding scale"
                     value={layout.paddingScale}
                     onChange={(e) => {
                       const val = e.target.value as CardPaddingScale;
@@ -2099,10 +2103,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     <option value="balanced">Padding: Balanced</option>
                     <option value="compact">Padding: Compact {!isPro ? '(Pro)' : ''}</option>
                     <option value="airy">Padding: Airy {!isPro ? '(Pro)' : ''}</option>
-                  </select>
+                  </AppSelect>
 
-                  <select
+                  <AppSelect
                     aria-label="Accent layer"
+                    menuTitle="Accent layer"
                     value={layout.accentStyle}
                     onChange={(e) => {
                       const val = e.target.value as CardAccentStyle;
@@ -2118,12 +2123,13 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     <option value="none">Accent: None</option>
                     <option value="quotes">Accent: Quote Mark {!isPro ? '(Pro)' : ''}</option>
                     <option value="frame">Accent: Inner Frame {!isPro ? '(Pro)' : ''}</option>
-                  </select>
+                  </AppSelect>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
-                  <select
+                  <AppSelect
                     aria-label="Background atmosphere pattern"
+                    menuTitle="Background pattern"
                     value={layout.patternOverlay}
                     onChange={(e) =>
                       updateLayout({ patternOverlay: e.target.value as CardPatternOverlay })
@@ -2135,7 +2141,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     <option value="sparkles">Pattern: Festive Sparkles</option>
                     <option value="grid">Pattern: Blueprint Grid</option>
                     <option value="none">Pattern: Clean None</option>
-                  </select>
+                  </AppSelect>
 
                   <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
                     <span className="whitespace-nowrap">Type scale</span>
@@ -2331,7 +2337,9 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   Category
                 </label>
-                <select
+                <AppSelect
+                  aria-label="Template category"
+                  menuTitle="Template category"
                   value={tplCategory}
                   onChange={(e) => setTplCategory(e.target.value)}
                   className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
@@ -2353,7 +2361,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   <option value="Photographic">Photographic</option>
                   <option value="Editorial Style">Editorial Style</option>
                   <option value="Geometric">Geometric</option>
-                </select>
+                </AppSelect>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">

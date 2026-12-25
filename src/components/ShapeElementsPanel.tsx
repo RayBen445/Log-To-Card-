@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Copy, Plus, Trash2 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import { CardShapeElement, CardShapeType, normalizeCardShapes } from '../types/card';
 
 interface ShapeElementsPanelProps {
@@ -87,8 +88,9 @@ export const ShapeElementsPanel: React.FC<ShapeElementsPanelProps> = ({ shapes, 
           />
         </button>
         {open && (
-          <select
+          <AppSelect
             aria-label="Add shape"
+            menuTitle="Add shape"
             value=""
             onChange={(event) => {
               if (!event.target.value) return;
@@ -99,7 +101,7 @@ export const ShapeElementsPanel: React.FC<ShapeElementsPanelProps> = ({ shapes, 
           >
             <option value="">+ Add shape…</option>
             {SHAPE_OPTIONS.map((option) => <option key={option.type} value={option.type}>{option.label}</option>)}
-          </select>
+          </AppSelect>
         )}
       </div>
 
@@ -125,9 +127,9 @@ export const ShapeElementsPanel: React.FC<ShapeElementsPanelProps> = ({ shapes, 
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <label className={labelClass}>Shape
-                      <select value={shape.type} onChange={(event) => update(index, { type: event.target.value as CardShapeType })} className={fieldClass}>
+                      <AppSelect aria-label="Shape type" menuTitle="Shape type" value={shape.type} onChange={(event) => update(index, { type: event.target.value as CardShapeType })} className={fieldClass}>
                         {SHAPE_OPTIONS.map((option) => <option key={option.type} value={option.type}>{option.label}</option>)}
-                      </select>
+                      </AppSelect>
                     </label>
                     {([
                       ['X position (%)', 'x', 0, 100],
@@ -153,9 +155,9 @@ export const ShapeElementsPanel: React.FC<ShapeElementsPanelProps> = ({ shapes, 
                       <input type="number" min="0" max="20" value={shape.borderWidth} onChange={(event) => update(index, { borderWidth: Number(event.target.value) })} className={fieldClass} />
                     </label>
                     <label className={labelClass}>Border style
-                      <select value={shape.borderStyle} onChange={(event) => update(index, { borderStyle: event.target.value as CardShapeElement['borderStyle'] })} className={fieldClass}>
+                      <AppSelect aria-label="Border style" menuTitle="Border style" value={shape.borderStyle} onChange={(event) => update(index, { borderStyle: event.target.value as CardShapeElement['borderStyle'] })} className={fieldClass}>
                         <option value="solid">Solid</option><option value="dashed">Dashed</option>
-                      </select>
+                      </AppSelect>
                     </label>
                   </div>
                 </article>

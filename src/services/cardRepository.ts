@@ -320,6 +320,7 @@ export interface AdminManagedUser {
   openReportCount: number;
   pendingAppealsCount: number;
   publicCardCount: number;
+  hasPassword?: boolean;
   createdAt: number;
 }
 
@@ -904,6 +905,51 @@ export async function apiChangePassword(
   return data.user;
 }
 
+export async function apiValidateRecoveryLink(recoveryToken: string): Promise<{
+  valid: boolean;
+  username: string;
+  fullName: string;
+  expiresAtMs: number;
+}> {
+  const res = await fetch(
+    `/api/auth/recovery-link/validate?token=${encodeURIComponent(recoveryToken)}`
+  );
+  return parseApiResponse(res);
+}
+
+export async function apiOwnerCreateRecoveryLink(
+  token: string,
+  userId: string
+): Promise<{
+  ok: boolean;
+  username: string;
+  fullName: string;
+  resetUrl: string;
+  expiresAtMs: number;
+}> {
+  const res = await fetch(
+    `/api/owner/users/${encodeURIComponent(userId)}/recovery-link`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  return parseApiResponse(res);
+}
+
+export async function apiCompleteRecoveryLink(payload: {
+  token: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{ ok: boolean; token: string; user: ServerUser }> {
+  const res = await fetch('/api/auth/recovery-link/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseApiResponse(res);
+}
+
 export async function apiGetCards(
   token: string,
   teamId?: string | null
@@ -1387,6 +1433,7 @@ export interface PublicTeamProfileData {
     ownedByLogtocard?: boolean;
     verifiedAtMs?: number;
     verifiedSinceLabel?: string;
+    foundedLabel?: string;
     ownerPlan: WorkspacePlanTier;
     ownerUsername: string;
     memberCount: number;
@@ -1562,6 +1609,7 @@ export interface AdminManagedTeam {
   isVerified: boolean;
   rawIsVerified: boolean;
   verifiedSinceLabel?: string;
+  foundedLabel?: string;
   createdAtMs: number;
 }
 
@@ -1988,6 +2036,7 @@ export async function apiOwnerSetTeamVerification(
   payload: {
     isVerified?: boolean;
     verifiedSinceLabel?: string;
+    foundedLabel?: string;
     isOfficial?: boolean;
     officialBadge?: 'gold' | 'silver';
     officialFunction?: OfficialTeamFunction | null;
@@ -2008,6 +2057,7 @@ export async function apiOwnerSetTeamVerification(
     ownedByLogtocard?: boolean;
     isVerified: boolean;
     verifiedSinceLabel?: string;
+    foundedLabel?: string;
   };
 }> {
   const res = await fetch(

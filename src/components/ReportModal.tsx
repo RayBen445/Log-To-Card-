@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Flag, Loader2, X } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import {
   apiSubmitReport,
   ReportReason,
@@ -149,8 +150,9 @@ export const ReportModal: React.FC<ReportModalProps> = ({
               >
                 Reason
               </label>
-              <select
+              <AppSelect
                 id="report-reason"
+                menuTitle="Report reason"
                 value={reason}
                 onChange={(e) => setReason(e.target.value as ReportReason)}
                 className="w-full min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-[#3F3F46] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
@@ -160,7 +162,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </AppSelect>
             </div>
 
             <div>

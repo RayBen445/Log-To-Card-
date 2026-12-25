@@ -10,6 +10,7 @@ export type AppPage =
   | 'profile'
   | 'signin'
   | 'signup'
+  | 'recover'
   | 'dashboard'
   | 'account'
   | 'credits'
@@ -71,6 +72,8 @@ export interface ParsedRoute {
   embedTheme?: 'auto' | 'light' | 'dark';
   clipQuery?: ClipQueryParams;
   exploreFilter?: 'recent' | 'scratch' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
+  recoveryToken?: string;
+  focusPassword?: boolean;
 }
 
 const DOC_SLUGS: Record<string, DocPageId> = {
@@ -179,8 +182,25 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
   if (clean === '/inbox') return { page: 'admin', docSection: 'docs', adminTab: 'inbox', clipQuery };
   if (clean === '/signin') return { page: 'signin', docSection: 'docs', clipQuery };
   if (clean === '/signup') return { page: 'signup', docSection: 'docs', clipQuery };
+  if (clean === '/recover') {
+    const rawToken = (new URLSearchParams(search).get('token') || '').trim().slice(0, 200);
+    return {
+      page: 'recover',
+      docSection: 'docs',
+      recoveryToken: rawToken || undefined,
+      clipQuery,
+    };
+  }
   if (clean === '/dashboard') return { page: 'dashboard', docSection: 'docs', clipQuery };
-  if (clean === '/account') return { page: 'account', docSection: 'docs', clipQuery };
+  if (clean === '/account') {
+    const focus = new URLSearchParams(search).get('focus');
+    return {
+      page: 'account',
+      docSection: 'docs',
+      focusPassword: focus === 'password',
+      clipQuery,
+    };
+  }
   if (clean === '/credits') {
     const rawCode = (new URLSearchParams(search).get('code') || '')
       .trim()

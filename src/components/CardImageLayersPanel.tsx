@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ChevronDown, ImagePlus, Trash2 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import { CardImageLayer } from '../types/card';
 
 interface CardImageLayersPanelProps {
@@ -124,9 +125,9 @@ export const CardImageLayersPanel: React.FC<CardImageLayersPanelProps> = ({
             </label>
             <label className="flex items-center gap-2 text-[10px]">
               <span className="w-[82px] shrink-0 text-zinc-600 dark:text-zinc-400">Crop / fit</span>
-              <select value={layer.fit} onChange={(e) => patchLayer(layer.id, { fit: e.target.value as CardImageLayer['fit'] })} className="flex-1 rounded border border-zinc-200 bg-transparent px-2 py-1 dark:border-[#27272A]">
+              <AppSelect aria-label="Crop / fit" menuTitle="Crop / fit" value={layer.fit} onChange={(e) => patchLayer(layer.id, { fit: e.target.value as CardImageLayer['fit'] })} className="flex-1 rounded border border-zinc-200 bg-transparent px-2 py-1 dark:border-[#27272A]">
                 <option value="cover">Cover / crop</option><option value="contain">Contain</option><option value="fill">Stretch</option>
-              </select>
+              </AppSelect>
             </label>
             {range('Horizontal', layer.x, 0, 100, 1, (x) => patchLayer(layer.id, { x }), '%')}
             {range('Vertical', layer.y, 0, 100, 1, (y) => patchLayer(layer.id, { y }), '%')}

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, Download, ExternalLink, QrCode, X } from 'lucide-react';
 import { CardOwnerBadge, CardState } from '../types/card';
 import { CardExportFormat, exportCardToImage } from '../utils/exportCardPng';
+import { AppSelect } from './AppSelect';
 import { CardPreview } from './CardPreview';
 import { MOTION_EASE, MOTION_FAST } from './MotionPrimitives';
 
@@ -199,18 +200,19 @@ export const CardFullScreenModal: React.FC<CardFullScreenModalProps> = ({
                 4K HD
               </button>
 
-              <select
+              <AppSelect
                 aria-label="Full screen export format"
+                menuTitle="Export format"
                 value={exportFormat}
                 onChange={(e) => setExportFormat(e.target.value as CardExportFormat)}
-                className="min-h-[34px] rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-xs font-medium text-zinc-200"
+                className="min-h-[34px] rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 text-xs font-medium text-zinc-200"
               >
                 <option value="png">PNG</option>
                 <option value="pdf">PDF (Links)</option>
                 <option value="svg">SVG (Links)</option>
                 <option value="jpg">JPG</option>
                 <option value="webp">WebP</option>
-              </select>
+              </AppSelect>
 
               <button
                 type="button"

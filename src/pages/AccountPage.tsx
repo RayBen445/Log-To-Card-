@@ -2,33 +2,50 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
+  Building2,
   Check,
+  Coins,
   Eye,
   EyeOff,
+  Globe,
   HardDrive,
   Image as ImageIcon,
+  LayoutDashboard,
+  LayoutTemplate,
   Loader2,
   Lock,
   LogOut,
+  MessageSquare,
   Palette,
-  Plus,
+  RotateCcw,
   Shield,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Tag,
+  Ticket,
   Trash2,
   User,
-  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
+import {
+  BOTTOM_NAV_OPTIONS,
+  BottomNavItemId,
+  DEFAULT_BOTTOM_NAV_ITEMS,
+  loadBottomNavItems,
+  MAX_BOTTOM_NAV_ITEMS,
+  MIN_BOTTOM_NAV_ITEMS,
+  saveBottomNavItems,
+} from '../utils/bottomNav';
 import { PasswordChecklist } from '../components/PasswordChecklist';
 import { PlanTier } from '../components/PricingSection';
 import {
   apiCheckUsername,
-  apiCreateTeam,
   apiGetCards,
-  apiInviteTeamMember,
-  apiRemoveTeamMember,
   apiUploadCardAsset,
-  apiUpdateTeamBrandKit,
   CreatorSocialLinks,
   SavedCardRecord,
   StorageStatus,
@@ -69,6 +86,7 @@ interface AccountPageProps {
   isServerUser: boolean;
   serverToken: string | null;
   hasPassword: boolean;
+  focusPassword?: boolean;
   userLabel: string | null;
   email: string | null;
   fullName: string;
@@ -81,6 +99,7 @@ interface AccountPageProps {
   featuredCardIds?: string[];
   isVerified?: boolean;
   isOfficialAccount?: boolean;
+  isOwner?: boolean;
   preferredCardBadge?: CardBadgePreference | null;
   affiliatedTeamId?: string | null;
   affiliatedTeamIds?: string[];
@@ -93,7 +112,6 @@ interface AccountPageProps {
   storageLimit: number;
   storageStatus: StorageStatus;
   teams: TeamWorkspace[];
-  onRefreshTeams: () => Promise<void>;
   onNavigateCreatorProfile?: (username: string) => void;
   onNavigateDashboard: () => void;
   onNavigateBrandKit: () => void;
@@ -135,6 +153,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   isServerUser,
   serverToken,
   hasPassword,
+  focusPassword = false,
   userLabel,
   email,
   fullName: initialFullName,
@@ -147,6 +166,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   featuredCardIds: initialFeaturedCardIds = EMPTY_FEATURED_CARD_IDS,
   isVerified = false,
   isOfficialAccount = false,
+  isOwner = false,
   preferredCardBadge: initialPreferredCardBadge = null,
   affiliatedTeamId: initialAffiliatedTeamId = null,
   affiliatedTeamIds: initialAffiliatedTeamIds,
@@ -159,7 +179,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   storageLimit,
   storageStatus,
   teams,
-  onRefreshTeams,
   onNavigateCreatorProfile,
   onNavigateDashboard,
   onNavigateBrandKit,
@@ -217,17 +236,36 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [bottomNavItems, setBottomNavItems] = useState<BottomNavItemId[]>(() =>
+    loadBottomNavItems(isOwner)
+  );
+  const [bottomNavNotice, setBottomNavNotice] = useState<string | null>(null);
 
-  // Team Workspaces state
-  const [newTeamName, setNewTeamName] = useState('');
-  const [creatingTeam, setCreatingTeam] = useState(false);
-  const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || '');
-  const [inviteIdentifier, setInviteIdentifier] = useState('');
-  const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
-  const [teamBusy, setTeamBusy] = useState(false);
-  const [teamMessage, setTeamMessage] = useState<string | null>(null);
+  useEffect(() => {
+    setBottomNavItems(loadBottomNavItems(isOwner));
+  }, [isOwner]);
+
+  const updateBottomNav = (next: BottomNavItemId[], message?: string) => {
+    const saved = saveBottomNavItems(next, isOwner);
+    setBottomNavItems(saved);
+    if (message) {
+      setBottomNavNotice(message);
+      window.setTimeout(() => setBottomNavNotice(null), 2000);
+    }
+  };
   const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
   const coverPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordSectionRef = useRef<HTMLFormElement | null>(null);
+  const newPasswordInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!focusPassword || !isServerUser) return;
+    const timer = window.setTimeout(() => {
+      passwordSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      newPasswordInputRef.current?.focus();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [focusPassword, isServerUser]);
 
   useEffect(() => {
     setFullName(initialFullName);
@@ -310,14 +348,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
           : []
     );
   }, [initialAffiliatedTeamIds, initialAffiliatedTeamId]);
-
-  useEffect(() => {
-    if (!selectedTeamId && teams.length > 0) {
-      setSelectedTeamId(teams[0].id);
-    } else if (selectedTeamId && !teams.some((t) => t.id === selectedTeamId)) {
-      setSelectedTeamId(teams[0]?.id || '');
-    }
-  }, [teams, selectedTeamId]);
 
   useEffect(() => {
     if (!isServerUser || !serverToken) return;
@@ -624,78 +654,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
       );
     } finally {
       setSavingPassword(false);
-    }
-  };
-
-  const handleCreateTeam = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!serverToken || !newTeamName.trim()) return;
-    setCreatingTeam(true);
-    setTeamMessage(null);
-    try {
-      const created = await apiCreateTeam(serverToken, newTeamName.trim());
-      setNewTeamName('');
-      setSelectedTeamId(created.id);
-      await onRefreshTeams();
-      setTeamMessage(`Created team "${created.name}".`);
-    } catch (err) {
-      setTeamMessage(err instanceof Error ? err.message : 'Could not create team.');
-    } finally {
-      setCreatingTeam(false);
-    }
-  };
-
-  const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
-
-  const handleInviteMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!serverToken || !selectedTeam || !inviteIdentifier.trim()) return;
-    setTeamBusy(true);
-    setTeamMessage(null);
-    try {
-      await apiInviteTeamMember(
-        serverToken,
-        selectedTeam.id,
-        inviteIdentifier.trim(),
-        inviteRole
-      );
-      setInviteIdentifier('');
-      await onRefreshTeams();
-      setTeamMessage('Team member added.');
-    } catch (err) {
-      setTeamMessage(err instanceof Error ? err.message : 'Could not invite member.');
-    } finally {
-      setTeamBusy(false);
-    }
-  };
-
-  const handleRemoveMember = async (memberUserId: string) => {
-    if (!serverToken || !selectedTeam) return;
-    setTeamBusy(true);
-    setTeamMessage(null);
-    try {
-      await apiRemoveTeamMember(serverToken, selectedTeam.id, memberUserId);
-      await onRefreshTeams();
-      setTeamMessage('Member removed.');
-    } catch (err) {
-      setTeamMessage(err instanceof Error ? err.message : 'Could not remove member.');
-    } finally {
-      setTeamBusy(false);
-    }
-  };
-
-  const handleSyncTeamBrandKit = async () => {
-    if (!serverToken || !selectedTeam) return;
-    setTeamBusy(true);
-    setTeamMessage(null);
-    try {
-      await apiUpdateTeamBrandKit(serverToken, selectedTeam.id, initialBrandKit);
-      await onRefreshTeams();
-      setTeamMessage(`Updated Brand Kit for ${selectedTeam.name}.`);
-    } catch (err) {
-      setTeamMessage(err instanceof Error ? err.message : 'Could not update team Brand Kit.');
-    } finally {
-      setTeamBusy(false);
     }
   };
 
@@ -1564,160 +1522,6 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </div>
       </form>
 
-      {/* Team Workspaces Manager */}
-      {isServerUser && (
-        <div className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215] space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
-                <Users className="h-4 w-4 text-zinc-500" />
-                Team Workspaces
-              </div>
-              <p className="mt-1 text-xs text-zinc-500">
-                Collaborate on shared folders, protected team cards, and Brand Kits. Multi-member workspaces start at {BUSINESS_TEAM_MEMBER_LIMIT} seats on Business ($24.99/mo) with paid seat expansion on the Teams page.
-              </p>
-            </div>
-
-            <form onSubmit={(e) => void handleCreateTeam(e)} className="flex items-center gap-2">
-              <input
-                type="text"
-                maxLength={48}
-                value={newTeamName}
-                onChange={(e) => setNewTeamName(e.target.value)}
-                placeholder="New team name..."
-                className="h-9 w-40 sm:w-48 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
-              />
-              <button
-                type="submit"
-                disabled={creatingTeam || !newTeamName.trim()}
-                className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#09090B] px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {creatingTeam ? '...' : 'Create Team'}
-              </button>
-            </form>
-          </div>
-
-          {teamMessage && (
-            <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-200">
-              {teamMessage}
-            </div>
-          )}
-
-          {teams.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-200 p-6 text-center text-xs text-zinc-500 dark:border-[#27272A]">
-              You are not in any team workspaces yet. Create a team above to organize shared folders and Brand Kits.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {teams.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTeamId(t.id)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      selectedTeamId === t.id
-                        ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
-                        : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300'
-                    }`}
-                  >
-                    {t.name} ({t.members.length}/{t.memberLimit ?? (t.isOfficial ? 25 : t.ownerPlan === 'business' ? BUSINESS_TEAM_MEMBER_LIMIT : 1)})
-                  </button>
-                ))}
-              </div>
-
-              {selectedTeam && (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-4 dark:border-[#27272A] dark:bg-[#09090B]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-zinc-950 dark:text-white tabular-nums">
-                      {selectedTeam.name} · Members ({selectedTeam.members.length} /{' '}
-                      {selectedTeam.memberLimit ??
-                        (selectedTeam.isOfficial
-                          ? 25
-                          : selectedTeam.ownerPlan === 'business'
-                            ? BUSINESS_TEAM_MEMBER_LIMIT
-                            : 1)}
-                      )
-                    </div>
-                    <button
-                      type="button"
-                      disabled={teamBusy}
-                      onClick={() => void handleSyncTeamBrandKit()}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-900 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#121215] dark:text-white cursor-pointer disabled:opacity-50"
-                    >
-                      <Palette className="h-3 w-3" />
-                      Apply My Brand Kit to Team
-                    </button>
-                  </div>
-
-                  <div className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white dark:divide-[#27272A] dark:border-[#27272A] dark:bg-[#121215]">
-                    {selectedTeam.members.map((m) => (
-                      <div
-                        key={m.userId}
-                        className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-medium text-zinc-950 dark:text-white">
-                            @{m.username}
-                          </span>
-                          <span className="ml-2 font-mono text-[10px] uppercase text-zinc-500">
-                            {m.role}
-                          </span>
-                        </div>
-                        {m.role !== 'owner' && (
-                          <button
-                            type="button"
-                            disabled={teamBusy}
-                            onClick={() => void handleRemoveMember(m.userId)}
-                            className="text-zinc-400 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
-                            aria-label={`Remove @${m.username}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  <form
-                    onSubmit={(e) => void handleInviteMember(e)}
-                    className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
-                  >
-                    <input
-                      type="text"
-                      value={inviteIdentifier}
-                      onChange={(e) => setInviteIdentifier(e.target.value)}
-                      placeholder="Invite by @username or email..."
-                      className="flex-1 min-h-[38px] rounded-lg border border-zinc-200 bg-white px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
-                    />
-                    <select
-                      value={inviteRole}
-                      onChange={(e) =>
-                        setInviteRole(e.target.value as 'editor' | 'viewer')
-                      }
-                      aria-label="Member role"
-                      className="min-h-[38px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#121215] dark:text-white"
-                    >
-                      <option value="editor">Editor</option>
-                      <option value="viewer">Viewer</option>
-                    </select>
-                    <button
-                      type="submit"
-                      disabled={teamBusy || !inviteIdentifier.trim()}
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg bg-[#09090B] px-3.5 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      Add Member
-                    </button>
-                  </form>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
       {isServerUser && (
         <section className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 dark:border-[#27272A] dark:bg-[#121215]">
           <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">Credit balance</h2>
@@ -1731,9 +1535,189 @@ export const AccountPage: React.FC<AccountPageProps> = ({
         </section>
       )}
 
+      {/* Customizable Mobile Bottom Navigation Bar */}
+      {isSignedIn && (() => {
+        const iconMap: Record<BottomNavItemId, React.ComponentType<{ className?: string }>> = {
+          studio: LayoutTemplate,
+          dashboard: LayoutDashboard,
+          explore: Globe,
+          credits: Coins,
+          account: User,
+          teams: Building2,
+          scratch: Ticket,
+          'close-friends': Users,
+          marketplace: Store,
+          'brand-kit': Palette,
+          feedback: MessageSquare,
+          changelog: Sparkles,
+          pricing: Tag,
+          admin: ShieldCheck,
+        };
+        const availableOptions = BOTTOM_NAV_OPTIONS.filter(
+          (opt) => !opt.ownerOnly || isOwner
+        );
+        const toggleOption = (id: BottomNavItemId) => {
+          const exists = bottomNavItems.includes(id);
+          if (exists) {
+            if (bottomNavItems.length <= MIN_BOTTOM_NAV_ITEMS) {
+              setBottomNavNotice(`Keep at least ${MIN_BOTTOM_NAV_ITEMS} buttons on the bar.`);
+              window.setTimeout(() => setBottomNavNotice(null), 2200);
+              return;
+            }
+            updateBottomNav(
+              bottomNavItems.filter((item) => item !== id),
+              'Bottom bar updated.'
+            );
+          } else {
+            if (bottomNavItems.length >= MAX_BOTTOM_NAV_ITEMS) {
+              setBottomNavNotice(`Maximum ${MAX_BOTTOM_NAV_ITEMS} buttons allowed — remove one first.`);
+              window.setTimeout(() => setBottomNavNotice(null), 2200);
+              return;
+            }
+            updateBottomNav([...bottomNavItems, id], 'Bottom bar updated.');
+          }
+        };
+        const moveItem = (index: number, delta: -1 | 1) => {
+          const target = index + delta;
+          if (target < 0 || target >= bottomNavItems.length) return;
+          const next = [...bottomNavItems];
+          const [moved] = next.splice(index, 1);
+          next.splice(target, 0, moved);
+          updateBottomNav(next, 'Button order saved.');
+        };
+        return (
+          <section className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215] space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Mobile Bottom Bar
+                </h2>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Choose {MIN_BOTTOM_NAV_ITEMS}–{MAX_BOTTOM_NAV_ITEMS} buttons and arrange their order on your phone&apos;s bottom navigation bar. Changes apply immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateBottomNav([...DEFAULT_BOTTOM_NAV_ITEMS], 'Reset to default buttons.')}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset default
+              </button>
+            </div>
+
+            {/* Live Preview + Reorder */}
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-[#27272A] dark:bg-[#09090B] space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500">
+                <span>Current bar ({bottomNavItems.length}/{MAX_BOTTOM_NAV_ITEMS})</span>
+                <span>Use arrows to reorder</span>
+              </div>
+              <div
+                className={`grid gap-2 ${
+                  bottomNavItems.length === 3
+                    ? 'grid-cols-3'
+                    : bottomNavItems.length === 4
+                      ? 'grid-cols-4'
+                      : 'grid-cols-5'
+                }`}
+              >
+                {bottomNavItems.map((id, idx) => {
+                  const opt = BOTTOM_NAV_OPTIONS.find((o) => o.id === id);
+                  const Icon = iconMap[id];
+                  return (
+                    <div
+                      key={id}
+                      className="flex flex-col items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-1.5 py-2.5 text-center dark:border-[#27272A] dark:bg-[#121215]"
+                    >
+                      <Icon className="h-4 w-4 text-zinc-900 dark:text-white" />
+                      <span className="w-full truncate text-[10px] font-semibold text-zinc-800 dark:text-zinc-200">
+                        {opt?.label || id}
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveItem(idx, -1)}
+                          aria-label={`Move ${opt?.label || id} left`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 dark:border-[#3F3F46] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <ArrowLeft className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === bottomNavItems.length - 1}
+                          onClick={() => moveItem(idx, 1)}
+                          aria-label={`Move ${opt?.label || id} right`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 disabled:opacity-30 dark:border-[#3F3F46] dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bottomNavItems.length <= MIN_BOTTOM_NAV_ITEMS}
+                          onClick={() => toggleOption(id)}
+                          aria-label={`Remove ${opt?.label || id} from bottom bar`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-zinc-200 text-zinc-500 hover:border-red-300 hover:text-red-600 disabled:opacity-30 dark:border-[#3F3F46] dark:text-zinc-400 dark:hover:border-red-500/40 dark:hover:text-red-400 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {bottomNavNotice && (
+              <p role="status" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                {bottomNavNotice}
+              </p>
+            )}
+
+            {/* Available shortcuts grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {availableOptions.map((opt) => {
+                const selected = bottomNavItems.includes(opt.id);
+                const Icon = iconMap[opt.id];
+                const atMax = !selected && bottomNavItems.length >= MAX_BOTTOM_NAV_ITEMS;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => toggleOption(opt.id)}
+                    aria-pressed={selected}
+                    className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                        : atMax
+                          ? 'border-zinc-200 bg-zinc-50 text-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-500'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-900 hover:border-zinc-400 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-100 dark:hover:border-zinc-600'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold">{opt.label}</span>
+                      <span
+                        className={`block truncate text-[11px] ${
+                          selected ? 'opacity-80' : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {opt.description}
+                      </span>
+                    </span>
+                    {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Password & Security Verification */}
       {isServerUser && (
         <form
+          ref={passwordSectionRef}
           onSubmit={(e) => void handlePasswordSubmit(e)}
           noValidate
           className="mt-6 sm:mt-8 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-7 dark:border-[#27272A] dark:bg-[#121215] space-y-5"
@@ -1761,6 +1745,13 @@ export const AccountPage: React.FC<AccountPageProps> = ({
               )}
             </button>
           </div>
+
+          {!hasPassword && (
+            <div className="rounded-xl border border-amber-300/70 bg-amber-50/75 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/25 dark:text-amber-100">
+              You don&apos;t have a password yet. Set one below so you can also sign in easily using{' '}
+              <span className="font-mono font-semibold">@{username || 'your username'}</span> and your password.
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {hasPassword && (
@@ -1790,6 +1781,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                 New Password
               </label>
               <input
+                ref={newPasswordInputRef}
                 id="acct-new-password"
                 type={showPasswords ? 'text' : 'password'}
                 value={newPassword}

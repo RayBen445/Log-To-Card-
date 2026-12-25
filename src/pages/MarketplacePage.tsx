@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Loader2, Sparkles, Store, Trash2, User } from 'lucide-react';
 import { CardPreview } from '../components/CardPreview';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import {
   apiDeleteTemplate,
   apiGetMarketplaceTemplates,
@@ -52,6 +53,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
   const [actionNotice, setActionNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteTemplate, setConfirmDeleteTemplate] = useState<CommunityTemplate | null>(null);
 
   useEffect(() => {
     apiGetMarketplaceTemplates()
@@ -120,14 +122,21 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
     });
   };
 
-  const handleDeleteTemplate = async (template: CommunityTemplate) => {
-    if (!serverToken || !window.confirm(`Delete “${template.name}” from the marketplace?`)) return;
+  const handleDeleteTemplate = (template: CommunityTemplate) => {
+    if (!serverToken) return;
+    setConfirmDeleteTemplate(template);
+  };
+
+  const confirmExecuteDeleteTemplate = async () => {
+    if (!serverToken || !confirmDeleteTemplate) return;
+    const template = confirmDeleteTemplate;
     setDeletingId(template.id);
     setActionError('');
     try {
       await apiDeleteTemplate(serverToken, template.id);
       setCommunityTemplates((current) => current.filter((item) => item.id !== template.id));
       setActionNotice('Your marketplace template was deleted.');
+      setConfirmDeleteTemplate(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not delete template.');
     } finally {
@@ -343,6 +352,20 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDeleteTemplate)}
+        title="Delete template"
+        description={
+          confirmDeleteTemplate
+            ? `Delete “${confirmDeleteTemplate.name}” from the marketplace?`
+            : ''
+        }
+        confirmLabel="Delete template"
+        tone="danger"
+        busy={Boolean(confirmDeleteTemplate && deletingId === confirmDeleteTemplate.id)}
+        onConfirm={() => void confirmExecuteDeleteTemplate()}
+        onCancel={() => setConfirmDeleteTemplate(null)}
+      />
     </section>
   );
 };

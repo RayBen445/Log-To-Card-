@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Download, Layers, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, Download, Layers, Loader2, Send } from 'lucide-react';
 import {
   BrandMark,
   getBrandMarkSvgMarkup,
@@ -70,6 +70,8 @@ interface DocsPageProps {
   onOpenCreatorProfile?: (username: string) => void;
   onOpenFeedback: () => void;
   onNavigateHome: () => void;
+  defaultEmail?: string;
+  onSupportDelivered?: () => void;
 }
 
 const NAV_GROUPS: {
@@ -109,10 +111,13 @@ export const DocsPage: React.FC<DocsPageProps> = ({
   onOpenCreatorProfile,
   onOpenFeedback,
   onNavigateHome,
+  defaultEmail,
+  onSupportDelivered,
 }) => {
-  const [supportEmail, setSupportEmail] = useState('');
+  const [supportEmail, setSupportEmail] = useState(defaultEmail || '');
   const [supportMsg, setSupportMsg] = useState('');
   const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportSending, setSupportSending] = useState(false);
   const [supportSent, setSupportSent] = useState(false);
   const [changelogs, setChangelogs] = useState<ChangelogRelease[]>(CHANGELOG_RELEASES);
   const [logoInk, setLogoInk] = useState<'#09090B' | '#FFFFFF'>('#09090B');
@@ -234,27 +239,41 @@ export const DocsPage: React.FC<DocsPageProps> = ({
       });
   }, [activeSection]);
 
+  useEffect(() => {
+    if (defaultEmail && !supportEmail) {
+      setSupportEmail(defaultEmail);
+    }
+  }, [defaultEmail, supportEmail]);
+
   const handleSupportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail.trim())) {
+    if (supportSending) return;
+    const trimmedEmail = supportEmail.trim();
+    const trimmedMsg = supportMsg.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setSupportError('Enter a valid email address.');
       return;
     }
-    if (supportMsg.trim().length < 8) {
+    if (trimmedMsg.length < 8) {
       setSupportError('Please include a short message (8+ characters).');
       return;
     }
     setSupportError(null);
+    setSupportSending(true);
     try {
       await apiSendSupportMessage({
-        email: supportEmail.trim(),
-        message: supportMsg.trim(),
+        email: trimmedEmail,
+        message: trimmedMsg,
       });
+      setSupportEmail(trimmedEmail);
       setSupportSent(true);
+      onSupportDelivered?.();
     } catch (err) {
       setSupportError(
         err instanceof Error ? err.message : 'Unable to send support message.'
       );
+    } finally {
+      setSupportSending(false);
     }
   };
 
@@ -1015,14 +1034,28 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                 Browse the Collective Feedback board
               </button>
               {supportSent ? (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-[#27272A] dark:bg-[#09090B]">
-                  <div className="flex items-center gap-2 font-medium text-zinc-950 dark:text-white">
-                    <Check className="h-4 w-4" />
+                <div
+                  role="status"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 dark:border-emerald-500/30 dark:bg-emerald-950/25"
+                >
+                  <div className="flex items-center gap-2 font-medium text-emerald-900 dark:text-emerald-200">
+                    <Check className="h-4 w-4 shrink-0" />
                     Message received
                   </div>
-                  <p className="mt-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-                    We will reply to {supportEmail} within one business day.
+                  <p className="mt-1.5 text-xs text-emerald-800/90 dark:text-emerald-200/80">
+                    Your message was sent to support. We will reply to {supportEmail} within one business day.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupportSent(false);
+                      setSupportMsg('');
+                      setSupportError(null);
+                    }}
+                    className="mt-4 inline-flex min-h-[36px] items-center rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-50 dark:border-emerald-500/40 dark:bg-[#09090B] dark:text-emerald-100 dark:hover:bg-emerald-950/50 cursor-pointer"
+                  >
+                    Send another message
+                  </button>
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleSupportSubmit(e)} noValidate className="space-y-4">
@@ -1036,10 +1069,14 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                     <input
                       id="doc-support-email"
                       type="email"
+                      disabled={supportSending}
                       value={supportEmail}
-                      onChange={(e) => setSupportEmail(e.target.value)}
+                      onChange={(e) => {
+                        setSupportEmail(e.target.value);
+                        if (supportError) setSupportError(null);
+                      }}
                       placeholder="you@domain.com"
-                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]"
+                      className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-950 disabled:opacity-60 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]"
                     />
                   </div>
                   <div>
@@ -1052,22 +1089,41 @@ export const DocsPage: React.FC<DocsPageProps> = ({
                     <textarea
                       id="doc-support-msg"
                       rows={4}
+                      disabled={supportSending}
                       value={supportMsg}
-                      onChange={(e) => setSupportMsg(e.target.value)}
+                      onChange={(e) => {
+                        setSupportMsg(e.target.value);
+                        if (supportError) setSupportError(null);
+                      }}
                       placeholder="How can we help?"
-                      className="w-full resize-none rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]"
+                      className="w-full resize-none rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-sm text-zinc-950 disabled:opacity-60 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA]"
                     />
                   </div>
                   {supportError && (
-                    <p className="text-xs font-medium text-zinc-950 dark:text-white">
-                      {supportError}
-                    </p>
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-500/30 dark:bg-red-950/30 dark:text-red-300"
+                    >
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{supportError}</span>
+                    </div>
                   )}
                   <button
                     type="submit"
-                    className="w-full sm:w-auto min-h-[44px] rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                    disabled={supportSending}
+                    className="inline-flex w-full sm:w-auto min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-70 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
                   >
-                    Send Message
+                    {supportSending ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Sending...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4" />
+                        Send Message
+                      </>
+                    )}
                   </button>
                 </form>
               )}

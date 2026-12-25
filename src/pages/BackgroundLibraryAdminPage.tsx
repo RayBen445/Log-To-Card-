@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eye, EyeOff, ImagePlus, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import {
   apiCreateBackground,
   apiDeleteBackground,
@@ -38,6 +40,7 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<BackgroundLibraryItem | null>(null);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<BackgroundLibraryItem | null>(null);
   const categories = Array.from(new Set(items.map((item) => item.category))).sort((a, b) => a.localeCompare(b));
   const uploadCategoryOptions = Array.from(new Set([...categories, 'Uncategorized']));
   const visibleItems = categoryFilter === 'All categories'
@@ -138,8 +141,13 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
     }
   };
 
-  const handleDelete = async (item: BackgroundLibraryItem) => {
-    if (!window.confirm(`Delete “${item.title}” from the Background Library? Cards using it will no longer display the image.`)) return;
+  const handleDelete = (item: BackgroundLibraryItem) => {
+    setPendingDeleteItem(item);
+  };
+
+  const executeDeleteItem = async () => {
+    if (!pendingDeleteItem) return;
+    const item = pendingDeleteItem;
     setBusyId(item.id);
     setError('');
     try {
@@ -148,6 +156,7 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
       await apiDeleteBackground(token, item.id);
       setItems((current) => current.filter((entry) => entry.id !== item.id));
       setNotice('Background deleted.');
+      setPendingDeleteItem(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete background.');
     } finally {
@@ -178,12 +187,18 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
           <input required maxLength={160} value={altText} onChange={(event) => setAltText(event.target.value)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]" />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">Category / folder
-          <select value={category} onChange={(event) => setCategory(event.target.value)} className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]">
+          <AppSelect
+            aria-label="Category / folder"
+            menuTitle="Category / folder"
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+            className="min-h-10 rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm dark:border-[#27272A] dark:bg-[#09090B]"
+          >
             {uploadCategoryOptions.map((option) => (
               <option key={option} value={option}>{option}</option>
             ))}
             <option value="__create__">Create a new category…</option>
-          </select>
+          </AppSelect>
         </label>
         {category === '__create__' && (
           <label className="flex flex-col gap-1 text-xs font-medium text-zinc-700 dark:text-zinc-300">New category name
@@ -258,6 +273,20 @@ export const BackgroundLibraryAdminPage: React.FC<BackgroundLibraryAdminPageProp
         </>
       )}
       <input ref={replaceInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Choose replacement background image" onChange={(event) => void handleReplace(event.target.files?.[0])} />
+      <ConfirmDialog
+        open={Boolean(pendingDeleteItem)}
+        title="Delete background"
+        description={
+          pendingDeleteItem
+            ? `Delete “${pendingDeleteItem.title}” from the Background Library? Cards using it will no longer display the image.`
+            : ''
+        }
+        confirmLabel="Delete background"
+        tone="danger"
+        busy={Boolean(pendingDeleteItem && busyId === pendingDeleteItem.id)}
+        onConfirm={() => void executeDeleteItem()}
+        onCancel={() => setPendingDeleteItem(null)}
+      />
     </section>
   );
 };

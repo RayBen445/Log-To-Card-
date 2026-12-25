@@ -31,6 +31,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { CardFullScreenModal } from '../components/CardFullScreenModal';
 import { CardSnapshotImage } from '../components/CardSnapshotImage';
 import { EmbedCodeModal } from '../components/EmbedCodeModal';
@@ -685,8 +686,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {teams.length > 0 && (
-            <select
+            <AppSelect
               aria-label="Active workspace"
+              menuTitle="Active workspace"
               value={activeTeamId || ''}
               onChange={(e) => {
                 setActiveFolderId('all');
@@ -701,7 +703,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   Team: {t.name}
                 </option>
               ))}
-            </select>
+            </AppSelect>
           )}
           <button
             type="button"
@@ -1237,19 +1239,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <>
                       {folders.length > 0 && (
                         <div className="flex min-w-0 items-center gap-1.5">
-                          <select
+                          <AppSelect
                             aria-label="Move selected cards to folder"
+                            menuTitle="Move selected cards to folder"
                             value={bulkFolderId}
                             disabled={bulkManaging || bulkExporting}
                             onChange={(event) => setBulkFolderId(event.target.value)}
-                            className="min-h-[36px] min-w-0 max-w-36 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200"
+                            className="min-h-[36px] min-w-0 max-w-40 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 dark:border-[#27272A] dark:bg-[#121215] dark:text-zinc-200"
                           >
                             <option value="__choose__">Move to…</option>
                             <option value="">Unfiled</option>
                             {folders.map((folder) => (
                               <option key={folder.id} value={folder.id}>{folder.name}</option>
                             ))}
-                          </select>
+                          </AppSelect>
                           <button
                             type="button"
                             disabled={bulkFolderId === '__choose__' || bulkManaging || bulkExporting}
@@ -1290,10 +1293,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             />
           </div>
 
-          <select
+          <AppSelect
             value={themeFilter}
             onChange={(e) => setThemeFilter(e.target.value as CardThemeId | 'all')}
             aria-label="Filter by theme"
+            menuTitle="Filter by theme"
             className="min-h-[40px] rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-[#27272A] dark:bg-[#121215] dark:text-[#FAFAFA] dark:focus:border-white cursor-pointer"
           >
             <option value="all">All themes (16)</option>
@@ -1302,7 +1306,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {t.name}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </div>
       </div>
 
@@ -1454,8 +1458,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       >
                         Folder
                       </label>
-                      <select
+                      <AppSelect
                         id={`card-folder-${item.id}`}
+                        menuTitle="Move card to folder"
                         value={item.folderId || ''}
                         disabled={isBusy || isViewer}
                         onChange={(e) => {
@@ -1466,7 +1471,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             () => onAssignFolder(item.id, folderId)
                           );
                         }}
-                        className="min-h-[34px] max-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] cursor-pointer disabled:cursor-not-allowed"
+                        className="min-h-[34px] max-w-[170px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 disabled:opacity-50 dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] cursor-pointer disabled:cursor-not-allowed"
                       >
                         <option value="">Unfiled</option>
                         {folders.map((f) => (
@@ -1474,7 +1479,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             {f.name}
                           </option>
                         ))}
-                      </select>
+                      </AppSelect>
                     </div>
                   )}
 
@@ -1485,8 +1490,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     >
                       Visibility
                     </label>
-                    <select
+                    <AppSelect
                       id={`card-visibility-${item.id}`}
+                      menuTitle="Card visibility"
                       value={item.visibility || 'private'}
                       disabled={isBusy || isViewer}
                       onChange={(event) => {
@@ -1513,7 +1519,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <option value="early_access">Early Access</option>
                         </>
                       )}
-                    </select>
+                    </AppSelect>
                   </div>
                 </div>
 

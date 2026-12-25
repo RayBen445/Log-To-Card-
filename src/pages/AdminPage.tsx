@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { AppSelect } from '../components/AppSelect';
 import { OwnerCreditsAdmin } from '../components/OwnerCreditsAdmin';
 import { OwnerModerationPanel } from '../components/OwnerModerationPanel';
 import { OwnerOfficialAccountPanel } from '../components/OwnerOfficialAccountPanel';
@@ -441,8 +442,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   >
                     Audience
                   </label>
-                  <select
+                  <AppSelect
                     id="announcement-audience"
+                    menuTitle="Announcement audience"
                     value={announcementTarget}
                     onChange={(event) =>
                       setAnnouncementTarget(event.target.value as 'all' | 'users')
@@ -451,7 +453,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   >
                     {isPrimaryOwner && <option value="all">All users</option>}
                     <option value="users">Selected users</option>
-                  </select>
+                  </AppSelect>
                 </div>
                 {announcementTarget === 'users' && (
                   <div>

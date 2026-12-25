@@ -36,6 +36,11 @@ import { apiGetNotifications, apiMarkNotificationsRead } from '../services/credi
 import { UserNotification, WorkspacePlanTier } from '../types/credits';
 import { BrandLogo as BrandLogoLockup } from './BrandLogo';
 import { MOTION_EASE, MOTION_FAST, MOTION_SPRING } from './MotionPrimitives';
+import {
+  BOTTOM_NAV_UPDATED_EVENT,
+  BottomNavItemId,
+  loadBottomNavItems,
+} from '../utils/bottomNav';
 
 interface NavbarProps {
   isDark: boolean;
@@ -54,6 +59,7 @@ interface NavbarProps {
   onToggleTheme: () => void;
   onNavigateHomeSection: (sectionId?: string) => void;
   onNavigatePage: (page: AppPage) => void;
+  onNavigateAccountPassword?: () => void;
   onOpenDocs: () => void;
   onSignOut: () => Promise<void>;
 }
@@ -75,6 +81,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleTheme,
   onNavigateHomeSection,
   onNavigatePage,
+  onNavigateAccountPassword,
   onOpenDocs,
   onSignOut,
 }) => {
@@ -90,6 +97,23 @@ export const Navbar: React.FC<NavbarProps> = ({
   const notificationsRequestRef = useRef(false);
   const notificationsRevisionRef = useRef(0);
   const lastScrollY = useRef(0);
+  const [bottomNavItems, setBottomNavItems] = useState<BottomNavItemId[]>(() =>
+    loadBottomNavItems(isOwner)
+  );
+
+  useEffect(() => {
+    setBottomNavItems(loadBottomNavItems(isOwner));
+  }, [isOwner]);
+
+  useEffect(() => {
+    const sync = () => setBottomNavItems(loadBottomNavItems(isOwner));
+    window.addEventListener(BOTTOM_NAV_UPDATED_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(BOTTOM_NAV_UPDATED_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, [isOwner]);
 
   const refreshNotifications = useCallback(async () => {
     if (!isSignedIn || notificationsRequestRef.current) return;
@@ -801,6 +825,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
                           {new Date(notification.createdAtMs).toLocaleString()}
                         </p>
+                        {(notification.type === 'account_security' ||
+                          notification.referenceId === 'set_password_reminder') &&
+                          onNavigateAccountPassword && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!notification.read) {
+                                  void markNotificationRead(notification.id);
+                                }
+                                setNotificationsOpen(false);
+                                onNavigateAccountPassword();
+                              }}
+                              className="mt-2 inline-flex min-h-8 items-center rounded-md bg-zinc-950 px-2.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                            >
+                              Set password
+                            </button>
+                          )}
                       </div>
                       {!notification.read && (
                         <button
@@ -1053,119 +1094,92 @@ export const Navbar: React.FC<NavbarProps> = ({
               : 'translate-y-full pointer-events-none'
           }`}
         >
-          <div className="grid grid-cols-5 h-14">
-            <button
-              type="button"
-              onClick={() => onNavigatePage('studio')}
-              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-                currentPage === 'studio'
-                  ? 'text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              {currentPage === 'studio' && (
-                <motion.span
-                  layoutId="mobile-bottom-active-bar"
-                  transition={MOTION_SPRING}
-                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
-                />
-              )}
-              <LayoutTemplate className="h-[18px] w-[18px] shrink-0" />
-              <span className="truncate">Studio</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigatePage('dashboard')}
-              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-                currentPage === 'dashboard'
-                  ? 'text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              {currentPage === 'dashboard' && (
-                <motion.span
-                  layoutId="mobile-bottom-active-bar"
-                  transition={MOTION_SPRING}
-                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
-                />
-              )}
-              <LayoutDashboard className="h-[18px] w-[18px] shrink-0" />
-              <span className="truncate">Dashboard</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigatePage('explore')}
-              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-                currentPage === 'explore' || currentPage === 'profile'
-                  ? 'text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              {(currentPage === 'explore' || currentPage === 'profile') && (
-                <motion.span
-                  layoutId="mobile-bottom-active-bar"
-                  transition={MOTION_SPRING}
-                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
-                />
-              )}
-              <Globe className="h-[18px] w-[18px] shrink-0" />
-              <span className="truncate">Explore</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigatePage('credits')}
-              aria-label={
-                currentPage === 'dashboard'
-                  ? 'Open Credits'
-                  : `Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`
-              }
-              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-                currentPage === 'credits'
-                  ? 'text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              {currentPage === 'credits' && (
-                <motion.span
-                  layoutId="mobile-bottom-active-bar"
-                  transition={MOTION_SPRING}
-                  className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
-                />
-              )}
-              <Coins className="h-[18px] w-[18px] shrink-0" />
-              <span className="truncate">
-                {currentPage === 'dashboard'
-                  ? 'Credits'
-                  : unlimitedCreditsEnabled
-                  ? '∞ credits'
-                  : creditBalance !== null
-                    ? `${creditBalance} cr`
-                    : 'Credits'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigatePage('account')}
-              className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
-                currentPage === 'account'
-                  ? 'text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              {currentPage === 'account' && (
-                <motion.span
-                  layoutId="mobile-bottom-active-bar"
-                  transition={MOTION_SPRING}
-                  className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
-                />
-              )}
-              <User className="h-[18px] w-[18px] shrink-0" />
-              <span className="truncate">Account</span>
-            </button>
+          <div
+            className={`grid h-14 ${
+              bottomNavItems.length === 3
+                ? 'grid-cols-3'
+                : bottomNavItems.length === 4
+                  ? 'grid-cols-4'
+                  : 'grid-cols-5'
+            }`}
+          >
+            {bottomNavItems.map((itemId) => {
+              const isActive =
+                itemId === 'explore'
+                  ? currentPage === 'explore' || currentPage === 'profile'
+                  : itemId === 'teams'
+                    ? currentPage === 'teams' || currentPage === 'team-profile'
+                    : itemId === 'admin'
+                      ? currentPage === 'admin' ||
+                        currentPage === 'inbox' ||
+                        currentPage === 'background-admin'
+                      : currentPage === itemId;
+              const config: Record<
+                BottomNavItemId,
+                { label: string; ariaLabel?: string; Icon: React.ComponentType<{ className?: string }> }
+              > = {
+                studio: { label: 'Studio', Icon: LayoutTemplate },
+                dashboard: { label: 'Dashboard', Icon: LayoutDashboard },
+                explore: { label: 'Explore', Icon: Globe },
+                credits: {
+                  label:
+                    currentPage === 'dashboard'
+                      ? 'Credits'
+                      : unlimitedCreditsEnabled
+                        ? '∞ credits'
+                        : creditBalance !== null
+                          ? `${creditBalance} cr`
+                          : 'Credits',
+                  ariaLabel:
+                    currentPage === 'dashboard'
+                      ? 'Open Credits'
+                      : `Credits: ${unlimitedCreditsEnabled ? 'unlimited' : creditBalance ?? (loadingCredits ? 'loading' : 'unavailable')} remaining`,
+                  Icon: Coins,
+                },
+                account: { label: 'Account', Icon: User },
+                teams: { label: 'Teams', Icon: Building2 },
+                scratch: { label: 'Scratch', Icon: Ticket },
+                'close-friends': { label: 'Friends', Icon: Users },
+                marketplace: { label: 'Templates', Icon: Store },
+                'brand-kit': { label: 'Brand Kit', Icon: Palette },
+                feedback: { label: 'Feedback', Icon: MessageSquare },
+                changelog: { label: 'Updates', Icon: Sparkles },
+                pricing: { label: 'Pricing', Icon: Tag },
+                admin: { label: 'Admin', Icon: ShieldCheck },
+              };
+              const { label, ariaLabel, Icon } = config[itemId];
+              return (
+                <button
+                  key={itemId}
+                  type="button"
+                  onClick={() => onNavigatePage(itemId)}
+                  aria-label={ariaLabel}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 min-h-[44px] px-1 text-[10px] font-medium transition-colors cursor-pointer ${
+                    isActive
+                      ? 'text-zinc-950 dark:text-white font-semibold'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="mobile-bottom-active-bar"
+                      transition={MOTION_SPRING}
+                      className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-zinc-950 dark:bg-white"
+                    />
+                  )}
+                  <span className="relative">
+                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                    {itemId === 'admin' && unreadOwnerCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-1.5 -top-1 h-2 w-2 rounded-full bg-red-600"
+                      />
+                    )}
+                  </span>
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
       )}

@@ -208,6 +208,7 @@ function MainApp() {
     tone: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [passwordBannerDismissed, setPasswordBannerDismissed] = useState(false);
   const verifiedPaystackRefsRef = useRef<Set<string>>(new Set());
   const oauthAutoSyncAttemptedRef = useRef<Set<string>>(new Set());
 
@@ -241,6 +242,10 @@ function MainApp() {
     setShowFeedbackNudge(false);
     setShowProAccessNotice(false);
   }, [route.page, route.docSection]);
+
+  useEffect(() => {
+    setPasswordBannerDismissed(false);
+  }, [serverUser?.id]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -297,12 +302,14 @@ function MainApp() {
         creditsCode?: string;
         shareCardId?: string;
         exploreFilter?: 'recent' | 'scratch' | 'releases' | 'liked' | 'remixed' | 'bookmarks';
+        focusPassword?: boolean;
       }
     ) => {
       let targetPath = '/';
       if (page === 'studio') targetPath = '/studio';
       else if (page === 'signin') targetPath = '/signin';
       else if (page === 'signup') targetPath = '/signup';
+      else if (page === 'recover') targetPath = '/recover';
       else if (page === 'explore') {
         targetPath = options?.exploreFilter
           ? `/explore?tab=${options.exploreFilter}`
@@ -334,7 +341,9 @@ function MainApp() {
             : '/admin';
       } else if (page === 'background-admin') targetPath = '/admin?tab=backgrounds';
       else if (page === 'dashboard') targetPath = '/dashboard';
-      else if (page === 'account') targetPath = '/account';
+      else if (page === 'account') {
+        targetPath = options?.focusPassword ? '/account?focus=password' : '/account';
+      }
       else if (page === 'credits') {
         targetPath = options?.creditsCode
           ? `/credits?code=${encodeURIComponent(options.creditsCode)}`
@@ -382,6 +391,7 @@ function MainApp() {
         scratchRedeemReward: page === 'scratch' ? options?.redeemReward : undefined,
         creditsCode: page === 'credits' ? options?.creditsCode : undefined,
         shareCardId: page === 'shared-card' ? options?.shareCardId : undefined,
+        focusPassword: page === 'account' ? options?.focusPassword : undefined,
       });
 
       if (options?.scrollToId) {
@@ -1055,10 +1065,10 @@ function MainApp() {
   };
 
   const handleGoogleSignIn = async (acceptedLegalDocuments = false) => {
+    const cred = await signInWithPopup(auth, googleProvider);
     window.localStorage.removeItem('logtocard_server_token');
     setServerToken(null);
     setServerUser(null);
-    const cred = await signInWithPopup(auth, googleProvider);
     if (cred.user.emailVerified) {
       const ws = await ensureUserWorkspace(cred.user);
       setFbWorkspace({ plan: ws.plan, customWatermark: ws.customWatermark });
@@ -1575,6 +1585,7 @@ function MainApp() {
         onToggleTheme={handleToggleTheme}
         onNavigateHomeSection={(sec) => navigate('home', { scrollToId: sec })}
         onNavigatePage={(p) => navigate(p)}
+        onNavigateAccountPassword={() => navigate('account', { focusPassword: true })}
         onOpenDocs={() => navigate('docs', { docSection: 'docs' })}
         onSignOut={handleSignOut}
       />
@@ -1585,6 +1596,43 @@ function MainApp() {
         }`}
       >
         <main className="relative flex-1 w-full min-w-0 liquid-ambient-canvas">
+          {isSignedIn &&
+            serverToken &&
+            serverUser &&
+            serverUser.hasPassword === false &&
+            !passwordBannerDismissed &&
+            route.page !== 'account' &&
+            route.page !== 'signin' &&
+            route.page !== 'signup' &&
+            route.page !== 'recover' && (
+              <div className="mx-auto w-full max-w-6xl px-4 pt-3 sm:px-6">
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/85 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-100"
+                >
+                  <p className="min-w-0 flex-1 leading-relaxed">
+                    Signed in without a backup password — set a password in Account so you can also sign in with{' '}
+                    <span className="font-mono font-semibold">@{serverUser.username}</span>.
+                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate('account', { focusPassword: true })}
+                      className="inline-flex min-h-8 items-center rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 cursor-pointer"
+                    >
+                      Set Password
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPasswordBannerDismissed(true)}
+                      className="inline-flex min-h-8 items-center rounded-lg px-2 text-xs font-medium text-amber-900/75 hover:text-amber-950 dark:text-amber-200/80 dark:hover:text-white cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           <PageTransition key={routeViewKey}>
           {/* Public Landing Page — Accessible Signed Out & Signed In */}
           {route.page === 'home' && (
@@ -1726,11 +1774,13 @@ function MainApp() {
               />
             ))}
 
-          {(route.page === 'signin' || route.page === 'signup') && (
+          {(route.page === 'signin' || route.page === 'signup' || route.page === 'recover') && (
             <AuthPage
               mode={route.page}
+              recoveryToken={route.recoveryToken}
               onSwitchMode={(next) => navigate(next)}
               onNavigateHome={() => navigate('home')}
+              onOpenSupport={() => navigate('docs', { docSection: 'support' })}
               onAuthComplete={() => navigate('studio')}
               onGoogleSignIn={handleGoogleSignIn}
               onEmailFirebaseFallbackSignIn={handleEmailFirebaseFallbackSignIn}
@@ -2025,6 +2075,7 @@ function MainApp() {
               isServerUser={Boolean(serverUser)}
               serverToken={serverToken}
               hasPassword={Boolean(serverUser?.hasPassword)}
+              focusPassword={Boolean(route.focusPassword)}
               userLabel={userLabel}
               email={serverUser ? serverUser.email : fbUser?.email || null}
               fullName={serverUser ? serverUser.fullName : fbUser?.displayName || ''}
@@ -2037,6 +2088,7 @@ function MainApp() {
               featuredCardIds={serverUser?.featuredCardIds}
               isVerified={Boolean(serverUser?.isVerified)}
               isOfficialAccount={serverUser?.username.toLowerCase() === 'logtocard'}
+              isOwner={hasConsoleAccess}
               preferredCardBadge={serverUser?.preferredCardBadge ?? null}
               affiliatedTeamId={serverUser?.affiliatedTeamId ?? null}
               affiliatedTeamIds={serverUser?.affiliatedTeamIds}
@@ -2054,7 +2106,6 @@ function MainApp() {
               storageLimit={activeStorageLimit}
               storageStatus={storageStatus}
               teams={teams}
-              onRefreshTeams={refreshTeams}
               onNavigateCreatorProfile={(username) =>
                 navigate('profile', { username })
               }
@@ -2088,6 +2139,10 @@ function MainApp() {
               }
               onOpenFeedback={() => navigate('feedback')}
               onNavigateHome={() => navigate(isSignedIn ? 'studio' : 'home')}
+              defaultEmail={serverUser?.email || undefined}
+              onSupportDelivered={() => {
+                void refreshOwnerUnreadCount();
+              }}
             />
           )}
           </PageTransition>
