@@ -16,6 +16,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ChangelogRelease } from '../data/changelogs';
 import type { UserRole } from '../types/roles';
+import type { BottomNavItemId } from '../utils/bottomNav';
 import {
   BackgroundLibraryItem,
   BrandKitConfig,
@@ -232,6 +233,7 @@ export interface ServerUser {
   provider: 'local' | 'kontyra' | 'google';
   hasPassword?: boolean;
   themePreference?: 'light' | 'dark';
+  bottomNavItems?: BottomNavItemId[];
   plan: WorkspacePlanTier;
   basePlan?: WorkspacePlanTier;
   proTrialExpiresAtMs?: number;
@@ -869,6 +871,7 @@ export async function apiUpdateAccount(
     affiliatedTeamIds?: string[];
     plan?: WorkspacePlanTier;
     themePreference?: 'light' | 'dark';
+    bottomNavItems?: BottomNavItemId[];
     customWatermark?: string;
     brandKit?: BrandKitConfig;
   }
@@ -2395,7 +2398,7 @@ export async function apiCommentFeedback(
 export async function apiSendDirectFeedbackMessage(
   token: string,
   payload: { title: string; category: string; description: string }
-): Promise<{ ok: boolean; id: string; deliveredTo: string }> {
+): Promise<{ ok: boolean; id: string }> {
   const res = await fetch('/api/feedback/direct', {
     method: 'POST',
     headers: {
@@ -2404,19 +2407,19 @@ export async function apiSendDirectFeedbackMessage(
     },
     body: JSON.stringify(payload),
   });
-  return parseApiResponse<{ ok: boolean; id: string; deliveredTo: string }>(res);
+  return parseApiResponse<{ ok: boolean; id: string }>(res);
 }
 
 export async function apiSendSupportMessage(payload: {
   email: string;
   message: string;
-}): Promise<{ ok: boolean; id: string; deliveredTo: string }> {
+}): Promise<{ ok: boolean; id: string }> {
   const res = await fetch('/api/support', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  return parseApiResponse<{ ok: boolean; id: string; deliveredTo: string }>(res);
+  return parseApiResponse<{ ok: boolean; id: string }>(res);
 }
 
 export interface MySupportMessage {

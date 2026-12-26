@@ -56,6 +56,13 @@ import {
   normalizeCardTextLayers,
 } from '../src/types/card.ts';
 import {
+  BOTTOM_NAV_OPTIONS,
+  MAX_BOTTOM_NAV_ITEMS,
+  MIN_BOTTOM_NAV_ITEMS,
+  normalizeBottomNavItems,
+  type BottomNavItemId,
+} from '../src/utils/bottomNav.ts';
+import {
   CARD_CREATE_COST,
   chargeUserCredits,
   createNotification,
@@ -1935,6 +1942,9 @@ function toPublicUser(
       user.themePreference === 'light' || user.themePreference === 'dark'
         ? user.themePreference
         : undefined,
+    bottomNavItems: Array.isArray(user.bottomNavItems)
+      ? normalizeBottomNavItems(user.bottomNavItems, resolveUserRole(user) !== 'user')
+      : undefined,
     creditsBalance: typeof user.creditsBalance === 'number' ? user.creditsBalance : 30,
     promoCreditsBalance:
       typeof user.promoCreditsBalance === 'number' ? user.promoCreditsBalance : undefined,
@@ -3722,6 +3732,52 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           }
           nextThemePreference = body['themePreference'];
         }
+        let nextBottomNavItems = current.bottomNavItems;
+        if (Object.hasOwn(body, 'bottomNavItems')) {
+          const rawNav = body['bottomNavItems'];
+          if (!Array.isArray(rawNav)) {
+            return {
+              errorStatus: 400,
+              error: 'Bottom navigation items must be a list.',
+            } as const;
+          }
+          const validNavIds = new Set<string>(BOTTOM_NAV_OPTIONS.map((opt) => opt.id));
+          const staffOnlyNavIds = new Set<string>(
+            BOTTOM_NAV_OPTIONS.filter((opt) => opt.ownerOnly).map((opt) => opt.id)
+          );
+          const hasStaffRole = resolveUserRole(current) !== 'user';
+          const seenNav = new Set<BottomNavItemId>();
+          const validatedNav: BottomNavItemId[] = [];
+          for (const entry of rawNav) {
+            if (typeof entry !== 'string' || !validNavIds.has(entry)) {
+              return {
+                errorStatus: 400,
+                error: 'Invalid bottom navigation item.',
+              } as const;
+            }
+            if (staffOnlyNavIds.has(entry) && !hasStaffRole) {
+              return {
+                errorStatus: 403,
+                error: 'Admin shortcut is only available to staff accounts.',
+              } as const;
+            }
+            const id = entry as BottomNavItemId;
+            if (!seenNav.has(id)) {
+              seenNav.add(id);
+              validatedNav.push(id);
+            }
+          }
+          if (
+            validatedNav.length < MIN_BOTTOM_NAV_ITEMS ||
+            validatedNav.length > MAX_BOTTOM_NAV_ITEMS
+          ) {
+            return {
+              errorStatus: 400,
+              error: `Choose between ${MIN_BOTTOM_NAV_ITEMS} and ${MAX_BOTTOM_NAV_ITEMS} bottom navigation items.`,
+            } as const;
+          }
+          nextBottomNavItems = validatedNav;
+        }
         const nextBio =
 
           typeof body['bio'] === 'string'
@@ -3947,6 +4003,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           username: nextUsername,
           fullName: nextFullName,
           themePreference: nextThemePreference,
+          bottomNavItems: nextBottomNavItems,
           bio: nextBio,
           profilePhotoUrl: nextProfilePhotoUrl,
           coverPhotoUrl: nextCoverPhotoUrl,
@@ -8394,7 +8451,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return created;
       });
 
-      res.status(201).json({ item, deliveredTo: OWNER_FEEDBACK_EMAIL });
+      res.status(201).json({ item });
     }
   );
 
@@ -8448,7 +8505,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         store.ownerMessages.unshift(msg);
         return msg;
       });
-      res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
+      res.status(201).json({ ok: true, id: ownerMessage.id });
     }
   );
 
@@ -8487,7 +8544,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       store.ownerMessages.unshift(msg);
       return msg;
     });
-    res.status(201).json({ ok: true, id: ownerMessage.id, deliveredTo: OWNER_FEEDBACK_EMAIL });
+    res.status(201).json({ ok: true, id: ownerMessage.id });
   });
 
   app.get(

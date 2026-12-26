@@ -161,11 +161,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
             Feature Requests &amp; Feedback
           </h1>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Vote on upcoming Studio tools, suggest themes, or send a direct message routed straight to{' '}
-            <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200">
-              oladoyeheritage445@gmail.com
-            </span>
-            .
+            Vote on upcoming Studio tools, suggest themes, or send a direct message straight to the founder&apos;s inbox.
           </p>
         </div>
 
@@ -225,7 +221,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
           <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
             <Mail className="h-3.5 w-3.5" />
             <span>
-              Delivered as a message to founder account oladoyeheritage445@gmail.com
+              Delivered privately to the founder&apos;s in-app inbox.
             </span>
           </div>
 
@@ -344,7 +340,7 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
             No public feedback posts yet.
           </p>
           <p className="mt-1 text-xs text-zinc-500">
-            Submit a feature idea or direct message—everything is routed straight to oladoyeheritage445@gmail.com.
+            Submit a feature idea or direct message—everything goes straight to the team&apos;s inbox.
           </p>
         </div>
       ) : (

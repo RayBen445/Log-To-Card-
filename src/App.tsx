@@ -120,6 +120,12 @@ import {
   TeamWorkspace,
 } from './types/card';
 import { AdminTab, AppPage, ClipQueryParams, DocPageId, ParsedRoute, parsePathname } from './types/routes';
+import {
+  BOTTOM_NAV_STORAGE_KEY,
+  BottomNavItemId,
+  loadBottomNavItems,
+  saveBottomNavItems,
+} from './utils/bottomNav';
 import { registerAllStoredCustomFonts } from './utils/customFonts';
 import { renderCardPngForUpload, renderCardToDataUrl } from './utils/exportCardPng';
 
@@ -139,6 +145,7 @@ function MainApp() {
   const quoteInputRef = useRef<HTMLTextAreaElement | null>(null);
   const localThemePreferenceRef = useRef(true);
   const themeSyncSequenceRef = useRef(0);
+  const bottomNavSyncSequenceRef = useRef(0);
 
   const [route, setRoute] = useState<ParsedRoute>(() => {
     if (typeof window === 'undefined') return { page: 'home', docSection: 'docs' };
@@ -289,6 +296,30 @@ function MainApp() {
         // Keep the local theme if account preference sync is temporarily unavailable.
       });
   }, [serverToken, serverUser?.id, serverUser?.themePreference]);
+
+  useEffect(() => {
+    if (!serverUser) return;
+    const canUseAdminShortcut = hasStaffAccess(resolveEffectiveRole(serverUser));
+    if (Array.isArray(serverUser.bottomNavItems) && serverUser.bottomNavItems.length > 0) {
+      saveBottomNavItems(serverUser.bottomNavItems, canUseAdminShortcut);
+      return;
+    }
+    if (!serverToken || typeof window === 'undefined') return;
+    if (!window.localStorage.getItem(BOTTOM_NAV_STORAGE_KEY)) return;
+
+    const sequence = ++bottomNavSyncSequenceRef.current;
+    const localItems = loadBottomNavItems(canUseAdminShortcut);
+    void apiUpdateAccount(serverToken, { bottomNavItems: localItems })
+      .then((updatedUser) => {
+        if (sequence !== bottomNavSyncSequenceRef.current) return;
+        setServerUser((current) =>
+          current?.id === updatedUser.id ? updatedUser : current
+        );
+      })
+      .catch(() => {
+        // Keep the local bottom bar if account preference sync is temporarily unavailable.
+      });
+  }, [serverToken, serverUser?.id, serverUser?.bottomNavItems]);
 
   useEffect(() => {
     void registerAllStoredCustomFonts();
@@ -1495,6 +1526,19 @@ function MainApp() {
     setServerUser(updated);
   };
 
+  const handleSaveBottomNavItems = async (items: BottomNavItemId[]) => {
+    const normalized = saveBottomNavItems(items, hasConsoleAccess);
+    if (!serverToken || !serverUser) return;
+    const sequence = ++bottomNavSyncSequenceRef.current;
+    const updated = await apiUpdateAccount(serverToken, {
+      bottomNavItems: normalized,
+    });
+    if (sequence !== bottomNavSyncSequenceRef.current) return;
+    setServerUser((current) =>
+      current?.id === updated.id ? updated : current
+    );
+  };
+
   const handleSaveBrandKit = async (patch: {
     customWatermark: string;
     brandKit: BrandKitConfig;
@@ -2173,6 +2217,7 @@ function MainApp() {
               onRequestPro={handleRequestProAccess}
               onSaveProfileAndWorkspace={handleSaveProfileAndWorkspace}
               onQuickSaveProfileMedia={handleQuickSaveProfileMedia}
+              onSaveBottomNavItems={handleSaveBottomNavItems}
               onChangePassword={handleChangePassword}
               onSignOut={handleSignOut}
               creditSummary={creditSummary}

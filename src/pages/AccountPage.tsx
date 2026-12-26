@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import {
   BOTTOM_NAV_OPTIONS,
+  BOTTOM_NAV_UPDATED_EVENT,
   BottomNavItemId,
   DEFAULT_BOTTOM_NAV_ITEMS,
   loadBottomNavItems,
@@ -140,6 +141,7 @@ interface AccountPageProps {
     coverPhotoUrl?: string;
     coverPhotoPosition?: 'top' | 'center' | 'bottom';
   }) => Promise<void>;
+  onSaveBottomNavItems?: (items: BottomNavItemId[]) => Promise<void>;
   onChangePassword: (payload: {
     currentPassword?: string;
     newPassword: string;
@@ -188,6 +190,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
   onRequestPro,
   onSaveProfileAndWorkspace,
   onQuickSaveProfileMedia,
+  onSaveBottomNavItems,
   onChangePassword,
   onSignOut,
   creditSummary,
@@ -242,17 +245,57 @@ export const AccountPage: React.FC<AccountPageProps> = ({
     loadBottomNavItems(isOwner)
   );
   const [bottomNavNotice, setBottomNavNotice] = useState<string | null>(null);
+  const bottomNavNoticeTimerRef = useRef<number | null>(null);
+
+  const showBottomNavNotice = (message: string, durationMs = 2200) => {
+    if (bottomNavNoticeTimerRef.current) {
+      window.clearTimeout(bottomNavNoticeTimerRef.current);
+    }
+    setBottomNavNotice(message);
+    bottomNavNoticeTimerRef.current = window.setTimeout(() => {
+      setBottomNavNotice(null);
+      bottomNavNoticeTimerRef.current = null;
+    }, durationMs);
+  };
 
   useEffect(() => {
     setBottomNavItems(loadBottomNavItems(isOwner));
   }, [isOwner]);
 
+  useEffect(() => {
+    const sync = () => setBottomNavItems(loadBottomNavItems(isOwner));
+    window.addEventListener(BOTTOM_NAV_UPDATED_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(BOTTOM_NAV_UPDATED_EVENT, sync);
+      window.removeEventListener('storage', sync);
+      if (bottomNavNoticeTimerRef.current) {
+        window.clearTimeout(bottomNavNoticeTimerRef.current);
+      }
+    };
+  }, [isOwner]);
+
   const updateBottomNav = (next: BottomNavItemId[], message?: string) => {
     const saved = saveBottomNavItems(next, isOwner);
     setBottomNavItems(saved);
+    if (isServerUser && onSaveBottomNavItems) {
+      if (message) {
+        showBottomNavNotice(`${message} Saving to your account...`, 4000);
+      }
+      void onSaveBottomNavItems(saved)
+        .then(() => {
+          showBottomNavNotice(message ? `${message} Saved to your account.` : 'Saved to your account.');
+        })
+        .catch(() => {
+          showBottomNavNotice(
+            'Saved on this device — couldn’t sync to your account right now.',
+            3500
+          );
+        });
+      return;
+    }
     if (message) {
-      setBottomNavNotice(message);
-      window.setTimeout(() => setBottomNavNotice(null), 2000);
+      showBottomNavNotice(message);
     }
   };
   const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -1595,7 +1638,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   Mobile Bottom Bar
                 </h2>
                 <p className="mt-1 text-xs text-zinc-500">
-                  Choose {MIN_BOTTOM_NAV_ITEMS}–{MAX_BOTTOM_NAV_ITEMS} buttons and arrange their order on your phone&apos;s bottom navigation bar. Changes apply immediately.
+                  Choose {MIN_BOTTOM_NAV_ITEMS}–{MAX_BOTTOM_NAV_ITEMS} buttons and arrange their order on your phone&apos;s bottom navigation bar. Changes apply immediately{isServerUser ? ' and sync to your account' : ''}.
                 </p>
               </div>
               <button
