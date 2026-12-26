@@ -73,13 +73,54 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
   const dims = getCardPixelDimensions(card.aspectRatio, card.customDimensions);
   const isWide = dims.width > dims.height * 1.15;
   const isTall = dims.height > dims.width * 1.15;
+  const headline = card.modeMeta?.headline?.trim() || '';
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
   const charCount = rawQuote.length;
 
   const isMono = card.font === 'mono' || card.font === 'ibm-mono';
 
+  let headlineSizeClass = '';
+  if (headline) {
+    const hLen = headline.length;
+    if (isWide) {
+      headlineSizeClass =
+        hLen <= 34
+          ? 'text-[17px] sm:text-[1.58rem]'
+          : hLen <= 60
+            ? 'text-[15px] sm:text-[1.35rem]'
+            : 'text-sm sm:text-[1.18rem]';
+    } else {
+      headlineSizeClass =
+        hLen <= 34
+          ? 'text-lg sm:text-[1.82rem]'
+          : hLen <= 60
+            ? 'text-base sm:text-[1.5rem]'
+            : 'text-sm sm:text-[1.28rem]';
+    }
+  }
+
   let fontSizeClass: string;
-  if (isWide) {
+  if (headline) {
+    if (isWide) {
+      fontSizeClass =
+        charCount <= 90
+          ? isMono
+            ? 'text-xs sm:text-[1.02rem]'
+            : 'text-[13px] sm:text-[1.12rem]'
+          : charCount <= 170
+            ? 'text-xs sm:text-[0.98rem]'
+            : 'text-[11px] sm:text-sm';
+    } else {
+      fontSizeClass =
+        charCount <= 90
+          ? isMono
+            ? 'text-[13px] sm:text-[1.08rem]'
+            : 'text-sm sm:text-[1.18rem]'
+          : charCount <= 170
+            ? 'text-xs sm:text-[1.02rem]'
+            : 'text-xs sm:text-sm';
+    }
+  } else if (isWide) {
     if (charCount <= 60) {
       fontSizeClass = isMono
         ? 'text-[15px] sm:text-[1.4rem]'
@@ -454,8 +495,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               transition={{ duration: 0.24, delay: 0.06, ease: MOTION_EASE }}
               className={`${verticalAlignClass} py-2.5 min-w-0`}
             >
-              <p
-                className={`${fontSizeClass} ${theme.quoteTextClass} ${textAlignClass} font-semibold leading-[1.3] tracking-tight break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+              <div
                 style={{
                   fontFamily,
                   transform:
@@ -468,8 +508,19 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                         : 'left center',
                 }}
               >
-                {rawQuote}
-              </p>
+                {headline && (
+                  <h2
+                    className={`${headlineSizeClass} ${theme.quoteTextClass} ${textAlignClass} font-bold leading-[1.18] tracking-tight break-words [overflow-wrap:anywhere]`}
+                  >
+                    {headline}
+                  </h2>
+                )}
+                <p
+                  className={`${headline ? 'mt-2 sm:mt-2.5 font-medium opacity-85 leading-[1.38]' : 'font-semibold leading-[1.3] tracking-tight'} ${fontSizeClass} ${theme.quoteTextClass} ${textAlignClass} break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                >
+                  {rawQuote}
+                </p>
+              </div>
               {mode === 'announcement' && modeMeta.ctaText?.trim() && (() => {
                 const resolvedHref =
                   sanitizeSafeCardHref(modeMeta.ctaUrl) ||

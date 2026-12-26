@@ -125,6 +125,7 @@ export interface StoredUser {
 }
 
 export interface StoredCardModeMeta {
+  headline?: string;
   occasion?: string;
   recipient?: string;
   sender?: string;

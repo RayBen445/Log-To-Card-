@@ -764,22 +764,51 @@ async function renderCardWithRegions(
   }
   ctx.restore();
   const fontFamily = getCanvasFontFamily(card.font, card.customFontFamily);
+  const headlineText = (card.modeMeta?.headline || '').trim();
   const rawQuote = card.quote.trim() || 'Running a milestone beats jogging a few steps';
 
   const charCount = rawQuote.length;
   const isMono = card.font === 'mono' || card.font === 'ibm-mono';
-  let baseFontSize: number;
   const scaleTo1200 = Math.min(1.2, Math.max(0.7, minSide / 1200));
-  if (charCount <= 60) baseFontSize = Math.round((isMono ? 52 : 62) * scaleTo1200);
-  else if (charCount <= 120) baseFontSize = Math.round((isMono ? 42 : 50) * scaleTo1200);
-  else if (charCount <= 200) baseFontSize = Math.round((isMono ? 34 : 40) * scaleTo1200);
-  else baseFontSize = Math.round((isMono ? 28 : 34) * scaleTo1200);
+
+  let headlineFontSize = 0;
+  let headlineLineHeight = 0;
+  let headlineLines: string[] = [];
+  if (headlineText) {
+    const hLen = headlineText.length;
+    const baseHeadlineSize =
+      hLen <= 34
+        ? Math.round((isMono ? 48 : 58) * scaleTo1200)
+        : hLen <= 60
+          ? Math.round((isMono ? 40 : 48) * scaleTo1200)
+          : Math.round((isMono ? 34 : 40) * scaleTo1200);
+    headlineFontSize = Math.round(baseHeadlineSize * layout.fontScale);
+    ctx.font = `700 ${headlineFontSize}px ${fontFamily}`;
+    headlineLines = wrapText(ctx, headlineText, contentWidth);
+    headlineLineHeight = Math.round(headlineFontSize * 1.18);
+  }
+
+  let baseFontSize: number;
+  if (headlineText) {
+    if (charCount <= 90) baseFontSize = Math.round((isMono ? 32 : 36) * scaleTo1200);
+    else if (charCount <= 170) baseFontSize = Math.round((isMono ? 28 : 32) * scaleTo1200);
+    else baseFontSize = Math.round((isMono ? 24 : 28) * scaleTo1200);
+  } else if (charCount <= 60) {
+    baseFontSize = Math.round((isMono ? 52 : 62) * scaleTo1200);
+  } else if (charCount <= 120) {
+    baseFontSize = Math.round((isMono ? 42 : 50) * scaleTo1200);
+  } else if (charCount <= 200) {
+    baseFontSize = Math.round((isMono ? 34 : 40) * scaleTo1200);
+  } else {
+    baseFontSize = Math.round((isMono ? 28 : 34) * scaleTo1200);
+  }
 
   const fontSize = Math.round(baseFontSize * layout.fontScale);
-  const fontWeight = isMono ? '500' : '600';
+  const fontWeight = headlineText ? '500' : isMono ? '500' : '600';
   ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
   const lines = wrapText(ctx, rawQuote, contentWidth);
-  const lineHeight = Math.round(fontSize * 1.28);
+  const lineHeight = Math.round(fontSize * (headlineText ? 1.38 : 1.28));
+  const headlineBodyGap = headlineLines.length > 0 ? Math.round(Math.max(18, fontSize * 0.65)) : 0;
 
   const textX =
     layout.textAlign === 'center'
@@ -908,27 +937,49 @@ async function renderCardWithRegions(
   const footerHeight = 84;
   const topSpace = outerPad + 68;
   const bottomSpace = height - outerPad - footerHeight;
-  const totalTextHeight = lines.length * lineHeight;
+  const headlineBlockHeight = headlineLines.length * headlineLineHeight;
+  const bodyBlockHeight = lines.length * lineHeight;
+  const totalTextHeight = headlineBlockHeight + headlineBodyGap + bodyBlockHeight;
+  const leadFontSize = headlineLines.length > 0 ? headlineFontSize : fontSize;
 
   let startY: number;
   if (layout.verticalAlign === 'top') {
-    startY = topSpace + fontSize;
+    startY = topSpace + leadFontSize;
   } else if (layout.verticalAlign === 'bottom') {
-    startY = Math.max(topSpace + fontSize, bottomSpace - totalTextHeight + fontSize * 0.72);
+    startY = Math.max(
+      topSpace + leadFontSize,
+      bottomSpace - totalTextHeight + leadFontSize * 0.72
+    );
   } else {
     startY = Math.max(
-      topSpace + fontSize,
-      topSpace + (bottomSpace - topSpace - totalTextHeight) / 2 + fontSize * 0.85
+      topSpace + leadFontSize,
+      topSpace + (bottomSpace - topSpace - totalTextHeight) / 2 + leadFontSize * 0.85
     );
   }
 
-  ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-  ctx.fillStyle = primaryText;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = layout.textAlign;
+
+  let bodyStartY = startY;
+  if (headlineLines.length > 0) {
+    ctx.font = `700 ${headlineFontSize}px ${fontFamily}`;
+    ctx.fillStyle = primaryText;
+    headlineLines.forEach((line, index) => {
+      ctx.fillText(line, textX, startY + index * headlineLineHeight);
+    });
+    bodyStartY = startY + (headlineLines.length - 1) * headlineLineHeight + headlineBodyGap + fontSize;
+  }
+
+  ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+  ctx.save();
+  ctx.fillStyle = primaryText;
+  if (headlineLines.length > 0) {
+    ctx.globalAlpha = 0.86;
+  }
   lines.forEach((line, index) => {
-    ctx.fillText(line, textX, startY + index * lineHeight);
+    ctx.fillText(line, textX, bodyStartY + index * lineHeight);
   });
+  ctx.restore();
 
   let ctaRegion: ExportLinkRegion | undefined;
   if (mode === 'announcement' && modeMeta.ctaText?.trim()) {
@@ -937,7 +988,7 @@ async function renderCardWithRegions(
     ctx.font = `500 22px "JetBrains Mono", monospace`;
     ctx.fillStyle = accentColor;
     ctx.textAlign = layout.textAlign;
-    const ctaY = startY + lines.length * lineHeight + 18;
+    const ctaY = bodyStartY + lines.length * lineHeight + 18;
     ctx.fillText(ctaString, textX, ctaY);
     const ctaW = Math.max(80, ctx.measureText(ctaString).width + 12);
     const ctaH = 30;

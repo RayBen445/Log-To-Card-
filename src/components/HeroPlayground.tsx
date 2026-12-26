@@ -1540,6 +1540,33 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 )}
 
                 <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="card-headline-input"
+                      className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]"
+                    >
+                      Title / Headline
+                    </label>
+                    <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                      {(card.modeMeta?.headline || '').length}/90 · optional
+                    </span>
+                  </div>
+                  <input
+                    id="card-headline-input"
+                    type="text"
+                    maxLength={90}
+                    value={card.modeMeta?.headline || ''}
+                    onChange={(e) =>
+                      onChange({
+                        modeMeta: { ...card.modeMeta, headline: e.target.value },
+                      })
+                    }
+                    placeholder="e.g. ChangelogHunt Soft Launch 🚀"
+                    className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
+                  />
+                </div>
+
+                <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="card-quote-input"
@@ -2549,13 +2576,15 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           open={linkImportOpen}
           onClose={() => setLinkImportOpen(false)}
           serverToken={serverToken ?? null}
-          onApplyToCard={({ quote, author, ctaUrl }) =>
+          onApplyToCard={({ headline, quote, author, ctaUrl }) =>
             onChange({
               quote: quote.slice(0, 260),
               author: author.slice(0, 48),
               mode: 'announcement',
               modeMeta: {
                 ...(card.modeMeta || {}),
+                headline:
+                  headline !== undefined ? headline.slice(0, 90) : card.modeMeta?.headline,
                 badge: 'From Link',
                 ctaText: 'Read more →',
                 ctaUrl,

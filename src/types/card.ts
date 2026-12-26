@@ -36,6 +36,7 @@ export type CardVisibility = 'private' | 'public' | 'close_friends' | 'early_acc
 export type CardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
 
 export interface CardModeMeta {
+  headline?: string;
   occasion?: string;
   recipient?: string;
   sender?: string;

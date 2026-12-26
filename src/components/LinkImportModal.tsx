@@ -6,7 +6,7 @@ interface LinkImportModalProps {
   open: boolean;
   onClose: () => void;
   serverToken: string | null;
-  onApplyToCard: (payload: { quote: string; author: string; ctaUrl: string }) => void;
+  onApplyToCard: (payload: { headline?: string; quote: string; author: string; ctaUrl: string }) => void;
   onSendToCarousel: (rawText: string) => void;
   onNavigateSignIn?: () => void;
 }
@@ -141,6 +141,7 @@ export const LinkImportModal: React.FC<LinkImportModalProps> = ({
                     type="button"
                     onClick={() => {
                       onApplyToCard({
+                        headline: result.title,
                         quote: result.excerpt,
                         author: result.siteName,
                         ctaUrl: result.url,
@@ -149,13 +150,14 @@ export const LinkImportModal: React.FC<LinkImportModalProps> = ({
                     }}
                     className="min-h-9 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] cursor-pointer"
                   >
-                    Use Excerpt
+                    Title + Excerpt
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => {
                     onApplyToCard({
+                      headline: '',
                       quote: result.title,
                       author: result.siteName,
                       ctaUrl: result.url,

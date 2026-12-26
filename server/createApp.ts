@@ -446,6 +446,7 @@ function normalizeBrandKit(raw: unknown, fallbackWatermark = ''): StoredBrandKit
 function normalizeModeMeta(raw: unknown): StoredCardModeMeta | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const src = raw as Record<string, unknown>;
+  const headline = typeof src['headline'] === 'string' ? src['headline'].trim().slice(0, 90) : '';
   const occasion = typeof src['occasion'] === 'string' ? src['occasion'].trim().slice(0, 48) : '';
   const recipient = typeof src['recipient'] === 'string' ? src['recipient'].trim().slice(0, 48) : '';
   const sender = typeof src['sender'] === 'string' ? src['sender'].trim().slice(0, 48) : '';
@@ -467,8 +468,18 @@ function normalizeModeMeta(raw: unknown): StoredCardModeMeta | undefined {
       }
     }
   }
-  if (!occasion && !recipient && !sender && !badge && !ctaText && !ctaUrl) return undefined;
-  return { occasion, recipient, sender, badge, ctaText, ...(ctaUrl ? { ctaUrl } : {}) };
+  if (!headline && !occasion && !recipient && !sender && !badge && !ctaText && !ctaUrl) {
+    return undefined;
+  }
+  return {
+    ...(headline ? { headline } : {}),
+    occasion,
+    recipient,
+    sender,
+    badge,
+    ctaText,
+    ...(ctaUrl ? { ctaUrl } : {}),
+  };
 }
 
 function isOwnedAssetReference(
