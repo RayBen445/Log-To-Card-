@@ -125,6 +125,10 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
   const [fairUseDailyInput, setFairUseDailyInput] = useState('600');
   const [proCreditsInput, setProCreditsInput] = useState('');
   const [purchasesEnabled, setPurchasesEnabled] = useState(false);
+  const [apiRenderEnabled, setApiRenderEnabled] = useState(true);
+  const [apiRenderCostInput, setApiRenderCostInput] = useState('0.25');
+  const [apiRateLimitHourlyInput, setApiRateLimitHourlyInput] = useState('120');
+  const [apiRateLimitDailyInput, setApiRateLimitDailyInput] = useState('1000');
   const [savingConfig, setSavingConfig] = useState(false);
   const [ownerPlan, setOwnerPlan] = useState<WorkspacePlanTier>('starter');
   const [unlimitedCreditsEnabled, setUnlimitedCreditsEnabled] = useState(false);
@@ -191,6 +195,10 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
           res.config.proCreditAllocation !== null ? String(res.config.proCreditAllocation) : ''
         );
         setPurchasesEnabled(res.config.creditPurchasesEnabled);
+        setApiRenderEnabled(res.config.apiRenderEnabled !== false);
+        setApiRenderCostInput(String(res.config.apiRenderCost ?? 0.25));
+        setApiRateLimitHourlyInput(String(res.config.apiRateLimitHourly ?? 120));
+        setApiRateLimitDailyInput(String(res.config.apiRateLimitDaily ?? 1000));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load owner credit data.');
@@ -384,6 +392,12 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
         fairUseDailyLimit: Number(fairUseDailyInput) || 600,
         proCreditAllocation,
         creditPurchasesEnabled: purchasesEnabled,
+        apiRenderEnabled,
+        apiRenderCost: Number.isFinite(Number(apiRenderCostInput))
+          ? Math.max(0, Number(apiRenderCostInput))
+          : 0.25,
+        apiRateLimitHourly: Math.max(1, Math.round(Number(apiRateLimitHourlyInput) || 120)),
+        apiRateLimitDaily: Math.max(1, Math.round(Number(apiRateLimitDailyInput) || 1000)),
       });
       setConfig(res.config);
       setWarningDaysInput(
@@ -1524,6 +1538,73 @@ export const OwnerCreditsAdmin: React.FC<OwnerCreditsAdminProps> = ({
               <span className="font-mono">{config.creditPurchaseProvider}</span>)
             </span>
           </label>
+
+          <div className="border-t border-zinc-200 pt-5 dark:border-[#27272A] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                  Headless Render API (v1)
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Controls credit metering and per-key rate limits for <span className="font-mono">/api/v1/render</span>. Cache hits remain free.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={apiRenderEnabled}
+                  onChange={(e) => setApiRenderEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-zinc-300 accent-zinc-950 focus:ring-2 focus:ring-zinc-500 dark:border-zinc-600 dark:accent-white"
+                />
+                <span>API Enabled</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Credits per Render
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.05"
+                  required
+                  value={apiRenderCostInput}
+                  onChange={(e) => setApiRenderCostInput(e.target.value)}
+                  className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Hourly Limit (per key)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10000}
+                  required
+                  value={apiRateLimitHourlyInput}
+                  onChange={(e) => setApiRateLimitHourlyInput(e.target.value)}
+                  className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Daily Limit (per key)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100000}
+                  required
+                  value={apiRateLimitDailyInput}
+                  onChange={(e) => setApiRateLimitDailyInput(e.target.value)}
+                  className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50 px-3 font-mono text-sm text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                />
+              </div>
+            </div>
+          </div>
 
           <div className="flex justify-end">
             <button

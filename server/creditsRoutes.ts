@@ -1129,6 +1129,22 @@ export function registerCreditRoutes(app: Express, deps: CreditRouteDeps) {
             body['fairUseDailyLimit'] !== undefined
               ? Number(body['fairUseDailyLimit'])
               : current.fairUseDailyLimit,
+          apiRenderEnabled:
+            typeof body['apiRenderEnabled'] === 'boolean'
+              ? body['apiRenderEnabled']
+              : current.apiRenderEnabled,
+          apiRenderCost:
+            body['apiRenderCost'] !== undefined
+              ? Number(body['apiRenderCost'])
+              : current.apiRenderCost,
+          apiRateLimitHourly:
+            body['apiRateLimitHourly'] !== undefined
+              ? Number(body['apiRateLimitHourly'])
+              : current.apiRateLimitHourly,
+          apiRateLimitDaily:
+            body['apiRateLimitDaily'] !== undefined
+              ? Number(body['apiRateLimitDaily'])
+              : current.apiRateLimitDaily,
           starterSavedCardLimit:
             body['starterSavedCardLimit'] !== undefined
               ? Number(body['starterSavedCardLimit'])

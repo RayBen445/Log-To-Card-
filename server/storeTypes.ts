@@ -112,6 +112,7 @@ export interface StoredUser {
   downgradeGraceWarningsSent?: number[];
   paystackCustomerCode?: string;
   paystackSubscriptionCode?: string;
+  prepaidBusinessExtraSeats?: number;
   accountStatus?: 'active' | 'suspended' | 'banned';
   moderationReason?: string;
   moderatedAtMs?: number;
@@ -126,6 +127,8 @@ export interface StoredUser {
 
 export interface StoredCardModeMeta {
   headline?: string;
+  authorHandle?: string;
+  authorAvatarUrl?: string;
   occasion?: string;
   recipient?: string;
   sender?: string;
@@ -143,6 +146,9 @@ export interface StoredCardMedia {
 
 export interface StoredCardLayout {
   textAlign: 'left' | 'center' | 'right';
+  headlineAlign?: 'left' | 'center' | 'right';
+  bodyAlign?: 'left' | 'center' | 'right';
+  showHeadlineDivider?: boolean;
   verticalAlign: 'top' | 'center' | 'bottom';
   paddingScale: 'compact' | 'balanced' | 'airy';
   fontScale: number;
@@ -363,6 +369,7 @@ export type CreditTransactionType =
   | 'manual_remove'
   | 'redeem_code'
   | 'credit_purchase'
+  | 'api_render'
   | 'admin_adjustment';
 
 export type CreditTransactionStatus = 'completed' | 'failed' | 'reversed';
@@ -506,12 +513,33 @@ export interface StoredPlatformConfig {
   businessExtraSeatPriceUsd?: number;
   fairUseHourlyLimit: number;
   fairUseDailyLimit: number;
+  apiRenderEnabled?: boolean;
+  apiRenderCost?: number;
+  apiRateLimitHourly?: number;
+  apiRateLimitDaily?: number;
   proCreditAllocation: number | null;
   globalProTrialExpiresAtMs: number | null;
   globalBusinessTrialExpiresAtMs?: number | null;
   creditPurchasesEnabled: boolean;
   creditPurchaseProvider: 'unconfigured' | 'paystack';
   updatedAtMs: number;
+}
+
+export interface StoredApiKey {
+  id: string;
+  userId: string;
+  teamId?: string;
+  label: string;
+  prefix: string;
+  secretHash: string;
+  allowedDomains: string[];
+  status: 'active' | 'revoked';
+  renderCount: number;
+  cacheHitCount: number;
+  creditsSpent: number;
+  createdAtMs: number;
+  lastUsedAtMs: number | null;
+  revokedAtMs?: number;
 }
 
 export type StoredScratchFoilStyle =
@@ -609,6 +637,7 @@ export interface StoreData {
   closeFriendRequests: StoredCloseFriendRequest[];
   closeFriendFeed: StoredCloseFriendFeedItem[];
   retentionCleanupJobs: StoredRetentionCleanupJob[];
+  apiKeys?: StoredApiKey[];
   processedBillingEvents?: string[];
   platformConfig: StoredPlatformConfig;
 }

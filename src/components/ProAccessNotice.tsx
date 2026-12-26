@@ -18,6 +18,7 @@ import { MOTION_BASE } from './MotionPrimitives';
 
 interface ProAccessNoticeProps {
   selectedPlan?: 'pro' | 'business';
+  initialBusinessSeats?: number;
   modalMode?: boolean;
   limitContext?: {
     kind: 'storage' | 'credits' | 'general';
@@ -33,6 +34,7 @@ interface ProAccessNoticeProps {
 
 export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
   selectedPlan: initialPlan = 'pro',
+  initialBusinessSeats = BUSINESS_TEAM_MEMBER_LIMIT,
   modalMode = true,
   limitContext,
   isSignedIn = false,
@@ -43,6 +45,9 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
   onDismiss,
 }) => {
   const [activeTab, setActiveTab] = useState<'pro' | 'business'>(initialPlan);
+  const [businessSeats, setBusinessSeats] = useState<number>(
+    Math.min(100, Math.max(BUSINESS_TEAM_MEMBER_LIMIT, Math.round(initialBusinessSeats)))
+  );
   const [billing, setBilling] = useState<BillingStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -51,6 +56,12 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
   useEffect(() => {
     setActiveTab(initialPlan);
   }, [initialPlan]);
+
+  useEffect(() => {
+    setBusinessSeats(
+      Math.min(100, Math.max(BUSINESS_TEAM_MEMBER_LIMIT, Math.round(initialBusinessSeats)))
+    );
+  }, [initialBusinessSeats]);
 
   useEffect(() => {
     let active = true;
@@ -71,12 +82,17 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
   }, [activeTab]);
 
   const isBusiness = activeTab === 'business';
+  const baseSeats = billing?.seatAddon?.baseSeats ?? BUSINESS_TEAM_MEMBER_LIMIT;
+  const seatPriceNgn = billing?.seatAddon?.priceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN;
+  const resolvedSeats = Math.min(100, Math.max(baseSeats, businessSeats));
+  const extraSeatCount = Math.max(0, resolvedSeats - baseSeats);
+  const totalBusinessPriceNgn = BUSINESS_MONTHLY_PRICE_NGN + extraSeatCount * seatPriceNgn;
   const planTitle = isBusiness ? 'LogToCard Business' : 'LogToCard Pro';
   const priceLabel = isBusiness
-    ? `₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo`
+    ? `₦${totalBusinessPriceNgn.toLocaleString()}/mo`
     : `₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo`;
   const limitLabel = isBusiness
-    ? `${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · ${BUSINESS_TEAM_MEMBER_LIMIT} base team seats (+₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/extra seat) · shared workspaces`
+    ? `${BUSINESS_SAVED_CARD_LIMIT.toLocaleString()} saved cards · ${resolvedSeats} team seats · shared workspaces`
     : `${PRO_SAVED_CARD_LIMIT} saved cards · personal Brand Kit & up to 4× PNG exports`;
 
   const paystackReady = Boolean(billing?.paystackConfigured || billing?.checkoutReady);
@@ -89,7 +105,11 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
     setCheckoutBusy(true);
     setError(null);
     try {
-      const res = await apiInitializePaystackCheckout(serverToken, activeTab);
+      const res = await apiInitializePaystackCheckout(
+        serverToken,
+        activeTab,
+        activeTab === 'business' ? { totalSeats: resolvedSeats } : undefined
+      );
       window.location.assign(res.authorizationUrl);
     } catch (err) {
       setError(
@@ -177,6 +197,59 @@ export const ProAccessNotice: React.FC<ProAccessNoticeProps> = ({
             <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
               {limitLabel}. Enjoy 0-credit standard saves &amp; renewals with permanent subscribed retention. Purchased credits remain untouched.
             </p>
+            {isBusiness && (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-[#27272A] dark:bg-[#09090B]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-950 dark:text-white">
+                      Team seats
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {baseSeats} included · +₦{seatPriceNgn.toLocaleString()}/extra seat
+                    </div>
+                  </div>
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-[#27272A] dark:bg-[#121216]">
+                    <button
+                      type="button"
+                      aria-label="Remove seat"
+                      disabled={resolvedSeats <= baseSeats}
+                      onClick={() => setBusinessSeats((prev) => Math.max(baseSeats, prev - 1))}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-sm font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-35 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      aria-label="Total Business seats"
+                      min={baseSeats}
+                      max={100}
+                      value={resolvedSeats}
+                      onChange={(e) => {
+                        const val = Math.round(Number(e.target.value));
+                        if (Number.isFinite(val)) {
+                          setBusinessSeats(Math.min(100, Math.max(baseSeats, val)));
+                        }
+                      }}
+                      className="w-12 bg-transparent text-center font-mono text-sm font-semibold text-zinc-950 focus:outline-none dark:text-white tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Add seat"
+                      disabled={resolvedSeats >= 100}
+                      onClick={() => setBusinessSeats((prev) => Math.min(100, prev + 1))}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-sm font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-35 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                {extraSeatCount > 0 && (
+                  <p className="mt-2 border-t border-zinc-200 pt-2 font-mono text-[11px] text-zinc-600 dark:border-[#27272A] dark:text-zinc-400 tabular-nums">
+                    ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()} base + {extraSeatCount} extra × ₦{seatPriceNgn.toLocaleString()} = <strong className="text-zinc-950 dark:text-white">₦{totalBusinessPriceNgn.toLocaleString()}/mo</strong>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-[#27272A]">

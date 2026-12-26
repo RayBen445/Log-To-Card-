@@ -15,8 +15,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: 'v2.14',
+    dateLabel: 'December 26, 2026 (Latest)',
+    title: 'Headless Render API, Developers Workspace, 3-Part Launch Cards & Independent Alignment',
+    summary:
+      'Automate card image generation with the new Headless Render API (v1), craft bold Title + Quote + Author launch announcements with optional dividers and author handles/avatars, align titles and body copy independently, and reach out for custom workspace plans directly beneath Business pricing.',
+    bullets: [
+      'Launched the Headless Render API (v1) with /api/v1/themes, /api/v1/render, and cached /api/v1/renders/:cacheKey endpoints outputting PNG, SVG, or hosted image URLs—powered by hashed API keys, domain allowlists, hourly/daily rate limits, free cache hits, and Admin metering controls.',
+      'Opened the dedicated Developers workspace (/developers) with API key management, one-time secret creation, inline revocation, a free sandbox request builder, live previews, and copyable cURL/JS/Node snippets.',
+      'Added the 3-part card format (Title / Headline + Quote / Body + Author), a one-click Launch / Changelog preset, an optional accent divider between Title and Content, and dedicated Author handle and optional circular avatar slots across preview, PNG export, and the Render API.',
+      'Introduced independent Left / Center / Right alignment controls for Title / Headline and body Content inside Card Studio.',
+      'Added a Custom / Enterprise inquiry band and modal beneath the Business plan routed directly into the Founder Inbox.',
+      'Resolved horizontal and grid overflow issues across Close Friends, Teams, Team Profiles, Brand Kit, Marketplace, Docs, Studio, and Owner Inbox.',
+    ],
+    cardQuote:
+      'LogToCard v2.14 ships the Headless Render API (v1), /developers workspace, 3-part Launch cards with dividers & author handles, independent alignment, and custom enterprise inquiries.',
+    cardTheme: 'midnight-dark',
+    cardFont: 'bricolage',
+    cardBadge: 'RELEASE v2.14',
+    releasedAtMs: Date.UTC(2026, 11, 26),
+  },
+  {
     version: 'v2.13',
-    dateLabel: 'December 20, 2026 (Latest)',
+    dateLabel: 'December 20, 2026',
     title: 'Public Scratch Cards, Website Iframe Embedding, Kontyra Holiday Launch & Studio Upgrades',
     summary:
       'Discover interactive public scratch cards across Explore and Creator Profiles, embed live cards and scratch reveals onto any website via iframe, celebrate with Kontyra Holiday Edition presets, and design faster with collapsible studio panels and Naira billing.',

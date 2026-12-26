@@ -394,6 +394,10 @@ export async function apiOwnerUpdatePlatformConfig(
       | 'downgradeGraceDays'
       | 'proCreditAllocation'
       | 'creditPurchasesEnabled'
+      | 'apiRenderEnabled'
+      | 'apiRenderCost'
+      | 'apiRateLimitHourly'
+      | 'apiRateLimitDaily'
     >
   >
 ): Promise<{ config: PlatformConfig }> {
@@ -435,6 +439,7 @@ export interface BillingStatusResponse {
   businessPlanConfigured: boolean;
   publicKey?: string;
   seatAddon?: {
+    baseSeats?: number;
     priceNgn: number;
     priceUsd: number;
   };
@@ -452,12 +457,16 @@ export async function apiGetBillingStatus(): Promise<BillingStatusResponse> {
 
 export async function apiInitializePaystackCheckout(
   token: string,
-  plan: 'pro' | 'business'
+  plan: 'pro' | 'business',
+  options?: { totalSeats?: number }
 ): Promise<{
   authorizationUrl: string;
   accessCode?: string;
   reference: string;
   callbackUrl?: string;
+  totalSeats?: number;
+  extraSeats?: number;
+  totalNgn?: number;
 }> {
   const res = await fetch('/api/billing/paystack/initialize', {
     method: 'POST',
@@ -465,7 +474,12 @@ export async function apiInitializePaystackCheckout(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ plan }),
+    body: JSON.stringify({
+      plan,
+      ...(plan === 'business' && typeof options?.totalSeats === 'number'
+        ? { totalSeats: options.totalSeats }
+        : {}),
+    }),
   });
   return parseCreditResponse(res);
 }

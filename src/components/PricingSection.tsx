@@ -1,5 +1,6 @@
-import React from 'react';
-import { Check } from 'lucide-react';
+import React, { useState } from 'react';
+import { Building2, Check, Loader2, X } from 'lucide-react';
+import { apiSendSupportMessage } from '../services/cardRepository';
 import {
   BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
@@ -18,7 +19,7 @@ import { RevealSection, StaggerContainer, StaggerItem } from './MotionPrimitives
 export type PlanTier = WorkspacePlanTier;
 
 interface PricingSectionProps {
-  onSelectPlan: (plan: PlanTier) => void;
+  onSelectPlan: (plan: PlanTier, options?: { businessSeats?: number }) => void;
 }
 
 const STARTER_FEATURES = [
@@ -48,6 +49,44 @@ const BUSINESS_FEATURES = [
 export const PricingSection: React.FC<PricingSectionProps> = ({
   onSelectPlan,
 }) => {
+  const [businessSeats, setBusinessSeats] = useState(BUSINESS_TEAM_MEMBER_LIMIT);
+  const extraBusinessSeats = Math.max(0, businessSeats - BUSINESS_TEAM_MEMBER_LIMIT);
+  const businessTotalNgn =
+    BUSINESS_MONTHLY_PRICE_NGN + extraBusinessSeats * BUSINESS_EXTRA_SEAT_PRICE_NGN;
+  const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [company, setCompany] = useState('');
+  const [email, setEmail] = useState('');
+  const [volume, setVolume] = useState('10–25 seats / high API volume');
+  const [details, setDetails] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [inquiryError, setInquiryError] = useState<string | null>(null);
+
+  const handleInquirySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setInquiryError(null);
+    const composed = [
+      `[Custom / Enterprise Inquiry]`,
+      company.trim() ? `Company: ${company.trim()}` : '',
+      volume.trim() ? `Scope: ${volume.trim()}` : '',
+      details.trim(),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    try {
+      await apiSendSupportMessage({
+        email: email.trim(),
+        message: composed.slice(0, 800),
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setInquiryError(err instanceof Error ? err.message : 'Could not send inquiry.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <section
       id="pricing"
@@ -170,7 +209,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
 
               <div className="mt-4 sm:mt-5 flex items-baseline gap-1.5 tabular-nums">
                 <span className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-                  ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}
+                  ₦{businessTotalNgn.toLocaleString()}
                 </span>
                 <span className="text-sm text-zinc-500">/ month</span>
               </div>
@@ -179,7 +218,42 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
                 Shared workspaces, commercial Scratch Card controls, and 2,500-card storage for small teams.
               </p>
 
-              <ul className="mt-5 pt-5 sm:mt-6 sm:pt-6 space-y-2.5 border-t border-zinc-200/80 dark:border-white/10">
+              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-3 py-2 dark:border-white/10 dark:bg-[#09090B]/70">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-950 dark:text-white">
+                    {businessSeats} seats
+                  </div>
+                  <div className="text-[11px] text-zinc-500 truncate">
+                    {extraBusinessSeats > 0
+                      ? `${BUSINESS_TEAM_MEMBER_LIMIT} base + ${extraBusinessSeats} extra`
+                      : `₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/extra seat`}
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-[#27272A] dark:bg-[#121216] shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Decrease Business seats"
+                    disabled={businessSeats <= BUSINESS_TEAM_MEMBER_LIMIT}
+                    onClick={() =>
+                      setBusinessSeats((prev) => Math.max(BUSINESS_TEAM_MEMBER_LIMIT, prev - 1))
+                    }
+                    className="flex h-7 w-7 items-center justify-center rounded text-xs font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-35 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Increase Business seats"
+                    disabled={businessSeats >= 100}
+                    onClick={() => setBusinessSeats((prev) => Math.min(100, prev + 1))}
+                    className="flex h-7 w-7 items-center justify-center rounded text-xs font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-35 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <ul className="mt-4 pt-4 sm:mt-5 sm:pt-5 space-y-2.5 border-t border-zinc-200/80 dark:border-white/10">
                 {BUSINESS_FEATURES.map((item) => (
                   <li
                     key={item}
@@ -194,18 +268,172 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
 
             <button
               type="button"
-              onClick={() => onSelectPlan('business')}
+              onClick={() => onSelectPlan('business', { businessSeats })}
               className="mt-6 sm:mt-8 w-full min-h-[44px] rounded-lg bg-[#09090B] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-white cursor-pointer"
             >
-              Get Business — ₦{BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo
+              Get Business — ₦{businessTotalNgn.toLocaleString()}/mo
             </button>
           </StaggerItem>
         </StaggerContainer>
 
-        <p className="mx-auto mt-6 max-w-3xl text-center text-xs text-zinc-500 dark:text-zinc-400">
+        <div className="mx-auto mt-6 flex max-w-6xl flex-col items-start justify-between gap-3 rounded-2xl border border-zinc-200/80 liquid-glass px-5 py-4 sm:flex-row sm:items-center dark:border-white/10">
+          <div className="flex items-start gap-3">
+            <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-zinc-700 dark:text-zinc-300" />
+            <div>
+              <p className="text-sm font-semibold text-zinc-950 dark:text-white">
+                Need Custom / Enterprise volume or dedicated API quotas?
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Talk with us about custom seat bundles, higher Headless Render API limits, dedicated support, or tailored branding.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSubmitted(false);
+              setInquiryError(null);
+              setInquiryOpen(true);
+            }}
+            className="min-h-10 shrink-0 rounded-lg border border-zinc-950 px-4 text-xs font-semibold text-zinc-950 hover:bg-zinc-950 hover:text-white dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-[#09090B] cursor-pointer whitespace-nowrap"
+          >
+            Custom / Enterprise inquiry
+          </button>
+        </div>
+
+        <p className="mx-auto mt-5 max-w-3xl text-center text-xs text-zinc-500 dark:text-zinc-400">
           Editing, previewing, exporting within plan limits, sharing links, and opening scratch cards never deduct credits. If a paid plan is canceled, you keep a 30-day grace period to choose saved cards to keep or download extras before excess slots are cleaned up.
         </p>
       </div>
+
+      {inquiryOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Custom and Enterprise inquiry"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInquiryOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-[#27272A] dark:bg-[#121215]">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
+                Custom / Enterprise inquiry
+              </h3>
+              <button
+                type="button"
+                aria-label="Close inquiry modal"
+                onClick={() => setInquiryOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {submitted ? (
+              <div className="space-y-4 text-center py-3">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  <Check className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-medium text-zinc-950 dark:text-white">
+                  Inquiry sent to our team
+                </p>
+                <p className="text-xs text-zinc-500">
+                  We received your request in our Founder Inbox and will follow up at <strong className="text-zinc-900 dark:text-zinc-200">{email}</strong>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setInquiryOpen(false)}
+                  className="min-h-9 w-full rounded-lg bg-zinc-950 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B] cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={(e) => void handleInquirySubmit(e)} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Company / Organization
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                    placeholder="Acme Inc."
+                    className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Work email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    maxLength={120}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Estimated need
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={volume}
+                    onChange={(e) => setVolume(e.target.value)}
+                    className="min-h-10 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Tell us what you need
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    minLength={10}
+                    maxLength={500}
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    placeholder="Custom Render API throughput, white-label exports, seat volume..."
+                    className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-white"
+                  />
+                </div>
+                {inquiryError && (
+                  <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    {inquiryError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setInquiryOpen(false)}
+                    className="min-h-9 rounded-lg border border-zinc-200 px-3.5 text-xs font-medium text-zinc-600 dark:border-[#3F3F46] dark:text-zinc-300 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-950 px-4 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-[#09090B] cursor-pointer"
+                  >
+                    {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Send inquiry
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

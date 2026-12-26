@@ -53,6 +53,7 @@ const TYPE_LABELS: Record<CreditTransactionType, string> = {
   manual_remove: 'Removed Credits',
   redeem_code: 'Code Redeemed',
   admin_adjustment: 'Admin Adjustment',
+  api_render: 'API Render',
 };
 
 export const CreditsSection: React.FC<CreditsSectionProps> = ({

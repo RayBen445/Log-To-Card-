@@ -12,7 +12,7 @@ import {
 } from '../types/credits';
 
 interface PricingPageProps {
-  onSelectPlan: (plan: PlanTier) => void;
+  onSelectPlan: (plan: PlanTier, options?: { businessSeats?: number }) => void;
   onNavigateHome: () => void;
   currentPlan?: PlanTier;
 }

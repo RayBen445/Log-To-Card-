@@ -5,6 +5,7 @@ import {
   BookOpen,
   Building2,
   Check,
+  Code2,
   Coins,
   Globe,
   HelpCircle,
@@ -542,6 +543,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => onNavigatePage('developers')}
+                    className={navBtnClass(currentPage === 'developers')}
+                  >
+                    <ActiveNavPill active={currentPage === 'developers'} />
+                    <Code2 className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Developers</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={onOpenDocs}
                     className={navBtnClass(currentPage === 'docs')}
                   >
@@ -608,6 +618,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <ActiveNavPill active={currentPage === 'feedback'} />
                     <MessageSquare className="relative z-10 h-4 w-4 shrink-0" />
                     <span className="relative z-10 truncate">Feedback</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('developers')}
+                    className={navBtnClass(currentPage === 'developers')}
+                  >
+                    <ActiveNavPill active={currentPage === 'developers'} />
+                    <Code2 className="relative z-10 h-4 w-4 shrink-0" />
+                    <span className="relative z-10 truncate">Developers</span>
                   </button>
 
                   <button
@@ -943,6 +963,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : []),
                   { page: 'account', label: 'Account', icon: User },
                   { page: 'home', label: 'Landing Page', icon: Home },
+                  { page: 'developers', label: 'Developers', icon: Code2 },
                   { page: 'docs', label: 'Documentation', icon: BookOpen },
                 ] as const).map(({ page, label, icon: Icon }) => (
                   <button
@@ -1049,6 +1070,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   <Tag className="h-4 w-4" />
                   Pricing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMobile('developers')}
+                  className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium ${
+                    currentPage === 'developers'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-[#09090B]'
+                      : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#121215]'
+                  }`}
+                >
+                  <Code2 className="h-4 w-4" />
+                  Developers
                 </button>
                 <button
                   type="button"

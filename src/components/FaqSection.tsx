@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Minus, Plus } from 'lucide-react';
 import {
   BUSINESS_EXTRA_SEAT_PRICE_NGN,
+  BUSINESS_EXTRA_SEAT_PRICE_USD,
   BUSINESS_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_USD,
   BUSINESS_TEAM_MEMBER_LIMIT,
@@ -23,12 +24,26 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Are my notes or exported cards uploaded to a server?',
     answer:
-      'No. All text balancing and PNG, JPG, or WebP rendering happen locally inside your browser using the HTML5 Canvas API. Nothing you type in the generator is transmitted to or stored on Kontyra servers unless you explicitly save a card or upload an asset.',
+      'Not in the browser Studio. Text balancing and PNG, JPG, or WebP exports happen locally in your browser using the HTML5 Canvas API, so nothing you type is sent to our servers unless you explicitly save a card, upload an asset (such as a backdrop, logo, or optional author avatar), or call the optional Headless Render API.',
   },
   {
-    question: 'What export formats, resolutions, and embeds are supported?',
+    question: 'How much is a Business seat, and can I pick my seat count before paying?',
+    answer: `Business starts at ₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo ($${BUSINESS_MONTHLY_PRICE_USD}/mo) and includes ${BUSINESS_TEAM_MEMBER_LIMIT} team seats. Extra seats are ₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/seat ($${BUSINESS_EXTRA_SEAT_PRICE_USD}/seat). You can adjust your exact seat count right on the Business card or inside the Paystack checkout modal before paying—extra seats apply automatically to your team or wait for your first team workspace—and you can add more seats anytime later.`,
+  },
+  {
+    question: 'Do you offer Custom or Enterprise plans?',
     answer:
-      'LogToCard exports crisp PNG, JPG, and WebP files plus multi-card ZIP archives. Free accounts export at 1× resolution, while Pro and Business support up to 4×—such as 4800 × 4800 px square cards and 6400 × 3600 px wide cards. You can also embed any public Studio or Scratch Card onto external websites using card-only iframe links.',
+      'Yes. Use the Custom / Enterprise inquiry button right under the Business tier on our Pricing section to tell us your team size, Headless Render API quota needs, or custom support requirements. Requests go directly to the Founder Inbox.',
+  },
+  {
+    question: 'How does the Headless Render API work?',
+    answer:
+      'Open the Developers page (/developers) to create scoped API keys, set optional domain allowlists, test Title + Quote + Author payloads in the free live sandbox, and copy cURL, fetch, or Node.js snippets. POST /api/v1/render returns PNG, SVG, or hosted URLs—credits are only deducted after a successful new render, and repeated cached requests are free.',
+  },
+  {
+    question: 'What card layouts, presets, and export formats are supported?',
+    answer:
+      'Studio supports both classic quotes and the 3-part format (Title / Headline + Quote / Body + Author) with a one-click Launch / Changelog preset, an optional accent divider line, separate @handle and optional circular avatar slots, and independent Left, Center, or Right alignment for titles and body copy. Exports include PNG, JPG, WebP, and multi-card ZIPs at 1× on Free and up to 4× (e.g., 4800 × 4800 px square or 6400 × 3600 px wide) on Pro and Business, plus card-only iframe embeds.',
   },
   {
     question: 'How do Scratch Cards and Redeem Code reveals work?',
@@ -41,7 +56,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     question: 'Can I customize the watermark or use Official Team affiliation?',
-    answer: `The LogToCard · Kontyra footer attribution mark is permanent across all cards. Upgrading to Pro (₦${PRO_MONTHLY_PRICE_NGN.toLocaleString()}/mo) or Business (₦${BUSINESS_MONTHLY_PRICE_NGN.toLocaleString()}/mo, starting at ${BUSINESS_TEAM_MEMBER_LIMIT} seats with expandable add-on seats at ₦${BUSINESS_EXTRA_SEAT_PRICE_NGN.toLocaleString()}/seat) unlocks personal and team Brand Kits with custom header watermarks and SVG logos, while verified teams can affiliate member cards with an official team badge.`,
+    answer: `The LogToCard · Kontyra footer attribution mark is permanent across all cards. Upgrading to Pro or Business unlocks personal and team Brand Kits with custom header watermarks and SVG logos, while verified teams can affiliate member cards with an official team badge.`,
   },
 ];
 

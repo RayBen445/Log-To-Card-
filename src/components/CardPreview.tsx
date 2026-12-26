@@ -9,6 +9,7 @@ import {
   getCardTextRuns,
   resolveCardLayout,
   sanitizeSafeCardHref,
+  sanitizeSafeImageUrl,
   stripAttributionAt,
 } from '../types/card';
 import { CardShapeView } from './CardShapeView';
@@ -194,12 +195,17 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
             ? 'grid'
             : 'none';
 
-  const textAlignClass =
-    layout.textAlign === 'center'
-      ? 'text-center'
-      : layout.textAlign === 'right'
-        ? 'text-right'
-        : 'text-left';
+  const headlineAlign = layout.headlineAlign || layout.textAlign;
+  const bodyAlign = layout.bodyAlign || layout.textAlign;
+
+  const toTextAlignClass = (align: 'left' | 'center' | 'right') =>
+    align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : 'text-left';
+
+  const toTransformOrigin = (align: 'left' | 'center' | 'right') =>
+    align === 'center' ? 'center' : align === 'right' ? 'right center' : 'left center';
+
+  const headlineAlignClass = toTextAlignClass(headlineAlign);
+  const bodyAlignClass = toTextAlignClass(bodyAlign);
 
   const justifyBarClass =
     layout.textAlign === 'center'
@@ -255,6 +261,12 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
     mode === 'greeting' && modeMeta.sender?.trim()
       ? `From ${stripAttributionAt(modeMeta.sender)}`
       : stripAttributionAt(card.author) || 'Captured note';
+  const authorHandle = (modeMeta.authorHandle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .slice(0, 32);
+  const authorAvatarUrl = sanitizeSafeImageUrl(modeMeta.authorAvatarUrl) || '';
   const footerAttributionLabel =
     stripAttributionAt(card.customWatermark || '') || 'LogToCard · Kontyra';
 
@@ -495,28 +507,47 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
               transition={{ duration: 0.24, delay: 0.06, ease: MOTION_EASE }}
               className={`${verticalAlignClass} py-2.5 min-w-0`}
             >
-              <div
-                style={{
-                  fontFamily,
-                  transform:
-                    layout.fontScale !== 1 ? `scale(${layout.fontScale})` : undefined,
-                  transformOrigin:
-                    layout.textAlign === 'center'
-                      ? 'center'
-                      : layout.textAlign === 'right'
-                        ? 'right center'
-                        : 'left center',
-                }}
-              >
+              <div style={{ fontFamily }}>
                 {headline && (
                   <h2
-                    className={`${headlineSizeClass} ${theme.quoteTextClass} ${textAlignClass} font-bold leading-[1.18] tracking-tight break-words [overflow-wrap:anywhere]`}
+                    className={`${headlineSizeClass} ${theme.quoteTextClass} ${headlineAlignClass} font-bold leading-[1.18] tracking-tight break-words [overflow-wrap:anywhere]`}
+                    style={{
+                      transform:
+                        layout.fontScale !== 1 ? `scale(${layout.fontScale})` : undefined,
+                      transformOrigin: toTransformOrigin(headlineAlign),
+                    }}
                   >
                     {headline}
                   </h2>
                 )}
+                {headline && layout.showHeadlineDivider && (
+                  <div
+                    aria-hidden="true"
+                    className={`mt-3 mb-2.5 flex ${
+                      headlineAlign === 'center'
+                        ? 'justify-center'
+                        : headlineAlign === 'right'
+                          ? 'justify-end'
+                          : 'justify-start'
+                    }`}
+                  >
+                    <span
+                      className={`block h-[3px] w-10 ${isBoldMono ? 'rounded-none' : 'rounded-full'}`}
+                      style={{ backgroundColor: accentColor }}
+                    />
+                  </div>
+                )}
                 <p
-                  className={`${headline ? 'mt-2 sm:mt-2.5 font-medium opacity-85 leading-[1.38]' : 'font-semibold leading-[1.3] tracking-tight'} ${fontSizeClass} ${theme.quoteTextClass} ${textAlignClass} break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                  className={`${
+                    headline
+                      ? `${layout.showHeadlineDivider ? 'mt-0' : 'mt-2 sm:mt-2.5'} font-medium opacity-85 leading-[1.38]`
+                      : 'font-semibold leading-[1.3] tracking-tight'
+                  } ${fontSizeClass} ${theme.quoteTextClass} ${bodyAlignClass} break-words [overflow-wrap:anywhere] whitespace-pre-wrap`}
+                  style={{
+                    transform:
+                      layout.fontScale !== 1 ? `scale(${layout.fontScale})` : undefined,
+                    transformOrigin: toTransformOrigin(bodyAlign),
+                  }}
                 >
                   {rawQuote}
                 </p>
@@ -529,7 +560,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                 const isExternal = Boolean(resolvedHref && /^https?:\/\//i.test(resolvedHref));
                 if (interactiveLinks && resolvedHref) {
                   return (
-                    <div className={`mt-2.5 ${textAlignClass}`}>
+                    <div className={`mt-2.5 ${bodyAlignClass}`}>
                       <a
                         href={resolvedHref}
                         target={isExternal ? '_blank' : undefined}
@@ -546,7 +577,7 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                 }
                 return (
                   <p
-                    className={`mt-2.5 font-mono text-[11px] sm:text-xs ${textAlignClass}`}
+                    className={`mt-2.5 font-mono text-[11px] sm:text-xs ${bodyAlignClass}`}
                     style={{ color: accentColor }}
                   >
                     {modeMeta.ctaText.trim()}
@@ -569,7 +600,20 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   className={`relative z-10 pointer-events-auto inline-flex min-w-0 items-center gap-1.5 text-xs sm:text-sm font-medium underline-offset-4 hover:underline cursor-pointer ${theme.quoteTextClass}`}
                 >
+                  {authorAvatarUrl && (
+                    <img
+                      src={authorAvatarUrl}
+                      alt=""
+                      crossOrigin="anonymous"
+                      className="h-5 w-5 sm:h-6 sm:w-6 rounded-full object-cover ring-1 ring-black/10 dark:ring-white/20 shrink-0"
+                    />
+                  )}
                   <span className="truncate">{footerPrimaryText}</span>
+                  {authorHandle && (
+                    <span className={`font-mono text-[10.5px] sm:text-[11px] font-normal truncate ${theme.metaTextClass}`}>
+                      @{authorHandle}
+                    </span>
+                  )}
                   {ownerSealVariant && (
                     <VerifiedBadge variant={ownerSealVariant} size={14} interactive={false} />
                   )}
@@ -582,7 +626,20 @@ export const CardPreview: React.FC<CardPreviewProps> = ({
                       : theme.metaTextClass
                   }`}
                 >
+                  {authorAvatarUrl && (
+                    <img
+                      src={authorAvatarUrl}
+                      alt=""
+                      crossOrigin="anonymous"
+                      className="h-5 w-5 sm:h-6 sm:w-6 rounded-full object-cover ring-1 ring-black/10 dark:ring-white/20 shrink-0"
+                    />
+                  )}
                   <span className="truncate">{footerPrimaryText}</span>
+                  {authorHandle && (
+                    <span className={`font-mono text-[10.5px] sm:text-[11px] font-normal truncate ${theme.metaTextClass}`}>
+                      @{authorHandle}
+                    </span>
+                  )}
                   {ownerSealVariant && (
                     <VerifiedBadge variant={ownerSealVariant} size={14} interactive={false} />
                   )}

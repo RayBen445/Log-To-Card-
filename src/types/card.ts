@@ -37,12 +37,32 @@ export type CardMode = 'quote' | 'greeting' | 'announcement' | 'qotd';
 
 export interface CardModeMeta {
   headline?: string;
+  authorHandle?: string;
+  authorAvatarUrl?: string;
   occasion?: string;
   recipient?: string;
   sender?: string;
   badge?: string;
   ctaText?: string;
   ctaUrl?: string;
+}
+
+export function sanitizeSafeImageUrl(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.slice(0, 400);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 400);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 export function sanitizeSafeCardHref(raw?: string | null): string | undefined {
@@ -108,6 +128,9 @@ export type CardPatternOverlay = 'auto' | 'snow' | 'sparkles' | 'grid' | 'none';
 
 export interface CardLayoutConfig {
   textAlign: CardTextAlign;
+  headlineAlign?: CardTextAlign;
+  bodyAlign?: CardTextAlign;
+  showHeadlineDivider?: boolean;
   verticalAlign: CardVerticalAlign;
   paddingScale: CardPaddingScale;
   fontScale: number;
@@ -980,6 +1003,17 @@ export function resolveCardLayout(layout?: Partial<CardLayoutConfig>): CardLayou
       layout?.textAlign === 'center' || layout?.textAlign === 'right'
         ? layout.textAlign
         : 'left',
+    ...(layout?.headlineAlign === 'left' ||
+    layout?.headlineAlign === 'center' ||
+    layout?.headlineAlign === 'right'
+      ? { headlineAlign: layout.headlineAlign }
+      : {}),
+    ...(layout?.bodyAlign === 'left' ||
+    layout?.bodyAlign === 'center' ||
+    layout?.bodyAlign === 'right'
+      ? { bodyAlign: layout.bodyAlign }
+      : {}),
+    ...(layout?.showHeadlineDivider === true ? { showHeadlineDivider: true } : {}),
     verticalAlign:
       layout?.verticalAlign === 'top' || layout?.verticalAlign === 'bottom'
         ? layout.verticalAlign
@@ -1405,6 +1439,34 @@ export const CARD_TEMPLATES: CardTemplate[] = [
     font: 'sans',
     aspectRatio: '1:1',
     layout: { textAlign: 'left', verticalAlign: 'center', paddingScale: 'balanced', accentStyle: 'bar', patternOverlay: 'auto' },
+  },
+  {
+    id: 'launch-changelog',
+    name: 'Launch / Changelog',
+    category: 'Product',
+    quote: 'Whose changelog are we missing? Ship your product updates where builders actually look.',
+    author: 'Rinas',
+    theme: 'midnight-dark',
+    font: 'bricolage',
+    aspectRatio: '16:9',
+    mode: 'announcement',
+    modeMeta: {
+      headline: 'ChangelogHunt Soft Launch 🚀',
+      authorHandle: 'onerinas',
+      badge: 'LAUNCH',
+      ctaText: 'Explore release →',
+    },
+    layout: {
+      textAlign: 'left',
+      headlineAlign: 'left',
+      bodyAlign: 'left',
+      showHeadlineDivider: true,
+      verticalAlign: 'center',
+      paddingScale: 'balanced',
+      accentStyle: 'bar',
+      backdropStrength: 55,
+      patternOverlay: 'none',
+    },
   },
   {
     id: 'holiday-toast',

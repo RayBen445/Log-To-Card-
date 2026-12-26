@@ -16,6 +16,7 @@ import {
   getCardTextRuns,
   resolveCardLayout,
   sanitizeSafeCardHref,
+  sanitizeSafeImageUrl,
   stripAttributionAt,
 } from '../types/card';
 import {
@@ -808,14 +809,18 @@ async function renderCardWithRegions(
   ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
   const lines = wrapText(ctx, rawQuote, contentWidth);
   const lineHeight = Math.round(fontSize * (headlineText ? 1.38 : 1.28));
-  const headlineBodyGap = headlineLines.length > 0 ? Math.round(Math.max(18, fontSize * 0.65)) : 0;
+  const showHeadlineDivider = Boolean(headlineLines.length > 0 && layout.showHeadlineDivider);
+  const headlineBodyGap =
+    headlineLines.length > 0
+      ? Math.round(Math.max(showHeadlineDivider ? 36 : 18, fontSize * (showHeadlineDivider ? 1.15 : 0.65)))
+      : 0;
 
-  const textX =
-    layout.textAlign === 'center'
-      ? width / 2
-      : layout.textAlign === 'right'
-        ? width - outerPad
-        : outerPad;
+  const headlineAlign = layout.headlineAlign || layout.textAlign;
+  const bodyAlign = layout.bodyAlign || layout.textAlign;
+  const resolveAlignX = (align: 'left' | 'center' | 'right') =>
+    align === 'center' ? width / 2 : align === 'right' ? width - outerPad : outerPad;
+  const headlineTextX = resolveAlignX(headlineAlign);
+  const bodyTextX = resolveAlignX(bodyAlign);
 
   // Header Logo, Accent & Mode Kicker — aligned on one shared vertical center line
   const logoSize = 48;
@@ -958,18 +963,39 @@ async function renderCardWithRegions(
   }
 
   ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = layout.textAlign;
 
   let bodyStartY = startY;
   if (headlineLines.length > 0) {
+    ctx.textAlign = headlineAlign;
     ctx.font = `700 ${headlineFontSize}px ${fontFamily}`;
     ctx.fillStyle = primaryText;
     headlineLines.forEach((line, index) => {
-      ctx.fillText(line, textX, startY + index * headlineLineHeight);
+      ctx.fillText(line, headlineTextX, startY + index * headlineLineHeight);
     });
+    if (showHeadlineDivider) {
+      const ruleW = 54;
+      const ruleH = 4;
+      const ruleY = startY + (headlineLines.length - 1) * headlineLineHeight + Math.round(headlineBodyGap * 0.45);
+      const ruleX =
+        headlineAlign === 'center'
+          ? width / 2 - ruleW / 2
+          : headlineAlign === 'right'
+            ? width - outerPad - ruleW
+            : outerPad;
+      ctx.save();
+      ctx.fillStyle = accentColor;
+      if (card.theme === 'bold-monochrome') {
+        ctx.fillRect(ruleX, ruleY, ruleW, ruleH);
+      } else {
+        roundRectPath(ctx, ruleX, ruleY, ruleW, ruleH, 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     bodyStartY = startY + (headlineLines.length - 1) * headlineLineHeight + headlineBodyGap + fontSize;
   }
 
+  ctx.textAlign = bodyAlign;
   ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
   ctx.save();
   ctx.fillStyle = primaryText;
@@ -977,7 +1003,7 @@ async function renderCardWithRegions(
     ctx.globalAlpha = 0.86;
   }
   lines.forEach((line, index) => {
-    ctx.fillText(line, textX, bodyStartY + index * lineHeight);
+    ctx.fillText(line, bodyTextX, bodyStartY + index * lineHeight);
   });
   ctx.restore();
 
@@ -987,17 +1013,17 @@ async function renderCardWithRegions(
     ctx.save();
     ctx.font = `500 22px "JetBrains Mono", monospace`;
     ctx.fillStyle = accentColor;
-    ctx.textAlign = layout.textAlign;
+    ctx.textAlign = bodyAlign;
     const ctaY = bodyStartY + lines.length * lineHeight + 18;
-    ctx.fillText(ctaString, textX, ctaY);
+    ctx.fillText(ctaString, bodyTextX, ctaY);
     const ctaW = Math.max(80, ctx.measureText(ctaString).width + 12);
     const ctaH = 30;
     const ctaX =
-      layout.textAlign === 'center'
-        ? textX - ctaW / 2
-        : layout.textAlign === 'right'
-          ? textX - ctaW
-          : textX;
+      bodyAlign === 'center'
+        ? bodyTextX - ctaW / 2
+        : bodyAlign === 'right'
+          ? bodyTextX - ctaW
+          : bodyTextX;
     ctaRegion = {
       x: Math.max(0, ctaX - 4),
       y: Math.max(0, ctaY - 22),
@@ -1032,19 +1058,66 @@ async function renderCardWithRegions(
   };
   const footerSealVariant = resolveCardOwnerSeal(ownerBadgeInfo);
 
+  const authorHandle = (modeMeta.authorHandle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .slice(0, 32);
+  const authorAvatarUrl = sanitizeSafeImageUrl(modeMeta.authorAvatarUrl) || '';
+  let footerCursorX = outerPad;
+  if (authorAvatarUrl) {
+    const avatarImg = await loadImageForCanvas(authorAvatarUrl);
+    if (avatarImg && avatarImg.naturalWidth > 0 && avatarImg.naturalHeight > 0) {
+      const avatarSize = 36;
+      const avatarY = footerTextY - 26;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(footerCursorX + avatarSize / 2, avatarY + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      const scale = Math.max(avatarSize / avatarImg.naturalWidth, avatarSize / avatarImg.naturalHeight);
+      const drawW = avatarImg.naturalWidth * scale;
+      const drawH = avatarImg.naturalHeight * scale;
+      ctx.drawImage(
+        avatarImg,
+        footerCursorX + (avatarSize - drawW) / 2,
+        avatarY + (avatarSize - drawH) / 2,
+        drawW,
+        drawH
+      );
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(footerCursorX + avatarSize / 2, avatarY + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+      ctx.strokeStyle = isLight ? 'rgba(24, 22, 19, 0.16)' : 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+      footerCursorX += avatarSize + 12;
+    }
+  }
+
   if (footerAuthor) {
     ctx.font = `500 26px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = primaryText;
-    ctx.fillText(footerAuthor, outerPad, footerTextY);
+    ctx.fillText(footerAuthor, footerCursorX, footerTextY);
+    footerCursorX += ctx.measureText(footerAuthor).width;
+    if (authorHandle) {
+      ctx.font = `400 21px "JetBrains Mono", monospace`;
+      ctx.fillStyle = secondaryText;
+      const handleStr = ` @${authorHandle}`;
+      ctx.fillText(handleStr, footerCursorX + 4, footerTextY);
+      footerCursorX += ctx.measureText(handleStr).width + 4;
+    }
     if (footerSealVariant) {
       const sealSize = 26;
-      const sealX = outerPad + ctx.measureText(footerAuthor).width + 10;
+      const sealX = footerCursorX + 10;
       drawSealMark(ctx, sealX, footerTextY - 23, sealSize, footerSealVariant);
     }
   } else {
     ctx.font = `500 24px "Plus Jakarta Sans", system-ui, sans-serif`;
     ctx.fillStyle = secondaryText;
-    ctx.fillText('Captured note', outerPad, footerTextY);
+    ctx.fillText('Captured note', footerCursorX, footerTextY);
   }
 
   const permanentAttribution =

@@ -33,6 +33,7 @@ import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
 import { AuthPage } from './pages/AuthPage';
 import { BrandKitPage } from './pages/BrandKitPage';
+import { DevelopersPage } from './pages/DevelopersPage';
 import { ChangelogPage } from './pages/ChangelogPage';
 import { CreatorProfilePage } from './pages/CreatorProfilePage';
 import { CreditsPage } from './pages/CreditsPage';
@@ -202,6 +203,7 @@ function MainApp() {
   const [showFeedbackNudge, setShowFeedbackNudge] = useState(false);
   const [showProAccessNotice, setShowProAccessNotice] = useState(false);
   const [upgradeTargetPlan, setUpgradeTargetPlan] = useState<'pro' | 'business'>('pro');
+  const [upgradeBusinessSeats, setUpgradeBusinessSeats] = useState<number>(5);
   const [upgradeLimitContext, setUpgradeLimitContext] = useState<{
     kind: 'storage' | 'credits' | 'general';
     message?: string;
@@ -233,12 +235,24 @@ function MainApp() {
     }
     setShowFeedbackNudge(true);
   }, []);
-  const handleRequestProAccess = useCallback((targetPlan: 'pro' | 'business' = 'pro', limitCtx?: { kind: 'storage' | 'credits' | 'general'; message?: string }) => {
-    setShowFeedbackNudge(false);
-    setUpgradeTargetPlan(targetPlan);
-    setUpgradeLimitContext(limitCtx);
-    setShowProAccessNotice(true);
-  }, []);
+  const handleRequestProAccess = useCallback(
+    (
+      targetPlan: 'pro' | 'business' = 'pro',
+      limitCtx?: { kind: 'storage' | 'credits' | 'general'; message?: string },
+      businessSeats?: number
+    ) => {
+      setShowFeedbackNudge(false);
+      setUpgradeTargetPlan(targetPlan);
+      setUpgradeLimitContext(limitCtx);
+      setUpgradeBusinessSeats(
+        typeof businessSeats === 'number' && Number.isFinite(businessSeats)
+          ? Math.min(100, Math.max(5, Math.round(businessSeats)))
+          : 5
+      );
+      setShowProAccessNotice(true);
+    },
+    []
+  );
 
   useEffect(() => {
     setShowFeedbackNudge(false);
@@ -357,6 +371,7 @@ function MainApp() {
         targetPath = `/team/${encodeURIComponent(options.teamSlug.replace(/^@/, '').toLowerCase())}`;
       }
       else if (page === 'brand-kit') targetPath = '/brand-kit';
+      else if (page === 'developers') targetPath = '/developers';
       else if (page === 'changelog') {
         targetPath = options?.changelogVersion
           ? `/changelog/${encodeURIComponent(options.changelogVersion)}`
@@ -1522,9 +1537,12 @@ function MainApp() {
     setServerUser(updated);
   };
 
-  const handleSelectPlanFromPricing = async (plan: PlanTier) => {
+  const handleSelectPlanFromPricing = async (
+    plan: PlanTier,
+    options?: { businessSeats?: number }
+  ) => {
     if (plan === 'pro' || plan === 'business') {
-      handleRequestProAccess(plan);
+      handleRequestProAccess(plan, undefined, options?.businessSeats);
       return;
     }
     if (!isSignedIn) {
@@ -1669,7 +1687,7 @@ function MainApp() {
               <StylesAndFeaturesSection />
               <WallOfCardsSection onLoadSample={handleLoadSampleCard} />
               <PricingSection
-                onSelectPlan={(p) => void handleSelectPlanFromPricing(p)}
+                onSelectPlan={(p, opts) => void handleSelectPlanFromPricing(p, opts)}
               />
               <FaqSection />
               <LandingCtaBanner
@@ -1953,7 +1971,13 @@ function MainApp() {
           {route.page === 'pricing' && (
             <PricingPage
               currentPlan={activePlan}
-              onSelectPlan={(plan) => handleRequestProAccess(plan === 'starter' ? 'pro' : plan)}
+              onSelectPlan={(plan, opts) =>
+                handleRequestProAccess(
+                  plan === 'starter' ? 'pro' : plan,
+                  undefined,
+                  opts?.businessSeats
+                )
+              }
               onNavigateHome={() => navigate('studio')}
             />
           )}
@@ -2055,6 +2079,16 @@ function MainApp() {
               onDeleteTeamPreset={handleDeleteTeamBrandKitPreset}
               onNavigateSignIn={() => navigate('signin')}
               onSave={handleSaveBrandKit}
+            />
+          )}
+
+          {route.page === 'developers' && (
+            <DevelopersPage
+              serverToken={serverToken}
+              isSignedIn={isSignedIn}
+              isPaidPlan={isPaidPlan}
+              onNavigateSignIn={() => navigate('signin')}
+              onNavigatePricing={() => navigate('pricing')}
             />
           )}
 
@@ -2211,6 +2245,7 @@ function MainApp() {
             <ProAccessNotice
               key="pro-access-notice"
               selectedPlan={upgradeTargetPlan}
+              initialBusinessSeats={upgradeBusinessSeats}
               modalMode={true}
               limitContext={upgradeLimitContext}
               isSignedIn={isSignedIn}

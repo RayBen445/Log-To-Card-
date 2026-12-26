@@ -104,6 +104,10 @@ export function getDefaultPlatformConfig(now = Date.now()): StoredPlatformConfig
     businessExtraSeatPriceUsd: BUSINESS_EXTRA_SEAT_PRICE_USD,
     fairUseHourlyLimit: 120,
     fairUseDailyLimit: 600,
+    apiRenderEnabled: true,
+    apiRenderCost: 0.25,
+    apiRateLimitHourly: 120,
+    apiRateLimitDaily: 1000,
     proCreditAllocation: null,
     globalProTrialExpiresAtMs: null,
     globalBusinessTrialExpiresAtMs: null,
@@ -227,6 +231,28 @@ export function normalizePlatformConfig(
     raw.fairUseDailyLimit >= 10
       ? Math.min(50000, Math.round(raw.fairUseDailyLimit))
       : defaults.fairUseDailyLimit;
+  const apiRenderCost =
+    typeof raw.apiRenderCost === 'number' &&
+    Number.isFinite(raw.apiRenderCost) &&
+    raw.apiRenderCost >= 0
+      ? Math.min(100, roundCreditAmount(raw.apiRenderCost))
+      : (defaults.apiRenderCost ?? 0.25);
+  const apiRateLimitHourly =
+    typeof raw.apiRateLimitHourly === 'number' &&
+    Number.isFinite(raw.apiRateLimitHourly) &&
+    raw.apiRateLimitHourly >= 10
+      ? Math.min(10000, Math.round(raw.apiRateLimitHourly))
+      : (defaults.apiRateLimitHourly ?? 120);
+  const apiRateLimitDaily =
+    typeof raw.apiRateLimitDaily === 'number' &&
+    Number.isFinite(raw.apiRateLimitDaily) &&
+    raw.apiRateLimitDaily >= 10
+      ? Math.min(100000, Math.round(raw.apiRateLimitDaily))
+      : (defaults.apiRateLimitDaily ?? 1000);
+  const apiRenderEnabled =
+    typeof raw.apiRenderEnabled === 'boolean'
+      ? raw.apiRenderEnabled
+      : (defaults.apiRenderEnabled ?? true);
   const globalProTrialExpiresAtMs =
     typeof raw.globalProTrialExpiresAtMs === 'number' &&
     Number.isFinite(raw.globalProTrialExpiresAtMs) &&
@@ -267,6 +293,10 @@ export function normalizePlatformConfig(
     businessExtraSeatPriceUsd,
     fairUseHourlyLimit,
     fairUseDailyLimit,
+    apiRenderEnabled,
+    apiRenderCost,
+    apiRateLimitHourly,
+    apiRateLimitDaily,
     proCreditAllocation,
     globalProTrialExpiresAtMs,
     globalBusinessTrialExpiresAtMs,

@@ -59,6 +59,7 @@ import {
   CardPatternOverlay,
   CardState,
   CardTemplate,
+  CardTextAlign,
   CardThemeId,
   CARD_MAX_CANVAS_AREA_PX,
   CARD_MAX_CANVAS_SIDE_PX,
@@ -170,6 +171,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const bgImageInputRef = useRef<HTMLInputElement | null>(null);
   const logoImageInputRef = useRef<HTMLInputElement | null>(null);
+  const authorAvatarInputRef = useRef<HTMLInputElement | null>(null);
 
   const [pulseKey, setPulseKey] = useState(0);
   const [mobileWorkspaceMode, setMobileWorkspaceMode] = useState<'edit' | 'preview'>('edit');
@@ -211,7 +213,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4 | '4k'>(1);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | 'layer' | null>(null);
+  const [uploadingAsset, setUploadingAsset] = useState<'bg' | 'logo' | 'layer' | 'avatar' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [proPrompt, setProPrompt] = useState<string | null>(null);
   const [collectionTab, setCollectionTab] = useState<'all' | CardCollectionId>('all');
@@ -456,7 +458,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   };
 
   const handleUploadCardImage = async (
-    kind: 'bg' | 'logo',
+    kind: 'bg' | 'logo' | 'avatar',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
@@ -472,7 +474,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setUploadingAsset(kind);
     setActionError(null);
     try {
-      const dataUrl = await readImageAsResizedDataUrl(file, kind === 'logo' ? 400 : 1400);
+      const dataUrl = await readImageAsResizedDataUrl(
+        file,
+        kind === 'avatar' ? 256 : kind === 'logo' ? 400 : 1400
+      );
       const uploaded = await apiUploadCardAsset(token, dataUrl);
       if (kind === 'bg') {
         onChange({
@@ -482,11 +487,18 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             overlayOpacity: card.imageMedia?.overlayOpacity ?? 55,
           },
         });
-      } else {
+      } else if (kind === 'logo') {
         onChange({
           imageMedia: {
             ...card.imageMedia,
             logoImageUrl: uploaded.assetUrl,
+          },
+        });
+      } else {
+        onChange({
+          modeMeta: {
+            ...card.modeMeta,
+            authorAvatarUrl: uploaded.assetUrl,
           },
         });
       }
@@ -1540,16 +1552,67 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 )}
 
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="card-headline-input"
                       className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]"
                     >
                       Title / Headline
                     </label>
-                    <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                      {(card.modeMeta?.headline || '').length}/90 · optional
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <div
+                        role="group"
+                        aria-label="Title alignment"
+                        className="inline-flex rounded-md border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                      >
+                        {(
+                          [
+                            { id: 'left', Icon: AlignLeft, label: 'Align title left' },
+                            { id: 'center', Icon: AlignCenter, label: 'Align title center' },
+                            { id: 'right', Icon: AlignRight, label: 'Align title right' },
+                          ] as const
+                        ).map(({ id, Icon, label }) => {
+                          const active = (layout.headlineAlign || layout.textAlign) === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              aria-label={label}
+                              aria-pressed={active}
+                              title={label}
+                              onClick={() => updateLayout({ headlineAlign: id as CardTextAlign })}
+                              className={`flex h-6 w-6 items-center justify-center rounded transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                              }`}
+                            >
+                              <Icon className="h-3 w-3" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(layout.showHeadlineDivider)}
+                        title="Toggle accent divider line between Title and Content"
+                        onClick={() =>
+                          updateLayout({
+                            showHeadlineDivider: !layout.showHeadlineDivider,
+                          })
+                        }
+                        className={`inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          layout.showHeadlineDivider
+                            ? 'border-zinc-900 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-zinc-200 bg-zinc-100 text-zinc-600 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-400 dark:hover:text-white'
+                        }`}
+                      >
+                        Divider
+                      </button>
+                      <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                        {(card.modeMeta?.headline || '').length}/90
+                      </span>
+                    </div>
                   </div>
                   <input
                     id="card-headline-input"
@@ -1568,16 +1631,50 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
 
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="card-quote-input"
-                      className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]"
-                    >
-                      {activeMode === 'greeting'
-                        ? 'Greeting Message'
-                        : activeMode === 'announcement'
-                          ? 'Announcement Copy'
-                          : 'Text'}
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="card-quote-input"
+                        className="text-xs font-semibold text-zinc-950 dark:text-[#FAFAFA]"
+                      >
+                        {activeMode === 'greeting'
+                          ? 'Greeting Message'
+                          : activeMode === 'announcement'
+                            ? 'Announcement Copy'
+                            : 'Text'}
+                      </label>
+                      <div
+                        role="group"
+                        aria-label="Content alignment"
+                        className="inline-flex rounded-md border border-zinc-200 bg-zinc-100 p-0.5 dark:border-[#27272A] dark:bg-[#09090B]"
+                      >
+                        {(
+                          [
+                            { id: 'left', Icon: AlignLeft, label: 'Align content left' },
+                            { id: 'center', Icon: AlignCenter, label: 'Align content center' },
+                            { id: 'right', Icon: AlignRight, label: 'Align content right' },
+                          ] as const
+                        ).map(({ id, Icon, label }) => {
+                          const active = (layout.bodyAlign || layout.textAlign) === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              aria-label={label}
+                              aria-pressed={active}
+                              title={label}
+                              onClick={() => updateLayout({ bodyAlign: id as CardTextAlign })}
+                              className={`flex h-6 w-6 items-center justify-center rounded transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-white text-zinc-950 shadow-sm dark:bg-[#27272A] dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300'
+                              }`}
+                            >
+                              <Icon className="h-3 w-3" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <button
                         type="button"
@@ -1638,22 +1735,95 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   )}
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="card-author-input"
-                    className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
-                  >
-                    Author name (no @ needed)
-                  </label>
-                  <input
-                    id="card-author-input"
-                    type="text"
-                    maxLength={48}
-                    value={card.author}
-                    onChange={(e) => onChange({ author: e.target.value.replace(/@/g, '') })}
-                    placeholder={(userLabel || '').replace(/^@+/, '') || 'Your name'}
-                    className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
-                  />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="card-author-input"
+                        className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                      >
+                        Author name (no @ needed)
+                      </label>
+                      <input
+                        id="card-author-input"
+                        type="text"
+                        maxLength={48}
+                        value={card.author}
+                        onChange={(e) => onChange({ author: e.target.value.replace(/@/g, '') })}
+                        placeholder={(userLabel || '').replace(/^@+/, '') || 'Your name'}
+                        className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="card-author-handle-input"
+                        className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                      >
+                        Handle (optional)
+                      </label>
+                      <input
+                        id="card-author-handle-input"
+                        type="text"
+                        maxLength={33}
+                        value={card.modeMeta?.authorHandle ? `@${card.modeMeta.authorHandle.replace(/^@+/, '')}` : ''}
+                        onChange={(e) =>
+                          onChange({
+                            modeMeta: {
+                              ...card.modeMeta,
+                              authorHandle: e.target.value
+                                .replace(/^@+/, '')
+                                .replace(/[^a-zA-Z0-9._-]/g, '')
+                                .slice(0, 32),
+                            },
+                          })
+                        }
+                        placeholder="@onerinas"
+                        className="w-full min-h-[40px] rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 font-mono text-xs text-zinc-950 placeholder:text-zinc-400 transition-colors focus:border-zinc-900 focus:bg-white focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#FAFAFA] dark:placeholder:text-zinc-600 dark:focus:border-white dark:focus:bg-[#121215]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={authorAvatarInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => void handleUploadCardImage('avatar', e)}
+                      className="hidden"
+                    />
+                    {card.modeMeta?.authorAvatarUrl && (
+                      <img
+                        src={card.modeMeta.authorAvatarUrl}
+                        alt=""
+                        className="h-7 w-7 rounded-full object-cover ring-1 ring-zinc-300 dark:ring-zinc-700 shrink-0"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      disabled={uploadingAsset !== null}
+                      onClick={() => authorAvatarInputRef.current?.click()}
+                      className="inline-flex min-h-7 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-700 hover:border-zinc-400 hover:text-zinc-950 dark:border-[#27272A] dark:bg-[#09090B] dark:text-zinc-300 dark:hover:text-white cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      <Upload className="h-3 w-3" />
+                      {uploadingAsset === 'avatar'
+                        ? 'Uploading...'
+                        : card.modeMeta?.authorAvatarUrl
+                          ? 'Change avatar'
+                          : 'Author avatar (optional)'}
+                    </button>
+                    {card.modeMeta?.authorAvatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            modeMeta: { ...card.modeMeta, authorAvatarUrl: undefined },
+                          })
+                        }
+                        className="text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <TextLayersPanel
@@ -2158,7 +2328,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                               setProPrompt('Right alignment is part of Pro layout positioning.');
                               return;
                             }
-                            updateLayout({ textAlign: id });
+                            updateLayout({
+                              textAlign: id,
+                              headlineAlign: undefined,
+                              bodyAlign: undefined,
+                            });
                           }}
                           className={`flex flex-1 min-h-[32px] items-center justify-center gap-0.5 rounded-md transition-colors cursor-pointer ${
                             active

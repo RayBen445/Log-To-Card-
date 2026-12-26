@@ -19,6 +19,7 @@ export type AppPage =
   | 'teams'
   | 'team-profile'
   | 'brand-kit'
+  | 'developers'
   | 'changelog'
   | 'background-admin'
   | 'shared-card'
@@ -231,6 +232,7 @@ export function parsePathname(pathname: string, search = ''): ParsedRoute {
     }
   }
   if (clean === '/brand-kit') return { page: 'brand-kit', docSection: 'docs', clipQuery };
+  if (clean === '/developers') return { page: 'developers', docSection: 'docs', clipQuery };
   if (clean === '/changelog') return { page: 'changelog', docSection: 'docs', clipQuery };
   if (clean.startsWith('/changelog/')) {
     const version = decodeURIComponent(clean.slice('/changelog/'.length)).trim();

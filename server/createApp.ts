@@ -42,6 +42,7 @@ import {
   BUSINESS_EXTRA_SEAT_PRICE_NGN,
   BUSINESS_EXTRA_SEAT_PRICE_USD,
   BUSINESS_SAVED_CARD_LIMIT,
+  BUSINESS_TEAM_MEMBER_LIMIT,
   PRO_MONTHLY_PRICE_NGN,
   BUSINESS_MONTHLY_PRICE_NGN,
   PRO_MONTHLY_PRICE_USD,
@@ -76,6 +77,7 @@ import {
 } from './creditsService.ts';
 import type { UserRole } from '../src/types/roles.ts';
 import { registerCreditRoutes } from './creditsRoutes.ts';
+import { registerRenderApiRoutes } from './renderApiRoutes.ts';
 import {
   applyUserPlanChange,
   computeInitialCardRetention,
@@ -333,11 +335,26 @@ function normalizeLayout(raw: unknown): StoredCardLayout {
     typeof src['backdropStrength'] === 'number' && Number.isFinite(src['backdropStrength'])
       ? Math.min(100, Math.max(0, src['backdropStrength']))
       : 50;
+  const headlineAlign =
+    src['headlineAlign'] === 'left' ||
+    src['headlineAlign'] === 'center' ||
+    src['headlineAlign'] === 'right'
+      ? src['headlineAlign']
+      : undefined;
+  const bodyAlign =
+    src['bodyAlign'] === 'left' ||
+    src['bodyAlign'] === 'center' ||
+    src['bodyAlign'] === 'right'
+      ? src['bodyAlign']
+      : undefined;
   return {
     textAlign:
       src['textAlign'] === 'center' || src['textAlign'] === 'right'
         ? src['textAlign']
         : 'left',
+    ...(headlineAlign ? { headlineAlign } : {}),
+    ...(bodyAlign ? { bodyAlign } : {}),
+    ...(src['showHeadlineDivider'] === true ? { showHeadlineDivider: true } : {}),
     verticalAlign:
       src['verticalAlign'] === 'top' || src['verticalAlign'] === 'bottom'
         ? src['verticalAlign']
@@ -447,6 +464,24 @@ function normalizeModeMeta(raw: unknown): StoredCardModeMeta | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const src = raw as Record<string, unknown>;
   const headline = typeof src['headline'] === 'string' ? src['headline'].trim().slice(0, 90) : '';
+  const rawHandle = typeof src['authorHandle'] === 'string' ? src['authorHandle'].trim() : '';
+  const authorHandle = rawHandle.replace(/^@+/, '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32);
+  const rawAvatarUrl = typeof src['authorAvatarUrl'] === 'string' ? src['authorAvatarUrl'].trim().slice(0, 400) : '';
+  let authorAvatarUrl = '';
+  if (rawAvatarUrl) {
+    if (rawAvatarUrl.startsWith('/') && !rawAvatarUrl.startsWith('//')) {
+      authorAvatarUrl = rawAvatarUrl;
+    } else {
+      try {
+        const parsed = new URL(rawAvatarUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          authorAvatarUrl = parsed.toString().slice(0, 400);
+        }
+      } catch {
+        authorAvatarUrl = '';
+      }
+    }
+  }
   const occasion = typeof src['occasion'] === 'string' ? src['occasion'].trim().slice(0, 48) : '';
   const recipient = typeof src['recipient'] === 'string' ? src['recipient'].trim().slice(0, 48) : '';
   const sender = typeof src['sender'] === 'string' ? src['sender'].trim().slice(0, 48) : '';
@@ -468,11 +503,23 @@ function normalizeModeMeta(raw: unknown): StoredCardModeMeta | undefined {
       }
     }
   }
-  if (!headline && !occasion && !recipient && !sender && !badge && !ctaText && !ctaUrl) {
+  if (
+    !headline &&
+    !authorHandle &&
+    !authorAvatarUrl &&
+    !occasion &&
+    !recipient &&
+    !sender &&
+    !badge &&
+    !ctaText &&
+    !ctaUrl
+  ) {
     return undefined;
   }
   return {
     ...(headline ? { headline } : {}),
+    ...(authorHandle ? { authorHandle } : {}),
+    ...(authorAvatarUrl ? { authorAvatarUrl } : {}),
     occasion,
     recipient,
     sender,
@@ -6776,6 +6823,15 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             error: availability.error || 'Team name or handle is unavailable.',
           } as const;
         }
+        const ownerRecord = store.users.find((u) => u.id === userId);
+        const prepaidExtra =
+          !isOfficialOwner &&
+          ownerRecord &&
+          typeof ownerRecord.prepaidBusinessExtraSeats === 'number' &&
+          Number.isInteger(ownerRecord.prepaidBusinessExtraSeats) &&
+          ownerRecord.prepaidBusinessExtraSeats > 0
+            ? ownerRecord.prepaidBusinessExtraSeats
+            : 0;
         const created: StoredTeam = {
           id: `team_${crypto.randomBytes(8).toString('hex')}`,
           name,
@@ -6789,6 +6845,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
             body['allowJoinRequests'] !== false,
           joinRequests: [],
           ownerId: userId,
+          ...(prepaidExtra > 0 ? { extraSeats: prepaidExtra } : {}),
           members: [
             {
               userId,
@@ -6800,6 +6857,9 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           brandKit: normalizeBrandKit({ brandName: name }, ''),
           createdAtMs: Date.now(),
         };
+        if (prepaidExtra > 0 && ownerRecord) {
+          ownerRecord.prepaidBusinessExtraSeats = 0;
+        }
         store.teams.push(created);
         return { team: serializeTeamForWorkspace(store, created) } as const;
       });
@@ -11724,6 +11784,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
       businessPlanConfigured,
       publicKey: secretConfigured && publicKey ? publicKey : undefined,
       seatAddon: {
+        baseSeats: Math.max(2, cfg.businessTeamMemberLimit || BUSINESS_TEAM_MEMBER_LIMIT),
         priceNgn: cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN,
         priceUsd: cfg.businessExtraSeatPriceUsd ?? BUSINESS_EXTRA_SEAT_PRICE_USD,
       },
@@ -11875,14 +11936,34 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         return;
       }
 
+      const storeSnap = await readStoreAsync();
+      const cfg = normalizePlatformConfig(storeSnap.platformConfig);
+      const baseSeats = Math.max(2, cfg.businessTeamMemberLimit || BUSINESS_TEAM_MEMBER_LIMIT);
+      const unitSeatPriceNgn = cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN;
+
+      let totalSeats = baseSeats;
+      let extraSeats = 0;
+      if (targetPlan === 'business' && body['totalSeats'] !== undefined) {
+        const parsedSeats = Number(body['totalSeats']);
+        if (!Number.isInteger(parsedSeats) || parsedSeats < baseSeats || parsedSeats > 100) {
+          res.status(400).json({
+            error: `Select between ${baseSeats} and 100 total seats for the Business plan.`,
+          });
+          return;
+        }
+        totalSeats = parsedSeats;
+        extraSeats = Math.max(0, totalSeats - baseSeats);
+      }
+
+      const totalNgn =
+        targetPlan === 'business'
+          ? Math.round(BUSINESS_MONTHLY_PRICE_NGN + extraSeats * unitSeatPriceNgn)
+          : PRO_MONTHLY_PRICE_NGN;
       const planCode =
         targetPlan === 'business'
           ? (process.env['PAYSTACK_BUSINESS_PLAN_CODE'] || '').trim()
           : (process.env['PAYSTACK_PRO_PLAN_CODE'] || '').trim();
-      const amountSubunits =
-        targetPlan === 'business'
-          ? Math.round(BUSINESS_MONTHLY_PRICE_NGN * 100)
-          : Math.round(PRO_MONTHLY_PRICE_NGN * 100);
+      const amountSubunits = Math.round(totalNgn * 100);
 
       const reference = `ltc_${targetPlan}_${req.authUser.id}_${crypto.randomBytes(6).toString('hex')}`;
       const callbackUrl = getRedirectUri('/account?billing=verify', req);
@@ -11898,9 +11979,17 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           userId: req.authUser.id,
           username: req.authUser.username,
           targetPlan,
+          ...(targetPlan === 'business'
+            ? {
+                totalSeats,
+                extraSeats,
+                expectedAmountSubunits: amountSubunits,
+              }
+            : {}),
         },
       };
-      if (planCode) {
+      // Only attach recurring Paystack plan code when charging the exact base tier price.
+      if (planCode && !(targetPlan === 'business' && extraSeats > 0)) {
         payload['plan'] = planCode;
       }
 
@@ -11930,6 +12019,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           accessCode: parsed.data.access_code,
           reference: parsed.data.reference || reference,
           callbackUrl,
+          ...(targetPlan === 'business' ? { totalSeats, extraSeats, totalNgn } : {}),
         });
       } catch (err) {
         console.error('Paystack initialize error:', err);
@@ -11990,6 +12080,8 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
               targetPlan?: string;
               teamId?: string;
               seatCount?: number;
+              extraSeats?: number;
+              totalSeats?: number;
               creditAmount?: number;
             };
           };
@@ -12180,7 +12272,50 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
           if (!alreadyProcessed) {
             if (resolvedTargetPlan) {
+              const cfg = normalizePlatformConfig(store.platformConfig);
+              const bundledExtraSeats =
+                resolvedTargetPlan === 'business' &&
+                Number.isInteger(Number(tx.metadata?.extraSeats)) &&
+                Number(tx.metadata?.extraSeats) > 0
+                  ? Math.min(95, Number(tx.metadata?.extraSeats))
+                  : 0;
+              if (bundledExtraSeats > 0) {
+                const unitPriceNgn = cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN;
+                const expectedMinSubunits = Math.round(
+                  (BUSINESS_MONTHLY_PRICE_NGN + bundledExtraSeats * unitPriceNgn) * 100
+                );
+                if (typeof tx.amount === 'number' && tx.amount < expectedMinSubunits) {
+                  return { errorStatus: 400, error: 'Paid amount does not cover the selected Business seat count.' } as const;
+                }
+              }
               applyUserPlanChange(store, user, resolvedTargetPlan, now);
+              if (bundledExtraSeats > 0) {
+                const existingOwnedTeam = store.teams.find(
+                  (t) => t.ownerId === user.id && !isOfficialTeamAccount(t, user)
+                );
+                if (existingOwnedTeam) {
+                  existingOwnedTeam.extraSeats = (existingOwnedTeam.extraSeats || 0) + bundledExtraSeats;
+                  createNotification(store, {
+                    userId: user.id,
+                    type: 'team_updated',
+                    title: `Added +${bundledExtraSeats} Business seat${bundledExtraSeats === 1 ? '' : 's'}`,
+                    message: `${existingOwnedTeam.name} now supports ${resolveTeamSeatPolicy(store, existingOwnedTeam, now).memberLimit} total seats.`,
+                    referenceId: existingOwnedTeam.id,
+                    now,
+                  });
+                } else {
+                  user.prepaidBusinessExtraSeats =
+                    (user.prepaidBusinessExtraSeats || 0) + bundledExtraSeats;
+                  createNotification(store, {
+                    userId: user.id,
+                    type: 'team_updated',
+                    title: `${bundledExtraSeats} extra seat${bundledExtraSeats === 1 ? '' : 's'} ready`,
+                    message: 'Your extra Business seats will attach automatically when you create your team.',
+                    referenceId: user.id,
+                    now,
+                  });
+                }
+              }
             } else if (rawCreditAmount) {
               grantPurchasedCredits(store, {
                 userId: user.id,
@@ -12207,6 +12342,10 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
 
         if (!outcome) {
           res.status(404).json({ error: 'Account not found.' });
+          return;
+        }
+        if ('error' in outcome) {
+          res.status(outcome.errorStatus ?? 400).json({ error: outcome.error });
           return;
         }
 
@@ -12265,6 +12404,7 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
           targetPlan?: string;
           teamId?: string;
           seatCount?: number;
+          extraSeats?: number;
           creditAmount?: number;
         };
       };
@@ -12349,7 +12489,33 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
         (eventName === 'charge.success' || eventName === 'subscription.create') &&
         resolvedTargetPlan
       ) {
+        const cfg = normalizePlatformConfig(store.platformConfig);
+        const bundledExtraSeats =
+          resolvedTargetPlan === 'business' &&
+          Number.isInteger(Number(eventData.metadata?.extraSeats)) &&
+          Number(eventData.metadata?.extraSeats) > 0
+            ? Math.min(95, Number(eventData.metadata?.extraSeats))
+            : 0;
+        const unitPriceNgn = cfg.businessExtraSeatPriceNgn ?? BUSINESS_EXTRA_SEAT_PRICE_NGN;
+        const expectedMinSubunits = Math.round(
+          (BUSINESS_MONTHLY_PRICE_NGN + bundledExtraSeats * unitPriceNgn) * 100
+        );
+        const paidEnough =
+          bundledExtraSeats === 0 ||
+          typeof eventData.amount !== 'number' ||
+          eventData.amount >= expectedMinSubunits;
         applyUserPlanChange(store, user, resolvedTargetPlan, now);
+        if (bundledExtraSeats > 0 && paidEnough) {
+          const existingOwnedTeam = store.teams.find(
+            (t) => t.ownerId === user.id && !isOfficialTeamAccount(t, user)
+          );
+          if (existingOwnedTeam) {
+            existingOwnedTeam.extraSeats = (existingOwnedTeam.extraSeats || 0) + bundledExtraSeats;
+          } else {
+            user.prepaidBusinessExtraSeats =
+              (user.prepaidBusinessExtraSeats || 0) + bundledExtraSeats;
+          }
+        }
       } else if (
         eventName === 'charge.success' &&
         typeof eventData.metadata?.creditAmount === 'number' &&
@@ -12382,6 +12548,13 @@ export function createApiApp(options?: { storePath?: string; disableR2?: boolean
     });
 
     res.json({ received: true });
+  });
+
+  registerRenderApiRoutes(app, {
+    withStoreLock,
+    readStore,
+    requireAuth: (req, res, next) =>
+      void requireAuth(req as AuthedRequest, res, next),
   });
 
   app.use('/api', (_req: Request, res: Response) => {

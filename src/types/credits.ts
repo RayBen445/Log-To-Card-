@@ -45,6 +45,7 @@ export type CreditTransactionType =
   | 'manual_remove'
   | 'redeem_code'
   | 'credit_purchase'
+  | 'api_render'
   | 'admin_adjustment';
 
 export type CreditTransactionStatus = 'completed' | 'failed' | 'reversed';
@@ -188,6 +189,10 @@ export interface PlatformConfig {
   businessExtraSeatPriceUsd?: number;
   fairUseHourlyLimit?: number;
   fairUseDailyLimit?: number;
+  apiRenderEnabled?: boolean;
+  apiRenderCost?: number;
+  apiRateLimitHourly?: number;
+  apiRateLimitDaily?: number;
   proCreditAllocation: number | null;
   globalProTrialExpiresAtMs: number | null;
   globalBusinessTrialExpiresAtMs?: number | null;
